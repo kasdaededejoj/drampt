@@ -1,0 +1,16 @@
+{
+  "name": "drampt",
+  "owner": {
+    "name": "kasdaededejoj"
+  },
+  "metadata": {
+    "description": "drampt: sketch beside the chat in Claude Code."
+  },
+  "plugins": [
+    {
+      "name": "drampt",
+      "source": "./plugins/drampt",
+      "description": "Sketch beside the chat and send drawings to Claude as visual reference."
+    }
+  ]
+}
