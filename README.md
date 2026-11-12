@@ -4,7 +4,15 @@ Sketch beside the chat in Claude Code and send drawings to Claude as visual refe
 
 `/drampt` opens a sketchpad in Claude's built-in browser. Draw with a mouse, trackpad or stylus, pick a pen weight (fine, medium or bold), undo or clear, add an optional one-line note, then press **Send**. The sketch is saved to `drampt-sketches/` in your project as a PNG and an SVG, and goes straight into the conversation with your note. Claude opens the PNG and sees what you drew.
 
-Plain black line on white. No colour or layers in v1.
+**Copy and paste both ways.** Paste (Ctrl/Cmd+V) or drop a render, screenshot, photo or SVG onto the sheet to bring your 3D or Photoshop work in, then draw over it or send it as is. **Copy PNG** (or Ctrl/Cmd+C) and **Copy SVG** put the sheet on your clipboard for Illustrator, Figma, Photoshop or Claude's prompt box.
+
+| On the sheet | Saved PNG | Saved SVG |
+| --- | --- | --- |
+| Your lines | pixels, at 2× | true vector paths |
+| A pasted SVG | pixels | stays vector, embedded |
+| A pasted render, photo or screenshot | pixels | embedded as a PNG image, your lines as vectors on top |
+
+Pasted pictures are kept as PNG up to 2400 pixels on the long side. Your pen is plain black on white. No colour or layers yet.
 
 ## Install
 
@@ -31,8 +39,8 @@ In the Claude desktop app, where `/plugin` does not run: click **+** next to the
 ## Use
 
 1. Type `/drampt`. A small drampt pane opens beside the chat, and Claude opens the sketchpad in the built-in browser. If your setup has no built-in browser, click **Open the sketchpad** in the pane to open it in your own browser.
-2. Draw. **Fine / Medium / Bold** set the pen weight. **Undo** (Ctrl/Cmd+Z) removes the last stroke, and also brings back a sheet you just cleared.
-3. Type a note if you want one, then press **Send** (or Enter in the note).
+2. Draw, or paste / drop an image first. **Fine / Medium / Bold** set the pen weight. **Undo** (Ctrl/Cmd+Z) steps back one stroke, one paste or one Clear.
+3. Type a note if you want one, then press **Send** (or Enter in the note). To use the sketch somewhere else instead, press **Copy PNG** or **Copy SVG**.
 4. The sketch appears in the conversation as `[drampt sketch] drampt-sketches/sketch-….png` with your note, and Claude looks at it. On desktop the pane shows a preview of the last sketch you sent.
 
 Add `drampt-sketches/` to your project's `.gitignore` if you don't want sketches committed.

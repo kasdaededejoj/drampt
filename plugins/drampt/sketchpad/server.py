@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
 OUT_DIR = "drampt-sketches"  # relative to the project (the working directory)
-MAX_BYTES = 10 * 1024 * 1024
+MAX_BYTES = 40 * 1024 * 1024  # a pasted render can be large
 PREFERRED_PORT = 47717
 
 

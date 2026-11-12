@@ -1,6 +1,6 @@
 {
   "name": "drampt",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Sketch beside the chat: /drampt opens a sketchpad, Send drops your drawing and note into the conversation.",
   "author": { "name": "kasdaededejoj" },
   "license": "MIT",

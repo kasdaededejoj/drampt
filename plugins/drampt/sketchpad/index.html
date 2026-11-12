@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>drampt</title>
 <style>
-  :root { --ink: #000; --paper: #fff; --rule: #e6e6e6; --dim: #8a8a8a; }
+  :root { --ink: #000; --paper: #fff; --dim: #8a8a8a; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink);
     font: 12px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .06em; }
@@ -22,7 +22,11 @@
     border-width: 0 0 1px; outline: none; background: transparent; color: var(--ink); }
   #status { color: var(--dim); min-width: 8ch; text-transform: uppercase; }
   main { position: relative; flex: 1; }
+  main.dropping { outline: 2px dashed var(--ink); outline-offset: -8px; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+  #hint { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim);
+    text-transform: uppercase; letter-spacing: .14em; pointer-events: none; text-align: center; line-height: 2; }
+  #hint[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -35,22 +39,34 @@
   <button id="undo" title="Undo (Ctrl/Cmd+Z)">Undo</button>
   <button id="clear">Clear</button>
   <span class="gap"></span>
+  <button id="copyPng" title="Copy as PNG (Ctrl/Cmd+C)">Copy PNG</button>
+  <button id="copySvg" title="Copy as SVG markup">Copy SVG</button>
+  <span class="gap"></span>
   <input id="note" maxlength="300" placeholder="one-line note (optional)" autocomplete="off">
-  <button id="send" class="send" title="Send (Enter in the note)">Send</button>
-  <span id="status"></span>
+  <button id="send" class="send" title="Save to the project and send to Claude (Enter in the note)">Send</button>
+  <span id="status" role="status"></span>
 </header>
-<main><canvas id="sheet"></canvas></main>
+<main id="main">
+  <canvas id="sheet"></canvas>
+  <div id="hint">Draw here<br>or paste / drop a render, photo or SVG (Ctrl/Cmd+V)</div>
+</main>
 <script>
 "use strict";
-// Each stroke is { width, points: [[x, y], ...] } in CSS pixels of the sheet.
+// The sheet holds an optional pasted image underneath (a render, a photo, an
+// SVG) and your strokes on top. Strokes are { width, points: [[x, y], ...] } in
+// CSS pixels of the sheet. Every change is recorded in `history` for Undo.
 const canvas = document.getElementById("sheet");
 const ctx = canvas.getContext("2d");
 const note = document.getElementById("note");
 const status = document.getElementById("status");
 let strokes = [];
-let cleared = null;   // what Clear removed, so Undo can bring it back
+let underlay = null;  // { src: data URL (PNG or SVG), img, w, h }
+let history = [];     // { type: "stroke" } | { type: "image", prev } | { type: "clear", strokes, underlay }
 let current = null;
 let weight = 3;
+
+const hasContent = () => strokes.length > 0 || underlay !== null;
+const sheetSize = () => { const r = canvas.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; };
 
 // ---- drawing ---------------------------------------------------------------
 function resize() {
@@ -59,6 +75,13 @@ function resize() {
   canvas.height = Math.round(r.height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   redraw();
+}
+
+// Where the pasted image sits: centred, shrunk to fit the sheet, never enlarged.
+function placement(w, h) {
+  const s = Math.min(w / underlay.w, h / underlay.h, 1);
+  const dw = underlay.w * s, dh = underlay.h * s;
+  return { x: (w - dw) / 2, y: (h - dh) / 2, dw, dh };
 }
 
 function trace(c, points) {
@@ -74,16 +97,19 @@ function trace(c, points) {
   c.lineTo(lx, ly);
 }
 
-function paint(c, list) {
+function paint(c, w, h, list) {
+  c.fillStyle = "#fff"; c.fillRect(0, 0, w, h);
+  if (underlay) { const p = placement(w, h); c.drawImage(underlay.img, p.x, p.y, p.dw, p.dh); }
   c.strokeStyle = "#000"; c.lineCap = "round"; c.lineJoin = "round";
   for (const s of list) { c.lineWidth = s.width; c.beginPath(); trace(c, s.points); c.stroke(); }
 }
 
 function redraw() {
-  const r = canvas.getBoundingClientRect();
-  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, r.width, r.height);
-  paint(ctx, current ? [...strokes, current] : strokes);
-  document.getElementById("undo").disabled = !strokes.length && !cleared;
+  const [w, h] = sheetSize();
+  paint(ctx, w, h, current ? [...strokes, current] : strokes);
+  document.getElementById("undo").disabled = history.length === 0;
+  for (const id of ["copyPng", "copySvg", "send"]) document.getElementById(id).disabled = !hasContent();
+  document.getElementById("hint").hidden = hasContent() || current !== null;
 }
 
 function at(e) {
@@ -99,13 +125,13 @@ canvas.addEventListener("pointerdown", e => {
 });
 canvas.addEventListener("pointermove", e => {
   if (!current) return;
-  const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
   for (const one of events.length ? events : [e]) current.points.push(at(one));
   redraw();
 });
 function endStroke() {
   if (!current) return;
-  strokes.push(current); current = null; cleared = null;
+  strokes.push(current); history.push({ type: "stroke" }); current = null;
   redraw();
 }
 canvas.addEventListener("pointerup", endStroke);
@@ -119,23 +145,107 @@ for (const b of document.querySelectorAll("[data-weight]")) {
   });
 }
 function undo() {
-  if (strokes.length) strokes.pop();
-  else if (cleared) { strokes = cleared; cleared = null; }
+  const last = history.pop();
+  if (!last) return;
+  if (last.type === "stroke") strokes.pop();
+  if (last.type === "image") underlay = last.prev;
+  if (last.type === "clear") { strokes = last.strokes; underlay = last.underlay; }
   redraw();
 }
 document.getElementById("undo").addEventListener("click", undo);
 document.getElementById("clear").addEventListener("click", () => {
-  if (!strokes.length) return;
-  cleared = strokes; strokes = []; redraw();
+  if (!hasContent()) return;
+  history.push({ type: "clear", strokes, underlay });
+  strokes = []; underlay = null; redraw();
 });
+const inNote = () => document.activeElement === note;
 document.addEventListener("keydown", e => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
+  const mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
+  if (mod && key === "z" && !inNote()) { e.preventDefault(); undo(); }
+  if (mod && key === "c" && !inNote() && !String(getSelection())) { e.preventDefault(); copyPng(); }
 });
 note.addEventListener("keydown", e => { if (e.key === "Enter") send(); });
 
-// ---- export and send -------------------------------------------------------
-function toSvg(w, h) {
-  const r = n => Math.round(n * 10) / 10;
+// ---- paste and drop an image in ---------------------------------------------
+const MAX_SIDE = 2400;  // a pasted raster is kept up to this many pixels on its long side
+
+function decode(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("unreadable image"));
+    img.src = src;
+  });
+}
+
+function setUnderlay(src, img, w, h) {
+  history.push({ type: "image", prev: underlay });
+  underlay = { src, img, w, h };
+  redraw();
+}
+
+async function placeSvg(text) {
+  const src = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(text)));
+  const img = await decode(src);
+  setUnderlay(src, img, img.naturalWidth || 800, img.naturalHeight || 600);
+}
+
+async function placeRaster(file) {
+  // Re-encode as PNG (a JPG, WebP or HEIC-turned-PNG render becomes a PNG).
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await decode(url);
+    const s = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const src = c.toDataURL("image/png");
+    setUnderlay(src, await decode(src), c.width, c.height);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+const SVG_TEXT = /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i;
+
+function place(task) {
+  status.textContent = "Placing";
+  task.then(() => { status.textContent = "Placed: draw over it or Send"; })
+      .catch(() => { status.textContent = "Couldn't read that image"; });
+}
+
+function placeFile(file) {
+  if (file.type === "image/svg+xml" || /\.svg$/i.test(file.name)) return file.text().then(placeSvg);
+  return placeRaster(file);
+}
+
+document.addEventListener("paste", e => {
+  const data = e.clipboardData;
+  if (!data) return;
+  const item = [...data.items].find(i => i.kind === "file" && i.type.startsWith("image/"));
+  const text = data.getData("text/plain");
+  if (item) { e.preventDefault(); place(placeFile(item.getAsFile())); }
+  else if (SVG_TEXT.test(text)) { e.preventDefault(); place(placeSvg(text)); }
+  // anything else is ordinary text, e.g. into the note
+});
+
+const main = document.getElementById("main");
+main.addEventListener("dragover", e => { e.preventDefault(); main.classList.add("dropping"); });
+main.addEventListener("dragleave", () => main.classList.remove("dropping"));
+main.addEventListener("drop", e => {
+  e.preventDefault(); main.classList.remove("dropping");
+  const file = [...e.dataTransfer.files].find(f => f.type.startsWith("image/") || /\.svg$/i.test(f.name));
+  if (file) place(placeFile(file)); else status.textContent = "Drop an image or SVG file";
+});
+
+// ---- export: PNG and SVG -----------------------------------------------------
+function toSvg() {
+  const [w, h] = sheetSize(), r = n => Math.round(n * 10) / 10;
+  let image = "";
+  if (underlay) {
+    const p = placement(w, h);
+    image = `<image xlink:href="${underlay.src}" x="${r(p.x)}" y="${r(p.y)}" width="${r(p.dw)}" height="${r(p.dh)}"/>`;
+  }
   const paths = strokes.map(s => {
     const p = { d: "", moveTo(x, y) { this.d += `M${r(x)} ${r(y)}`; },
       lineTo(x, y) { this.d += `L${r(x)} ${r(y)}`; },
@@ -143,35 +253,61 @@ function toSvg(w, h) {
     trace(p, s.points);
     return `<path d="${p.d}" stroke-width="${s.width}"/>`;
   });
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
-    `<rect width="100%" height="100%" fill="#fff"/>` +
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ` +
+    `width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
+    `<rect width="100%" height="100%" fill="#fff"/>${image}` +
     `<g fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round">${paths.join("")}</g></svg>`;
 }
 
-function toPngBase64(w, h) {
-  const scale = 2, out = document.createElement("canvas");
+function toPngCanvas() {
+  const [w, h] = sheetSize(), scale = 2, out = document.createElement("canvas");
   out.width = w * scale; out.height = h * scale;
   const c = out.getContext("2d");
-  c.scale(scale, scale); c.fillStyle = "#fff"; c.fillRect(0, 0, w, h);
-  paint(c, strokes);
-  return out.toDataURL("image/png").split(",")[1];
+  c.scale(scale, scale);
+  paint(c, w, h, strokes);
+  return out;
 }
+const toPngBlob = () => new Promise(resolve => toPngCanvas().toBlob(resolve, "image/png"));
 
+// ---- copy out ----------------------------------------------------------------
+async function copyPng() {
+  if (!hasContent()) return;
+  try {
+    // The promise form keeps the click's permission while the PNG is made.
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": toPngBlob() })]);
+    status.textContent = "Copied PNG";
+  } catch (err) {
+    status.textContent = "This browser blocked copying: use Send";
+  }
+}
+async function copySvg() {
+  if (!hasContent()) return;
+  try {
+    await navigator.clipboard.writeText(toSvg());
+    status.textContent = "Copied SVG";
+  } catch (err) {
+    status.textContent = "This browser blocked copying: use Send";
+  }
+}
+document.getElementById("copyPng").addEventListener("click", copyPng);
+document.getElementById("copySvg").addEventListener("click", copySvg);
+
+// ---- send: save both files to the project and tell Claude ---------------------
 async function send() {
-  if (!strokes.length) { status.textContent = "Draw first"; return; }
-  const r = canvas.getBoundingClientRect(), w = Math.round(r.width), h = Math.round(r.height);
+  if (!hasContent()) { status.textContent = "Draw or paste first"; return; }
   const button = document.getElementById("send");
   button.disabled = true; status.textContent = "Sending";
   try {
+    const png = toPngCanvas().toDataURL("image/png").split(",")[1];
     const res = await fetch("/send", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ png: toPngBase64(w, h), svg: toSvg(w, h), note: note.value }) });
-    if (!res.ok) throw new Error(res.status);
+      body: JSON.stringify({ png, svg: toSvg(), note: note.value }) });
+    if (!res.ok) throw new Error(String(res.status));
     status.textContent = "Sent";
-    strokes = []; cleared = null; note.value = ""; redraw();
+    strokes = []; underlay = null; history = []; note.value = "";
   } catch (err) {
     status.textContent = "Not sent: is Claude Code still open?";
   } finally {
-    button.disabled = false;
+    redraw();
   }
 }
 document.getElementById("send").addEventListener("click", send);
