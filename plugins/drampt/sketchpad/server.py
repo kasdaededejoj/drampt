@@ -1,6 +1,7 @@
 """drampt sketchpad server.
 
-Serves the sketch page and saves each sent sketch into the project folder
+Serves the drawing page (a fixed list of files beside this script) and saves
+each sent sketch into the project folder
 (./drampt-sketches/). Listens on 127.0.0.1 only and accepts sketches only
 from its own page. Standard library only.
 
@@ -14,7 +15,16 @@ import os
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
+HERE = os.path.dirname(os.path.abspath(__file__))
+# The only files this server ever serves: URL path -> (file beside this script, type).
+FILES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/vendor/paper-core-0.12.18.min.js": ("vendor/paper-core-0.12.18.min.js", "text/javascript; charset=utf-8"),
+    "/vendor/perfect-freehand-1.2.2.mjs": ("vendor/perfect-freehand-1.2.2.mjs", "text/javascript; charset=utf-8"),
+}
 OUT_DIR = "drampt-sketches"  # relative to the project (the working directory)
 MAX_BYTES = 40 * 1024 * 1024  # a pasted render can be large
 PREFERRED_PORT = 47717
@@ -22,10 +32,12 @@ PREFERRED_PORT = 47717
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if not self.is_own_host() or self.path not in ("/", "/index.html"):
+        entry = FILES.get(self.path)
+        if not self.is_own_host() or entry is None:
             return self.send_error(404)
-        with open(PAGE, "rb") as f:
-            self.reply(200, "text/html; charset=utf-8", f.read())
+        name, kind = entry
+        with open(os.path.join(HERE, name), "rb") as f:
+            self.reply(200, kind, f.read())
 
     def do_POST(self):
         # Only our own page may send: same host, same origin, JSON body.
