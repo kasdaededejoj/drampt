@@ -15,8 +15,7 @@ const paper = window.paper
 const $ = id => document.getElementById(id)
 
 // ---- document ------------------------------------------------------------------
-const SHEET = { w: 1200, h: 1600 }          // artboard size in px
-const AXIS_X = SHEET.w / 2                  // butterfly symmetry axis
+const SHEET = { w: 1200, h: 1600 }          // artboard size in px (Sheet mode)
 const MAX_SIDE = 2400                       // pasted pictures are kept up to this size
 const HISTORY_LIMIT = 60
 const STORE_KEY = 'drampt.sheet.v1'
@@ -36,6 +35,14 @@ const state = {
   symmetry: false,
 }
 
+// Canvas settings that undo and autosave cover: Sheet or Infinite, and the
+// scope, an area { x, y, w, h } that Copy, Copy SVG and Send are limited to.
+const doc = { mode: 'sheet', scope: null }
+
+// Symmetry mirrors across the scope's centre line, else the sheet's.
+const scopeRect = () => new paper.Rectangle(doc.scope.x, doc.scope.y, doc.scope.w, doc.scope.h)
+const currentAxis = () => doc.scope ? doc.scope.x + doc.scope.w / 2 : SHEET.w / 2
+
 paper.setup($('stage'))
 paper.settings.handleSize = 7
 paper.settings.hitTolerance = 4
@@ -43,10 +50,11 @@ const project = paper.project
 const view = paper.view
 
 const boardLayer = new paper.Layer({ name: '__board' })
-new paper.Path.Rectangle({ rectangle: [0, 0, SHEET.w, SHEET.h], fillColor: 'white',
+const boardRect = new paper.Path.Rectangle({ rectangle: [0, 0, SHEET.w, SHEET.h], fillColor: 'white',
   shadowColor: new paper.Color(0, 0, 0, 0.6), shadowBlur: 24, shadowOffset: [0, 6] })
 const overlay = new paper.Layer({ name: '__overlay' })
-const axisLine = new paper.Path.Line({ from: [AXIS_X, -40], to: [AXIS_X, SHEET.h + 40],
+let scopeMarks = null     // the dimmed surround and frame of the scope
+const axisLine = new paper.Path.Line({ from: [SHEET.w / 2, -40], to: [SHEET.w / 2, SHEET.h + 40],
   strokeColor: '#c13cff', strokeWidth: 1, dashArray: [6, 4], strokeScaling: false, visible: false })
 const cursorRing = new paper.Path.Circle({ center: [0, 0], radius: 10, strokeColor: '#000',
   strokeWidth: 1, strokeScaling: false, visible: false })
@@ -87,17 +95,19 @@ function editableLayer() {
 const hasContent = () => contentLayers().some(l => l.visible && l.children.length > 0)
 
 // ---- symmetry ------------------------------------------------------------------
-function mirrored(item) {
+function mirrored(item, axis) {
   const copy = item.clone({ insert: false })
-  copy.scale(-1, 1, new paper.Point(AXIS_X, 0))
+  copy.scale(-1, 1, new paper.Point(axis, 0))
   return copy
 }
+// Pairs made before scopes existed mirror across the sheet's centre.
+const axisOf = item => item.data?.axis ?? SHEET.w / 2
 
 const findByUid = uid => uid ? project.getItem({ match: it => it.data && it.data.uid === uid }) : null
 
 // Makes `item` and a mirrored copy a linked pair; the copy goes in the same layer.
 function addTwin(item) {
-  const twin = mirrored(item)
+  const twin = mirrored(item, axisOf(item))
   twin.data = { ...item.data, uid: nextUid(), twin: item.data.uid }
   item.data.twin = twin.data.uid
   twin.insertAbove(item)
@@ -108,7 +118,7 @@ function addTwin(item) {
 function syncTwin(item) {
   const twin = findByUid(item.data.twin)
   if (!twin) { delete item.data.twin; return }
-  const fresh = mirrored(item)
+  const fresh = mirrored(item, axisOf(item))
   fresh.data = { ...twin.data }
   fresh.selected = false
   twin.replaceWith(fresh)
@@ -128,7 +138,7 @@ const redoStack = []
 function snapshot() {
   const layers = contentLayers()
   return JSON.stringify({ layers: layers.map(l => l.exportJSON({ asString: false })),
-    active: layers.indexOf(activeLayer) })
+    active: layers.indexOf(activeLayer), mode: doc.mode, scope: doc.scope })
 }
 
 function restore(text) {
@@ -146,6 +156,9 @@ function restore(text) {
   if (layers.length === 0) layers = [addLayer('Layer 1', boardLayer)]
   activeLayer = layers[Math.max(0, Math.min(data.active, layers.length - 1))] || layers[0]
   overlay.bringToFront()
+  doc.mode = data.mode === 'infinite' ? 'infinite' : 'sheet'
+  doc.scope = data.scope || null
+  refreshCanvas()
 }
 
 function commit() {
@@ -191,17 +204,88 @@ function zoomAt(factor, viewPoint = view.center.subtract(view.bounds.topLeft).mu
   refreshStatus()
 }
 
-function fitSheet() {
-  const box = view.viewSize
-  view.zoom = Math.min((box.width - 48) / SHEET.w, (box.height - 48) / SHEET.h)
-  view.center = new paper.Point(SHEET.w / 2, SHEET.h / 2)
+// The area the view fits to: the scope, else the sheet, else (Infinite) the drawing.
+function focusRect() {
+  if (doc.scope) return scopeRect()
+  if (doc.mode === 'sheet') return new paper.Rectangle(0, 0, SHEET.w, SHEET.h)
+  return contentBounds() || new paper.Rectangle(0, 0, SHEET.w, SHEET.h)
+}
+
+function fitView() {
+  const box = view.viewSize, r = focusRect()
+  view.zoom = Math.min(32, Math.max(0.05, Math.min((box.width - 48) / r.width, (box.height - 48) / r.height)))
+  view.center = r.center
   refreshStatus()
 }
 
 function actualSize() {
   view.zoom = 1
-  view.center = new paper.Point(SHEET.w / 2, SHEET.h / 2)
+  view.center = focusRect().center
   refreshStatus()
+}
+
+// ---- canvas: Sheet or Infinite, and the scope ------------------------------------
+function contentBounds() {
+  let bounds = null
+  for (const layer of contentLayers()) {
+    if (!layer.visible) continue
+    for (const item of layer.children) bounds = bounds ? bounds.unite(item.bounds) : item.bounds.clone()
+  }
+  return bounds
+}
+
+const roundRect = r => {
+  const x = Math.floor(r.x), y = Math.floor(r.y)
+  return { x, y, w: Math.ceil(r.x + r.width) - x, h: Math.ceil(r.y + r.height) - y }
+}
+
+// What Copy, Copy SVG and Send take: the scope, else the sheet, else the drawing plus a margin.
+function exportArea() {
+  if (doc.scope) return { ...doc.scope }
+  if (doc.mode === 'sheet') return { x: 0, y: 0, w: SHEET.w, h: SHEET.h }
+  const b = contentBounds()
+  return b ? roundRect(b.expand(80)) : { x: 0, y: 0, w: SHEET.w, h: SHEET.h }
+}
+const areaName = () => doc.scope ? 'the scope' : doc.mode === 'sheet' ? 'the sheet' : 'the drawing'
+
+function refreshCanvas() {
+  boardRect.visible = doc.mode === 'sheet'
+  $('stageWrap').classList.toggle('infinite', doc.mode === 'infinite')
+  $('modeSheet').setAttribute('aria-pressed', String(doc.mode === 'sheet'))
+  $('modeInfinite').setAttribute('aria-pressed', String(doc.mode === 'infinite'))
+  scopeMarks?.remove(); scopeMarks = null
+  if (doc.scope) {
+    const r = scopeRect()
+    const shade = new paper.Path.Rectangle({ rectangle: [-1e5, -1e5, 2e5, 2e5], insert: false })
+      .subtract(new paper.Path.Rectangle({ rectangle: r, insert: false }), { insert: false })
+    shade.fillColor = new paper.Color(0.07, 0.07, 0.07, 0.62)
+    const frame = new paper.Path.Rectangle({ rectangle: r, strokeColor: ACCENT, strokeWidth: 1.5,
+      dashArray: [7, 4], strokeScaling: false, insert: false })
+    scopeMarks = new paper.Group({ children: [shade, frame], insert: false })
+    overlay.insertChild(0, scopeMarks)
+  }
+  const x = currentAxis()
+  const [top, bottom] = doc.scope ? [doc.scope.y, doc.scope.y + doc.scope.h]
+    : doc.mode === 'sheet' ? [-40, SHEET.h + 40] : [-1e5, 1e5]
+  axisLine.firstSegment.point = new paper.Point(x, top)
+  axisLine.lastSegment.point = new paper.Point(x, bottom)
+  refreshStatus()
+}
+
+function setMode(mode) {
+  if (doc.mode === mode) return
+  doc.mode = mode
+  refreshCanvas(); commit(); fitView()
+  say(mode === 'infinite'
+    ? 'Infinite canvas: draw anywhere. Copy and Send take the whole drawing, or the scope if you set one (S).'
+    : 'Sheet: a 1200 × 1600 px page. Copy and Send take the sheet, or the scope if you set one (S).')
+}
+
+function clearScope() {
+  if (!doc.scope) return
+  doc.scope = null
+  refreshCanvas(); commit()
+  say('Scope cleared. Copy and Send take ' + areaName() + ' again.')
 }
 
 // ---- selection -------------------------------------------------------------------
@@ -283,7 +367,7 @@ tools.brush = (() => {
     if (!shape) return
     shape.fillColor = state.color
     shape.opacity = state.brush.opacity / 100
-    shape.data = { kind: 'brush', uid: nextUid() }
+    shape.data = { kind: 'brush', uid: nextUid(), axis: currentAxis() }
     layer.addChild(shape)
     live = shape
     if (state.symmetry) liveTwin = addTwin(shape)
@@ -318,7 +402,7 @@ tools.eraser = (() => {
     const s = shapeFor(false); if (!s) return
     const group = new paper.Group({ insert: false })
     group.addChild(s)
-    if (state.symmetry) group.addChild(mirrored(s))
+    if (state.symmetry) group.addChild(mirrored(s, currentAxis()))
     group.fillColor = new paper.Color(1, 0.3, 0.3, 0.35)
     overlay.addChild(group)
     preview = group
@@ -381,7 +465,7 @@ tools.eraser = (() => {
       skippedPicture = false
       if (shape) {
         eraseWith(shape)
-        if (state.symmetry) eraseWith(mirrored(shape))
+        if (state.symmetry) eraseWith(mirrored(shape, currentAxis()))
       }
       points = null
       commit()
@@ -397,7 +481,7 @@ tools.pen = (() => {
   function updateTwin() {
     twin?.remove(); twin = null
     if (path && state.symmetry) {
-      twin = mirrored(path); twin.selected = false; overlay.addChild(twin)
+      twin = mirrored(path, currentAxis()); twin.selected = false; overlay.addChild(twin)
     }
   }
   function updateRubber(p) {
@@ -413,7 +497,7 @@ tools.pen = (() => {
     const done = path; path = null; dragging = null; closing = false
     done.selected = false
     if (done.segments.length < 2) { done.remove(); refresh(); return }
-    done.data = { kind: 'pen', uid: nextUid() }
+    done.data = { kind: 'pen', uid: nextUid(), axis: currentAxis() }
     if (state.symmetry) addTwin(done)
     commit()
   }
@@ -561,6 +645,38 @@ tools.hand = (() => {
   }
 })()
 
+tools.scope = (() => {
+  let from = null, before = null, moving = false, last = null
+  return {
+    cursor: 'crosshair',
+    down(e) {
+      before = doc.scope ? { ...doc.scope } : null
+      if (doc.scope && scopeRect().contains(e.point)) { moving = true; last = e.point }
+      else from = e.point
+    },
+    drag(e) {
+      if (moving) {
+        const d = e.point.subtract(last); last = e.point
+        doc.scope = { ...doc.scope, x: doc.scope.x + d.x, y: doc.scope.y + d.y }
+      } else if (from) {
+        doc.scope = roundRect(new paper.Rectangle(from, e.point))
+      }
+      refreshCanvas()
+    },
+    up() {
+      const drew = !!from
+      if (drew && doc.scope && (doc.scope.w < 8 || doc.scope.h < 8)) doc.scope = before
+      if (moving && doc.scope) doc.scope = roundRect(scopeRect())
+      from = null; moving = false
+      refreshCanvas()
+      if (JSON.stringify(before) === JSON.stringify(doc.scope)) return
+      commit()
+      if (drew) { fitView(); say(`Scoped to ${doc.scope.w} × ${doc.scope.h} px. Copy and Send now take only this area.`) }
+      renderOptions()
+    },
+  }
+})()
+
 tools.zoom = {
   cursor: 'zoom-in',
   down(e) { zoomAt(e.alt ? 0.5 : 2, e.viewPoint) },
@@ -574,6 +690,7 @@ const TOOL_LIST = [
   { id: 'eraser', key: 'e', name: 'Eraser', hint: 'Area cuts strokes and shapes; Object removes whatever you touch.' },
   { id: 'eyedropper', key: 'i', name: 'Eyedropper', hint: 'Click a line, shape or picture to take its colour.' },
   { id: 'hand', key: 'h', name: 'Hand', hint: 'Drag to pan. Hold Space with any tool to pan.' },
+  { id: 'scope', key: 's', name: 'Scope', hint: 'Drag to frame an area: the view focuses on it, and Copy, Copy SVG and Send take only what is inside. Drag inside the frame to move it.' },
   { id: 'zoom', key: 'z', name: 'Zoom', hint: 'Click to zoom in, Alt-click to zoom out. Ctrl/Cmd + scroll or pinch also zooms.' },
 ]
 
@@ -682,9 +799,9 @@ document.addEventListener('keydown', ev => {
   if (mod && key === 'y') { ev.preventDefault(); redo(); return }
   if (mod && (key === '=' || key === '+')) { ev.preventDefault(); zoomAt(1.25); return }
   if (mod && key === '-') { ev.preventDefault(); zoomAt(0.8); return }
-  if (mod && key === '0') { ev.preventDefault(); fitSheet(); return }
+  if (mod && key === '0') { ev.preventDefault(); fitView(); return }
   if (mod && key === '1') { ev.preventDefault(); actualSize(); return }
-  if (mod && key === 'c') { ev.preventDefault(); copyPng(); return }
+  if (mod && key === 'c') { ev.preventDefault(); ev.shiftKey ? copySvg() : copyPng(); return }
   if (mod) return
 
   if (ev.key === 'Enter' || ev.key === 'Escape') {
@@ -722,11 +839,14 @@ document.addEventListener('keyup', ev => {
 // ---- paste and drop -------------------------------------------------------------------
 const SVG_TEXT = /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i
 
+// Pasted work goes into the scope, else the sheet, else (Infinite) the middle of the view.
 function fitIntoSheet(item) {
-  const margin = 40
-  const scale = Math.min(1, (SHEET.w - margin * 2) / item.bounds.width, (SHEET.h - margin * 2) / item.bounds.height)
+  const area = doc.scope ? scopeRect()
+    : doc.mode === 'sheet' ? new paper.Rectangle(0, 0, SHEET.w, SHEET.h) : view.bounds
+  const margin = Math.min(40, area.width / 10)
+  const scale = Math.min(1, (area.width - margin * 2) / item.bounds.width, (area.height - margin * 2) / item.bounds.height)
   if (scale < 1) item.scale(scale)
-  item.position = new paper.Point(SHEET.w / 2, SHEET.h / 2)
+  item.position = area.center
 }
 
 function placeSvg(text) {
@@ -804,10 +924,14 @@ wrap.addEventListener('drop', ev => {
 
 // ---- export: SVG and PNG ----------------------------------------------------------------
 function toSvg() {
+  const area = exportArea(), box = new paper.Rectangle(area.x, area.y, area.w, area.h)
   const parts = []
   for (const layer of contentLayers()) {
-    if (!layer.visible || !layer.children.length) continue
-    parts.push(layer.exportSVG({ asString: true, precision: 2 }))
+    if (!layer.visible) continue
+    // Only what reaches into the area travels; the viewBox crops the rest.
+    const copy = layer.clone({ insert: false, deep: false })
+    for (const item of layer.children) if (item.bounds.intersects(box)) copy.addChild(item.clone({ insert: false }))
+    if (copy.children.length) parts.push(copy.exportSVG({ asString: true, precision: 2 }))
   }
   // Drop Paper.js bookkeeping so the file opens cleanly in Illustrator and Figma.
   const body = parts.join('')
@@ -815,15 +939,17 @@ function toSvg() {
     .replace(/ xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '')
     .replace(/ stroke-width="none"/g, '')
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ` +
-    `width="${SHEET.w}" height="${SHEET.h}" viewBox="0 0 ${SHEET.w} ${SHEET.h}">` +
-    `<rect width="${SHEET.w}" height="${SHEET.h}" fill="#ffffff"/>${body}</svg>`
+    `width="${area.w}" height="${area.h}" viewBox="${area.x} ${area.y} ${area.w} ${area.h}">` +
+    `<rect x="${area.x}" y="${area.y}" width="${area.w}" height="${area.h}" fill="#ffffff"/>${body}</svg>`
 }
 
-async function toPngCanvas(scale = 2) {
+async function toPngCanvas() {
+  const area = exportArea()
+  const scale = Math.min(2, 8000 / Math.max(area.w, area.h))   // 2×, capped at 8000 px a side
   const svg = toSvg()
   const img = await loadImage('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg))
   const c = document.createElement('canvas')
-  c.width = SHEET.w * scale; c.height = SHEET.h * scale
+  c.width = Math.round(area.w * scale); c.height = Math.round(area.h * scale)
   const g = c.getContext('2d')
   g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height)
   g.drawImage(img, 0, 0, c.width, c.height)
@@ -832,16 +958,16 @@ async function toPngCanvas(scale = 2) {
 const toPngBlob = () => toPngCanvas().then(c => new Promise(r => c.toBlob(r, 'image/png')))
 
 async function copyPng() {
-  if (!hasContent()) { say('Nothing on the sheet to copy yet.'); return }
+  if (!hasContent()) { say('Nothing to copy yet.'); return }
   try {
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': toPngBlob() })])
-    say('Copied the sheet as a PNG.')
+    say(`Copied ${areaName()} as a PNG.`)
   } catch (_) { say('This browser blocked copying the image. Use Copy SVG or Send.') }
 }
 
 async function copySvg() {
-  if (!hasContent()) { say('Nothing on the sheet to copy yet.'); return }
-  try { await navigator.clipboard.writeText(toSvg()); say('Copied the sheet as SVG.') }
+  if (!hasContent()) { say('Nothing to copy yet.'); return }
+  try { await navigator.clipboard.writeText(toSvg()); say(`Copied ${areaName()} as SVG.`) }
   catch (_) { say('This browser blocked copying. Use Send.') }
 }
 
@@ -878,6 +1004,7 @@ const ICONS = {
   eraser: '<path d="M3 15l9-9 7 7-6 6H8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M7.5 10.5l7 7" stroke="currentColor" stroke-width="1.6"/><path d="M13 19h8" stroke="currentColor" stroke-width="1.6"/>',
   eyedropper: '<path d="M14.5 5.5l4 4M16.5 3.5a2.1 2.1 0 013 3l-2 2-3-3z" fill="currentColor" stroke="currentColor" stroke-width="1.2"/><path d="M13.5 6.5l-8 8-1 4 4-1 8-8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
   hand: '<path d="M8 12V5.5a1.5 1.5 0 013 0V11m0-6.5a1.5 1.5 0 013 0V11m0-5a1.5 1.5 0 013 0v7c0 4-2.5 7-6.5 7S5 17.5 4 15l-1-3a1.5 1.5 0 012.6-1.4L8 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  scope: '<path d="M7 3v4H3M17 3v4h4M7 21v-4H3M17 21v-4h4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="9" y="9" width="6" height="6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2 1.5"/>',
   zoom: '<circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M14.5 14.5L20 20M7.5 10h5M10 7.5v5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
   eye: '<path d="M1.5 8S4 3 8 3s6.5 5 6.5 5S12 13 8 13 1.5 8 1.5 8z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8" r="2" fill="currentColor"/>',
   lock: '<rect x="3" y="7" width="10" height="7" rx="1" fill="currentColor"/><path d="M5 7V5a3 3 0 016 0v2" fill="none" stroke="currentColor" stroke-width="1.4"/>',
@@ -955,8 +1082,15 @@ function renderOptions() {
     const b = add(`<button id="opt-symmetry" class="text" aria-pressed="${state.symmetry}" title="Butterfly symmetry: mirror across the vertical centre line">⟷ Symmetry</button>`)
     b.addEventListener('click', () => { state.symmetry = !state.symmetry; refreshCursor(); renderOptions() })
   }
+  if (t.id === 'scope') {
+    add(`<span class="readout">${doc.scope ? `${doc.scope.w} × ${doc.scope.h} px` : 'No scope set'}</span>`)
+    const fit = add('<button id="opt-scope-fit" class="text" title="Fit the view to the scope (Ctrl/Cmd+0)">Fit view</button>')
+    fit.disabled = !doc.scope; fit.addEventListener('click', fitView)
+    const clear = add('<button id="opt-scope-clear" class="text" title="Remove the scope">Clear scope</button>')
+    clear.disabled = !doc.scope; clear.addEventListener('click', () => { clearScope(); renderOptions() })
+  }
   if (t.id === 'hand' || t.id === 'zoom') {
-    add('<button id="opt-fit" class="text" title="Fit the sheet (Ctrl/Cmd+0)">Fit</button>').addEventListener('click', fitSheet)
+    add('<button id="opt-fit" class="text" title="Fit the view (Ctrl/Cmd+0)">Fit</button>').addEventListener('click', fitView)
     add('<button id="opt-100" class="text" title="Actual size (Ctrl/Cmd+1)">100%</button>').addEventListener('click', actualSize)
   }
   add('<span class="sep"></span>')
@@ -1078,7 +1212,9 @@ function say(text) { $('status').textContent = text }
 
 function refreshStatus() {
   $('zoomLabel').textContent = `${Math.round(view.zoom * 100)}%`
-  $('sizeLabel').textContent = `${SHEET.w} × ${SHEET.h} px`
+  const a = exportArea()
+  $('sizeLabel').textContent = doc.scope ? `Scope ${a.w} × ${a.h} px`
+    : doc.mode === 'sheet' ? `Sheet ${a.w} × ${a.h} px` : 'Infinite canvas'
 }
 
 function refresh() {
@@ -1093,11 +1229,15 @@ $('copyPng').addEventListener('click', copyPng)
 $('copySvg').addEventListener('click', copySvg)
 $('send').addEventListener('click', send)
 $('note').addEventListener('keydown', e => { if (e.key === 'Enter') send() })
+$('modeSheet').addEventListener('click', () => setMode('sheet'))
+$('modeInfinite').addEventListener('click', () => setMode('infinite'))
 $('newSheet').addEventListener('click', () => {
   finishPen(); clearSelection()
   for (const l of contentLayers()) l.remove()
   activeLayer = null
   addLayer('Layer 1', boardLayer)
+  doc.scope = null
+  refreshCanvas()
   commit()
   say('New sheet. Undo brings the last one back.')
 })
@@ -1122,12 +1262,13 @@ function start() {
   current = snapshot()
   renderTools(); renderOptions(); renderColor(); refresh(); refreshCursor()
   view.viewSize = new paper.Size(stage.clientWidth, stage.clientHeight)
-  fitSheet()
+  refreshCanvas()
+  fitView()
   say(restored && hasContent() ? 'Your last sheet is back. New starts a fresh one.' :
     'Draw, or paste / drop a render, photo or SVG (Ctrl/Cmd+V).')
 }
 
 // For the test page and for automated checks.
-window.drampt = { toSvg, toPngBlob, hasContent, setTool, state, project, say, commit, undo, redo }
+window.drampt = { toSvg, toPngBlob, hasContent, setTool, state, doc, project, say, commit, undo, redo, exportArea }
 
 start()

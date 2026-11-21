@@ -1,6 +1,6 @@
 {
   "name": "drampt",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Draw beside the chat: /drampt opens a Photoshop/Illustrator-style sketchpad (pen, brush, butterfly symmetry, layers); Send drops PNG + SVG into your project and the conversation.",
   "author": { "name": "kasdaededejoj" },
   "license": "MIT",

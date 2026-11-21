@@ -15,19 +15,22 @@ Draw beside the chat in Claude Code and send your work to Claude as visual refer
 | Eraser | E | **Area** cuts strokes and shapes where you rub; **Object** removes whatever you touch |
 | Eyedropper | I | Takes the colour of a line, shape or picture |
 | Hand | H, or hold Space | Pan |
+| Scope | S | Drag a frame around an area: the view focuses on it, and Copy, Copy SVG and Send take only what's inside. Drag inside the frame to move it |
 | Zoom | Z | Click to zoom in, Alt-click to zoom out |
 
 **Butterfly symmetry** (in the options bar for Brush, Eraser and Pen) mirrors what you draw across the sheet's vertical centre line, the way flats are drawn: one half, and the other matches. A mirrored pair stays linked: edit or move one side and the other follows.
 
-**Shortcuts** match Adobe's: Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo, [ and ] brush size, D black, X swap black and white, Ctrl/Cmd+0 fit, Ctrl/Cmd+1 actual size, Ctrl/Cmd +/− zoom, Ctrl/Cmd+scroll or pinch to zoom.
+**Shortcuts** match Adobe's: Ctrl/Cmd+C copy PNG, Ctrl/Cmd+Shift+C copy SVG, Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo, [ and ] brush size, D black, X swap black and white, Ctrl/Cmd+0 fit, Ctrl/Cmd+1 actual size, Ctrl/Cmd +/− zoom, Ctrl/Cmd+scroll or pinch to zoom.
 
 **Layers**: add, delete, reorder, hide, lock, rename (double-click) and set opacity. Selecting a colour recolours what's selected.
 
-The sheet is 1200 × 1600 px. Your work is kept in the browser between visits; **New** starts a fresh sheet (undoable).
+**Sheet or Infinite.** Switch in the top bar. *Sheet* is a 1200 × 1600 px page. *Infinite* has no edges: draw anywhere and pan as far as you like. Copy and Send take the scope if you've set one, otherwise the sheet (Sheet) or everything you've drawn (Infinite). With a scope set, symmetry mirrors across the scope's centre line.
+
+Your work is kept in the browser between visits; **New** starts a fresh sheet (undoable).
 
 ## Copy and paste, PNG and SVG
 
-Paste (Ctrl/Cmd+V) or drop a render, screenshot, photo or SVG onto the sheet. It lands on its own layer, ready to draw over. A pasted SVG stays editable vector paths. **Copy PNG** (or Ctrl/Cmd+C) and **Copy SVG** put the sheet on your clipboard for Illustrator, Figma, Photoshop or Claude's prompt box.
+Paste (Ctrl/Cmd+V) or drop a render, screenshot, photo or SVG onto the sheet. It lands on its own layer, ready to draw over. A pasted SVG stays editable vector paths. **Copy PNG** (Ctrl/Cmd+C) and **Copy SVG** (Ctrl/Cmd+Shift+C) put the scope or sheet on your clipboard for Illustrator, Figma, Photoshop or Claude's prompt box.
 
 | On the sheet | Saved PNG | Saved SVG |
 | --- | --- | --- |
