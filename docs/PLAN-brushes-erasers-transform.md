@@ -1,4 +1,4 @@
-# Plan: three brushes, two erasers, and Free Transform (Ctrl/Cmd+T)
+# Plan: four brushes, two erasers, Hover Draw, and Free Transform (Ctrl/Cmd+T)
 
 Status: **approved by the owner, not started.** Written to be executed by a fresh Claude session (Opus) on branch `claude/determined-planck-u94w9l`, from this file and the code alone.
 
@@ -8,7 +8,7 @@ Status: **approved by the owner, not started.** Written to be executed by a fres
 - All code lives in `plugins/drampt/sketchpad/`. Almost everything below is in `app.js`; the options bar and tool strip are built by `renderOptions()` and `renderTools()` there. `index.html` and `app.css` change only where noted.
 - Everything stays **vector**. Every new mark is a Paper.js item with `data = { kind, uid, axis }`, so SVG export, undo (`commit()`), autosave, layers, symmetry (`addTwin` / `syncTwin` / `axisOf` / `currentAxis`) and scope export keep working without changes.
 - Every tool must work with **both a stylus and a mouse**. The stylus gives pressure, and on most tablets tilt (`tiltX`, `tiltY`, and where the browser has them `altitudeAngle`, `azimuthAngle`). The mouse gives none of these, so speed stands in for pressure (perfect-freehand's `simulatePressure`), and fixed settings in the options bar stand in for tilt.
-- Work in this order, committing after each step with screenshots: 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7.
+- Work in this order, committing after each step with screenshots: 0 → 1 → 2 → 2b → 3 → 4 → 5 → 6 → 7.
 
 ## Step 0: carry stylus tilt through input
 
@@ -22,9 +22,19 @@ Also put these on the event itself (`e.altitude`, `e.azimuth`) for the down even
 
 ## Step 1: brush presets in the options bar
 
-The Brush tool gets a preset picker as the first control in the options bar, like Photoshop's brush preset picker: a `<select id="opt-preset">` with **Round** (today's brush), **Sketch Pencil**, **Chisel Marker** and **Topstitch**. Store the choice in `state.brush.preset`. Each preset shows only the options it uses (below). Remember each preset's own size in `state.presets[name].size`, so switching presets doesn't carry a 2 px pencil size over to the marker.
+The Brush tool gets a preset picker as the first control in the options bar, like Photoshop's brush preset picker: a `<select id="opt-preset">` with **Round** (today's brush), **Fineliner**, **Sketch Pencil**, **Chisel Marker** and **Topstitch**. Store the choice in `state.brush.preset`. Each preset shows only the options it uses (below). Remember each preset's own size in `state.presets[name].size`, so switching presets doesn't carry a 2 px pencil size over to the marker.
 
 `tools.brush` keeps its capture loop (`down`, `drag`, `up`, collecting `[x, y, pressure, …]`) and calls a per-preset `build(points, last)` that returns one Paper item, a Path, CompoundPath or Group. The existing render / twin / commit flow stays as it is.
+
+### Brush 0: Fineliner (`kind: 'fineliner'`)
+
+Added by the owner: a technical pen like a Micron or Copic Multiliner. A crisp, even ink line for clean flats and construction lines.
+
+- **Build:** one filled outline from `getStroke` with `thinning: 0.15` (barely responds to pressure), `smoothing: 0.6`, `streamline` from the Smoothing option, and **flat, crisp ends**: `start: { taper: 0, cap: true }, end: { taper: 0, cap: true }`. Opacity 100 %, no texture.
+- **Line weights like real fineliners:** a **Nib** select instead of a free size slider: 0.05, 0.1, 0.3, 0.5, 0.8 and 1.2 (mm), drawn as 1, 1.5, 2.5, 3.5, 5 and 7 px, default 0.3. Keep the weight constant whatever the zoom, as a real pen would be.
+- **Stylus:** pressure changes the width by at most ±15 %, so lines stay even but don't look dead. **Mouse:** no speed thinning (`simulatePressure: false`): a mouse line is perfectly even.
+- **Options:** Nib, Smoothing (default 60 %, steady lines matter more than speed here).
+- **Hover Draw (step 2b)** uses the fineliner by default, because an even line suits a touchpad.
 
 ### Brush 1: Sketch Pencil (`kind: 'pencil'`)
 
@@ -72,6 +82,26 @@ After Illustrator's Path Eraser: rub along a line to erase only that line; lines
 - **Up:** apply the eraser outline to that target alone. An open, stroked path goes through `eraseStroke`; a filled path through `subtract`. With symmetry on, also apply the mirrored outline to the target's twin (`findByUid(target.data.twin)`) and unlink the pair.
 - The same for stylus and mouse; size follows pressure when Pressure is on.
 
+## Step 2b: Hover Draw tool (added by the owner)
+
+Draw on a **touchpad or mouse without holding a button down**: the ink follows the pointer. Hold **D** to lift the pen (pause the ink); let go of D to put it down again.
+
+- **Tool:** `tools.hover`, name **Hover Draw**, key **N** (free in Photoshop and Illustrator). Icon: the brush icon with a small motion trail. Place it next to Brush in the strip.
+- **Brush:** Hover Draw uses whichever **brush preset** is chosen in its own options bar (the same picker as the Brush tool), default **Fineliner**. Symmetry works as with the Brush.
+- **How ink flows:**
+  - Ink is **paused** when the tool is chosen and whenever the pointer leaves the canvas, so nothing draws while you travel to the sheet.
+  - **Click once** on the canvas (or tap the touchpad) to put the pen down. From then on every pointer move adds to the stroke, with no button held.
+  - **Hold D:** the current stroke ends (`commit()`), and the ink pauses while D is held, so you can move to a new spot. **Release D:** a new stroke starts at the pointer.
+  - **Esc** or a second click ends the stroke and pauses the ink. Switching tool ends it too.
+  - Ignore D's key repeat (`ev.repeat`) so holding it doesn't stutter.
+- **The D shortcut:** everywhere else D stays Adobe's "default colour (black)". In Hover Draw, D is lift-pen only; the tooltip and hint say so. Resolve this in the keyboard handler before the general D rule.
+- **What you see:**
+  - a status pill in the options bar: **● Inking** (accent colour) or **❚❚ Paused: release D** / **Paused: click to draw**
+  - the cursor ring filled while inking, outlined while paused
+- **Mouse and touchpad** behave the same: there's no pressure, so speed stands in through `simulatePressure` for presets that use it (Pencil, Round, Marker). The Fineliner stays even. With a stylus hovering above the screen (`pointerType: 'pen'` with `buttons === 0`), pressure reads as 0, so use 0.5 instead.
+- **Safety:** a tap on the toolbar or panels doesn't draw (only canvas moves count). An inking stroke longer than 5,000 points is ended and a new one started, so one endless stroke can't slow the editor.
+- **Options:** Preset picker, that preset's options, Symmetry, and the status pill. Hint: "Click to start inking. Hold D to lift the pen, release to keep drawing. Esc stops."
+
 ## Step 3: Free Transform (Ctrl/Cmd+T)
 
 Photoshop's Free Transform for moving, scaling and rotating.
@@ -95,6 +125,8 @@ Photoshop's Free Transform for moving, scaling and rotating.
   - **stylus:** synthetic pen events with pressure and tilt, as in `tools/e2e/narrow-and-pressure.js` (dispatched `PointerEvent`s with `pointerType: 'pen'`, `tiltX`, `tiltY`)
   - **mouse:** `page.mouse` with a slow part and a fast part; check the pencil's width varies
 - **Path eraser:** two crossing pen lines; erase across one; the other keeps its segment count.
+- **Fineliner:** a mouse stroke's outline has even width (sample the width at several points; spread < 5 %). The 0.05 and 1.2 nibs give the expected widths.
+- **Hover Draw:** choose the tool and move the mouse: nothing is drawn. Click, move without a button held: one stroke grows. Hold D (keydown), move: no growth. Release D, move: a second stroke starts. Esc: no more growth. D in any other tool still sets black.
 - **Transform:** select an item, press Ctrl+T, drag a corner, press Enter. The bounds change, one undo restores them, and the twin stays mirrored. Then Esc restores the original.
 - Run `claude plugin validate ./plugins/drampt` and `claude plugin test ./plugins/drampt`.
 
@@ -110,7 +142,8 @@ python3 -I tools/build-test-page.py plugins/drampt/sketchpad <scratchpad>/drampt
 
 Use Playwright at `deviceScaleFactor: 2`, with the server running: from a scratch folder, `python3 -u plugins/drampt/sketchpad/server.py`. Capture and send the owner:
 
-1. a row of strokes from each preset, mouse and stylus versions side by side, with the options bar visible
+1. a row of strokes from each preset (Fineliner nibs included), mouse and stylus versions side by side, with the options bar visible
+1b. Hover Draw: the options bar with the **Inking** pill, and again with **Paused: release D**, with a stroke broken where D was held
 2. the Topstitch options and a double-needle seam along a pen path
 3. the eraser options with the Path mode, before and after erasing one of two crossing lines
 4. Free Transform in progress: box, handles, and the X/Y/W/H/Angle options bar
@@ -118,7 +151,7 @@ Use Playwright at `deviceScaleFactor: 2`, with the server running: from a scratc
 
 ## Step 7: ship
 
-Bump `plugins/drampt/.claude-plugin/plugin.json` to 0.5.0. Update the README: the tools table (Brush presets, Eraser modes, Ctrl/Cmd+T) and the PNG/SVG table, noting that the marker's multiply blend needs an SVG viewer that supports blend modes. Commit and push to `claude/determined-planck-u94w9l`.
+Bump `plugins/drampt/.claude-plugin/plugin.json` to 0.5.0. Update the README: the tools table (Brush presets including Fineliner, Hover Draw with N and hold-D, Eraser modes, Ctrl/Cmd+T) and the PNG/SVG table, noting that the marker's multiply blend needs an SVG viewer that supports blend modes. Commit and push to `claude/determined-planck-u94w9l`.
 
 ## Out of scope (say so if asked)
 
