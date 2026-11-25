@@ -1,5 +1,5 @@
 """Builds the one-file test page from the plugin's editor files."""
-import re, sys
+import os, re, subprocess, sys, tempfile
 src, out = sys.argv[1], sys.argv[2]
 read = lambda name: open(f"{src}/{name}", encoding="utf-8").read()
 css, app, paper, pf = read("app.css"), read("app.js"), read("vendor/paper-core-0.12.18.min.js"), read("vendor/perfect-freehand-1.2.2.mjs")
@@ -88,12 +88,54 @@ send_js = r"""
 })()
 """
 
+# The 3D studio and three.js, joined into one classic script that sets
+# window.drampt3dModule (app.js uses it instead of loading studio3d.js). A small
+# linker turns each ES module into a function scope; it knows only the import and
+# export forms these files use, and fails loudly on anything else.
+SPEC = r"([^}]*)"
+def link(name, code, specifiers):
+    out, entries = code, []
+    def target(spec):
+        if spec not in specifiers: raise SystemExit(f"{name}: unknown import {spec!r}")
+        return f"__m[{specifiers[spec]!r}]"
+    def pairs(body):
+        return [tuple(part.split(" as ")) if " as " in part else (part, part)
+                for part in (p.strip() for p in body.replace("\n", " ").split(",")) if part]
+    def reexport(m):
+        entries.extend(f"{b}: {target(m.group(2))}.{a}" for a, b in pairs(m.group(1))); return ""
+    out = re.sub(r"^export\s*\{" + SPEC + r"\}\s*from\s*'([^']+)';?", reexport, out, flags=re.M)
+    out = re.sub(r"^import\s*\{" + SPEC + r"\}\s*from\s*'([^']+)';?",
+                 lambda m: "const { " + ", ".join(f"{a}: {b}" for a, b in pairs(m.group(1))) + f" }} = {target(m.group(2))};", out, flags=re.M)
+    out = re.sub(r"^import\s*\*\s*as\s*(\w+)\s*from\s*'([^']+)';?", lambda m: f"const {m.group(1)} = {target(m.group(2))};", out, flags=re.M)
+    def local(m):
+        entries.extend(f"{b}: {a}" for a, b in pairs(m.group(1))); return ""
+    out = re.sub(r"^export\s*\{" + SPEC + r"\};?", local, out, flags=re.M)
+    def decl(m):
+        entries.append(f"{m.group(2)}: {m.group(2)}"); return f"{m.group(1)} {m.group(2)}"
+    out = re.sub(r"^export\s+(function|class|const|let)\s+(\w+)", decl, out, flags=re.M)
+    left = re.search(r"^\s*(import|export)\b[^(]", out, flags=re.M)
+    if left: raise SystemExit(f"{name}: cannot link {out[left.start():left.start() + 80]!r}")
+    return f"__m[{name!r}] = (() => {{ 'use strict';\n{out}\nreturn {{ {', '.join(entries)} }};\n}})();\n"
+
+three = f"{src}/vendor/three-0.186.1"
+addons = ["controls/OrbitControls.js", "controls/TransformControls.js", "exporters/GLTFExporter.js", "environments/RoomEnvironment.js"]
+to_three = {"three": "three"}
+parts = [link("core", read("vendor/three-0.186.1/three.core.js"), {}),
+         link("three", read("vendor/three-0.186.1/three.module.js"), {"./three.core.js": "core"})]
+for a in addons:
+    parts.append(link(a, read(f"vendor/three-0.186.1/addons/{a}"), to_three))
+parts.append(link("studio3d", read("studio3d.js"), {**to_three, **{f"three/addons/{a}": a for a in addons}}))
+studio3d_bundle = "window.drampt3dModule = (() => {\nconst __m = {};\n" + "".join(parts) + "return __m['studio3d'];\n})();"
+# A literal </script> inside the code would end the inline script early.
+studio3d_bundle = studio3d_bundle.replace("</script", "<\\/script")
+
 page = f"""<title>drampt sketchpad</title>
 <style>
 {css}{extra_css}
 </style>
 {body}
 <script>{paper}</script>
+<script>{studio3d_bundle}</script>
 <script>{send_js}</script>
 <script type="module">
 {pf_code}

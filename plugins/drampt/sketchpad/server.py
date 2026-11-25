@@ -7,7 +7,7 @@ from its own page. Standard library only.
 
 Talks to the drampt mod through stdout, one line each:
   READY <url>        the page is being served at <url>
-  SAVED <json>       a sketch was saved: {"png", "svg", "note"}
+  SAVED <json>       a sketch was saved: {"png", "svg", "note"}, plus "glb" for a 3D model
 """
 import base64
 import json
@@ -23,11 +23,19 @@ FILES = {
     "/app.css": ("app.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/brushes.js": ("brushes.js", "text/javascript; charset=utf-8"),
+    "/studio3d.js": ("studio3d.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/three.module.js": ("vendor/three-0.186.1/three.module.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/three.core.js": ("vendor/three-0.186.1/three.core.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/addons/controls/OrbitControls.js": ("vendor/three-0.186.1/addons/controls/OrbitControls.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/addons/controls/TransformControls.js": ("vendor/three-0.186.1/addons/controls/TransformControls.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/addons/exporters/GLTFExporter.js": ("vendor/three-0.186.1/addons/exporters/GLTFExporter.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/addons/environments/RoomEnvironment.js": ("vendor/three-0.186.1/addons/environments/RoomEnvironment.js", "text/javascript; charset=utf-8"),
     "/vendor/paper-core-0.12.18.min.js": ("vendor/paper-core-0.12.18.min.js", "text/javascript; charset=utf-8"),
     "/vendor/perfect-freehand-1.2.2.mjs": ("vendor/perfect-freehand-1.2.2.mjs", "text/javascript; charset=utf-8"),
 }
 OUT_DIR = "drampt-sketches"  # relative to the project (the working directory)
-MAX_BYTES = 40 * 1024 * 1024  # a pasted render can be large
+MAX_BYTES = 80 * 1024 * 1024  # a pasted render or a 3D model can be large
+MAX_GLB = 30 * 1024 * 1024
 PREFERRED_PORT = 47717
 
 
@@ -60,6 +68,9 @@ class Handler(BaseHTTPRequestHandler):
             note = " ".join(str(data.get("note", "")).split())[:300]
             if not png.startswith(b"\x89PNG") or not svg.startswith("<svg"):
                 raise ValueError("not a sketch")
+            glb = base64.b64decode(data["glb"], validate=True) if data.get("glb") else None
+            if glb is not None and (not glb.startswith(b"glTF") or len(glb) > MAX_GLB):
+                raise ValueError("not a glTF binary")
         except Exception:
             return self.send_error(400)
 
@@ -75,6 +86,10 @@ class Handler(BaseHTTPRequestHandler):
             f.write(svg)
 
         saved = {"png": stem + ".png", "svg": stem + ".svg", "note": note}
+        if glb is not None:
+            with open(stem + ".glb", "wb") as f:
+                f.write(glb)
+            saved["glb"] = stem + ".glb"
         print("SAVED " + json.dumps(saved), flush=True)
         self.reply(200, "application/json", json.dumps(saved).encode())
 

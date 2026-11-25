@@ -1,0 +1,987 @@
+// drampt 3D: a design and lighting studio beside the 2D sheet.
+//
+// Build forms from primitives, a dress form, or your own 2D shapes (extrude,
+// inflate, revolve), give them fabric finishes, light them, and render views
+// to draw over. Not a cloth simulator and not a sculpting tool.
+//
+// Loaded by app.js the first time you switch to 3D. Everything here is drawn
+// from a list of plain descriptions (one per object or light), which is what
+// undo, autosave and duplicate work on. Units: 1 = 1 cm.
+
+import * as THREE from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { TransformControls } from 'three/addons/controls/TransformControls.js'
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+
+const STORE_KEY = 'drampt.scene.v1'
+const HISTORY_LIMIT = 50
+const ACCENT = 0x3b8cf6
+const DEG = Math.PI / 180
+
+const FINISHES = {
+  cotton: { name: 'Matte cotton', roughness: 0.95, sheen: 0.3, sheenRoughness: 0.8 },
+  satin: { name: 'Satin', roughness: 0.35, sheen: 1, sheenRoughness: 0.3 },
+  leather: { name: 'Leather', roughness: 0.55, clearcoat: 0.2, clearcoatRoughness: 0.5 },
+  denim: { name: 'Denim', roughness: 0.9, twill: true },
+  rubber: { name: 'Rubber', roughness: 0.7 },
+  metal: { name: 'Metal hardware', metalness: 1, roughness: 0.25 },
+  sheer: { name: 'Sheer', roughness: 0.4, transmission: 0.6, thickness: 0.2, sheer: true },
+}
+
+const LIGHTING = { studio: 'Studio', sun: 'Sun', runway: 'Runway', flat: 'Flat' }
+
+const PRIMITIVES = {
+  box: 'Box', sphere: 'Sphere', cylinder: 'Cylinder', cone: 'Cone', torus: 'Torus', plane: 'Plane', capsule: 'Capsule',
+}
+
+const VIEWS = { persp: 'Perspective', front: 'Front', back: 'Back', left: 'Left', right: 'Right', top: 'Top' }
+
+const TOOLS = [
+  { id: 'select', key: 'v', name: 'Select', hint: 'Click an object to select it, Shift-click to add. Right-drag orbits, Space-drag pans, scroll or pinch zooms. F frames.' },
+  { id: 'move', key: 'w', name: 'Move', hint: 'Drag the arrows or planes to move. Hold Ctrl to snap to 1 cm.' },
+  { id: 'rotate', key: 'e', name: 'Rotate', hint: 'Drag a ring to rotate. Hold Ctrl to snap to 15°.' },
+  { id: 'scale', key: 'r', name: 'Scale', hint: 'Drag a handle to scale; the centre cube scales evenly. Hold Ctrl to snap to 10 %.' },
+  { id: 'orbit', key: 'o', name: 'Orbit', hint: 'Drag to orbit around the scene (good on a touchpad).' },
+  { id: 'pan', key: null, name: 'Pan', hint: 'Drag to pan. Hold Space with any tool to pan.' },
+  { id: 'dolly', key: 'z', name: 'Zoom', hint: 'Drag up or down to zoom. Scroll or pinch also zooms.' },
+]
+
+const ICONS = {
+  select: '<path d="M5 3l12 8-5.5 1.2L15 19l-2.2 1-3.4-6.6L5 17z" fill="currentColor"/>',
+  move: '<path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  rotate: '<path d="M19 12a7 7 0 11-2.1-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M17.5 3v4.5H13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+  scale: '<rect x="3" y="10" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 13l9-9M14 4h6v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+  orbit: '<ellipse cx="12" cy="12" rx="9" ry="4" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M19 8.5l2 1-1.6 1.5" fill="none" stroke="currentColor" stroke-width="1.5"/>',
+  pan: '<path d="M8 12V5.5a1.5 1.5 0 013 0V11m0-6.5a1.5 1.5 0 013 0V11m0-5a1.5 1.5 0 013 0v7c0 4-2.5 7-6.5 7S5 17.5 4 15l-1-3a1.5 1.5 0 012.6-1.4L8 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  dolly: '<circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M14.5 14.5L20 20M7.5 10h5M10 7.5v5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+}
+
+let uidCounter = 1
+const uid = () => `o${Date.now().toString(36)}${(uidCounter++).toString(36)}`
+const round1 = v => Math.round(v * 10) / 10
+
+// ---- geometry ------------------------------------------------------------------------
+
+function primitiveGeometry(type) {
+  switch (type) {
+    case 'box': return new THREE.BoxGeometry(60, 60, 60)
+    case 'sphere': return new THREE.SphereGeometry(30, 48, 32)
+    case 'cylinder': return new THREE.CylinderGeometry(25, 25, 70, 48)
+    case 'cone': return new THREE.ConeGeometry(30, 70, 48)
+    case 'torus': return new THREE.TorusGeometry(30, 10, 24, 64)
+    case 'plane': return new THREE.PlaneGeometry(100, 100)
+    case 'capsule': return new THREE.CapsuleGeometry(20, 60, 8, 32)
+  }
+  return new THREE.BoxGeometry(60, 60, 60)
+}
+
+// A dress form: a lathed torso with an oval cross-section, on a pole and base.
+// Circumferences in cm; the oval is 0.72 as deep as it is wide.
+function dressFormParts(p, material) {
+  const r = c => c / (Math.PI * 1.72)
+  const bust = r(p.bust), waist = r(p.waist), hip = r(p.hip), h = p.height
+  const profile = [
+    [0.01, 0], [hip * 0.88, 0], [hip, h * 0.14], [hip * 0.97, h * 0.28], [waist, h * 0.52],
+    [bust, h * 0.75], [bust * 0.92, h * 0.84], [bust * 0.7, h * 0.92], [6.5, h * 0.97], [5.5, h * 1.06], [0.01, h * 1.08],
+  ].map(([x, y]) => new THREE.Vector2(x, y))
+  const smooth = new THREE.SplineCurve(profile).getPoints(60)   // a smooth body line through the measurements
+  const torso = new THREE.Mesh(new THREE.LatheGeometry(smooth, 72), material)
+  torso.scale.z = 0.72
+  torso.position.y = 95
+  const metal = new THREE.MeshPhysicalMaterial({ color: 0x2b2b2b, metalness: 1, roughness: 0.35 })
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 95, 16), metal)
+  pole.position.y = 47.5
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(22, 24, 3, 48), metal)
+  base.position.y = 1.5
+  for (const m of [torso, pole, base]) { m.castShadow = true; m.receiveShadow = true }
+  return [torso, pole, base]
+}
+
+// Sheet points (px) → centred cm, y up.
+function shapePoints(src) {
+  const f = src.scale / 100
+  const xs = src.points.map(p => p[0]), ys = src.points.map(p => p[1])
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2
+  return { pts: src.points.map(([x, y]) => new THREE.Vector2((x - cx) * f, -(y - cy) * f)), cx, cy, f }
+}
+
+function extrudeGeometry(src) {
+  const { pts } = shapePoints(src)
+  const geo = new THREE.ExtrudeGeometry(new THREE.Shape(pts), {
+    depth: src.depth, bevelEnabled: true, bevelThickness: Math.min(0.6, src.depth / 4),
+    bevelSize: Math.min(0.6, src.depth / 4), bevelSegments: 3, curveSegments: 8,
+  })
+  geo.translate(0, 0, -src.depth / 2)
+  return geo
+}
+
+// A padded form: the flat shape, subdivided, then lifted by sqrt(distance to
+// the edge) so it bulges in the middle and meets itself at the rim, front and back.
+function inflateGeometry(src) {
+  const { pts } = shapePoints(src)
+  const base = new THREE.ShapeGeometry(new THREE.Shape(pts), 1).toNonIndexed()
+  let tris = Array.from(base.attributes.position.array)
+  for (let level = 0; level < 4; level++) {
+    const next = []
+    for (let i = 0; i < tris.length; i += 9) {
+      const a = tris.slice(i, i + 3), b = tris.slice(i + 3, i + 6), c = tris.slice(i + 6, i + 9)
+      const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 0]
+      const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a)
+      next.push(...a, ...ab, ...ca, ...ab, ...b, ...bc, ...ca, ...bc, ...c, ...ab, ...bc, ...ca)
+    }
+    tris = next
+  }
+  const edgeDistance = (x, y) => {
+    let best = Infinity
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length]
+      const dx = q.x - p.x, dy = q.y - p.y, len2 = dx * dx + dy * dy || 1
+      const t = Math.max(0, Math.min(1, ((x - p.x) * dx + (y - p.y) * dy) / len2))
+      best = Math.min(best, Math.hypot(x - (p.x + t * dx), y - (p.y + t * dy)))
+    }
+    return best
+  }
+  const n = tris.length / 3
+  const d = new Float32Array(n)
+  let maxD = 0
+  for (let v = 0; v < n; v++) { d[v] = edgeDistance(tris[v * 3], tris[v * 3 + 1]); maxD = Math.max(maxD, d[v]) }
+  const front = new Float32Array(tris.length), back = new Float32Array(tris.length)
+  for (let v = 0; v < n; v++) {
+    const z = src.depth * Math.sqrt(d[v] / (maxD || 1))
+    front.set([tris[v * 3], tris[v * 3 + 1], z], v * 3)
+  }
+  for (let t = 0; t < n; t += 3) {   // the back: mirrored in z, winding reversed
+    for (const [to, from] of [[0, 0], [1, 2], [2, 1]]) {
+      const v = t + from
+      back.set([front[v * 3], front[v * 3 + 1], -front[v * 3 + 2]], (t + to) * 3)
+    }
+  }
+  const all = new Float32Array(front.length + back.length)
+  all.set(front); all.set(back, front.length)
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(all, 3))
+  smoothNormals(geo)
+  return geo
+}
+
+// Normals averaged over every triangle that shares a position, so the form looks smooth.
+function smoothNormals(geo) {
+  const pos = geo.attributes.position.array, count = pos.length / 3
+  const sums = new Map(), key = i => `${Math.round(pos[i * 3] * 100)},${Math.round(pos[i * 3 + 1] * 100)},${Math.round(pos[i * 3 + 2] * 100)}`
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), nrm = new THREE.Vector3()
+  for (let i = 0; i < count; i += 3) {
+    a.fromArray(pos, i * 3); b.fromArray(pos, i * 3 + 3); c.fromArray(pos, i * 3 + 6)
+    nrm.subVectors(c, b).cross(a.clone().sub(b))
+    for (let k = 0; k < 3; k++) {
+      const s = sums.get(key(i + k)) || [0, 0, 0]
+      s[0] += nrm.x; s[1] += nrm.y; s[2] += nrm.z
+      sums.set(key(i + k), s)
+    }
+  }
+  const normals = new Float32Array(pos.length)
+  for (let i = 0; i < count; i++) {
+    const [x, y, z] = sums.get(key(i)), l = Math.hypot(x, y, z) || 1
+    normals.set([x / l, y / l, z / l], i * 3)
+  }
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
+}
+
+// Spin the right half of the shape around its vertical centre line.
+function revolveGeometry(src) {
+  const { f, cx, cy } = shapePoints(src)
+  const half = src.points.filter(([x]) => x >= cx - 0.5)
+    .map(([x, y]) => new THREE.Vector2(Math.max(0.05, (x - cx) * f), -(y - cy) * f))
+    .sort((p, q) => p.y - q.y)
+  const profile = half.filter((p, i) => i === 0 || Math.abs(p.y - half[i - 1].y) > 0.05)
+  if (profile.length < 2) return new THREE.SphereGeometry(5)
+  return new THREE.LatheGeometry(profile, 64)
+}
+
+// ---- materials --------------------------------------------------------------------------
+
+let twillTexture = null
+function twill() {
+  if (twillTexture) return twillTexture
+  const c = document.createElement('canvas'); c.width = c.height = 64
+  const g = c.getContext('2d')
+  g.fillStyle = 'rgb(128,128,255)'; g.fillRect(0, 0, 64, 64)
+  g.strokeStyle = 'rgb(90,90,255)'; g.lineWidth = 3
+  for (let i = -64; i < 128; i += 8) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 64, 64); g.stroke() }
+  twillTexture = new THREE.CanvasTexture(c)
+  twillTexture.wrapS = twillTexture.wrapT = THREE.RepeatWrapping
+  twillTexture.repeat.set(8, 8)
+  return twillTexture
+}
+
+const textureCache = new Map()
+function imageTexture(dataUrl, scale) {
+  let tex = textureCache.get(dataUrl)
+  if (!tex) {
+    tex = new THREE.TextureLoader().load(dataUrl)
+    tex.colorSpace = THREE.SRGBColorSpace
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+    textureCache.set(dataUrl, tex)
+  }
+  const t = tex.clone()
+  t.repeat.set(scale, scale)
+  t.needsUpdate = true
+  return t
+}
+
+function makeMaterial(m) {
+  const f = FINISHES[m.finish] || FINISHES.cotton
+  const mat = new THREE.MeshPhysicalMaterial({
+    color: m.color, roughness: f.roughness ?? 0.8, metalness: f.metalness ?? 0,
+    sheen: f.sheen ?? 0, sheenRoughness: f.sheenRoughness ?? 0.5, sheenColor: new THREE.Color(m.color),
+    clearcoat: f.clearcoat ?? 0, clearcoatRoughness: f.clearcoatRoughness ?? 0,
+    transmission: f.transmission ?? 0, thickness: f.thickness ?? 0,
+    side: f.sheer || m.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+  })
+  if (f.twill) { mat.normalMap = twill(); mat.normalScale.set(0.6, 0.6) }
+  if (m.texture) mat.map = imageTexture(m.texture, m.texScale || 1)
+  return mat
+}
+
+// ---- the studio -----------------------------------------------------------------------------
+
+export function mount(ctx) {
+  const { $ } = ctx
+  const canvas = $('stage3d')
+  const wrap = $('stageWrap')
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true })
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 0.85
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = THREE.PCFShadowMap
+
+  const scene = new THREE.Scene()
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  const roomEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+
+  const persp = new THREE.PerspectiveCamera(35, 1, 1, 20000)
+  persp.position.set(140, 150, 330)
+  const ortho = new THREE.OrthographicCamera(-100, 100, 100, -100, -10000, 10000)
+  let camera = persp, viewName = 'persp'
+
+  const controls = new OrbitControls(camera, canvas)
+  controls.target.set(0, 90, 0)
+  controls.enableDamping = true
+  controls.enableZoom = true
+  controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
+  controls.update()
+
+  const gizmo = new TransformControls(camera, canvas)
+  gizmo.setSize(0.9)
+  const gizmoHelper = gizmo.getHelper()
+  scene.add(gizmoHelper)
+  gizmo.addEventListener('dragging-changed', e => { controls.enabled = !e.value; if (!e.value) afterGizmo() })
+
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.ShadowMaterial({ opacity: 0.22 }))
+  ground.rotation.x = -Math.PI / 2
+  ground.receiveShadow = true
+  scene.add(ground)
+  const grid = new THREE.GridHelper(600, 60, 0xb8b6b1, 0xd3d1cc)
+  grid.material.transparent = true; grid.material.opacity = 0.6
+  scene.add(grid)
+
+  const presetLights = new THREE.Group()
+  scene.add(presetLights)
+  const world = new THREE.Group()   // everything the person made
+  scene.add(world)
+  const helpers = new THREE.Group()  // selection boxes and light handles' outlines
+  scene.add(helpers)
+
+  // ---- state
+  let descs = []                                  // one plain description per object or light
+  let settings = { lighting: 'studio', sunAngle: 40, sunHeight: 55, background: '#e9e8e4', ground: true }
+  let selected = []                               // ids
+  let tool = 'select'
+  let current = null
+  const undoStack = [], redoStack = []
+  const objects = new Map()                       // id → Object3D
+  const mirrors = new Map()                       // id → mirrored copy (Mirror X)
+  let visible = false
+  let spaceHeld = false
+
+  // ---- building the scene from descriptions
+  function build(desc) {
+    let obj
+    if (desc.type === 'light') {
+      obj = new THREE.Mesh(new THREE.SphereGeometry(4, 16, 12),
+        new THREE.MeshBasicMaterial({ color: desc.color }))
+      let light
+      if (desc.kind === 'sun') light = new THREE.DirectionalLight(desc.color, desc.intensity)
+      else if (desc.kind === 'spot') {
+        light = new THREE.SpotLight(desc.color, desc.intensity * 4000, 0, desc.angle * DEG, desc.penumbra, 1.6)
+      } else light = new THREE.PointLight(desc.color, desc.intensity * 3000, 0, 1.6)
+      light.castShadow = desc.castShadow
+      light.shadow.mapSize.set(2048, 2048)
+      light.shadow.radius = desc.softness
+      light.shadow.bias = -0.0004
+      if (light.shadow.camera.isOrthographicCamera) Object.assign(light.shadow.camera, { left: -200, right: 200, top: 200, bottom: -200, near: 1, far: 2000 })
+      if (light.target) { light.target.position.set(0, 80, 0); scene.add(light.target) }
+      obj.add(light)
+      obj.userData.light = light
+    } else {
+      const material = makeMaterial(desc.material)
+      obj = new THREE.Group()
+      let parts
+      if (desc.type === 'dressform') parts = dressFormParts(desc.params, material)
+      else {
+        let geo
+        if (desc.type === 'extrude') geo = extrudeGeometry(desc.source)
+        else if (desc.type === 'inflate') geo = inflateGeometry(desc.source)
+        else if (desc.type === 'revolve') geo = revolveGeometry(desc.source)
+        else geo = primitiveGeometry(desc.type)
+        if (desc.type === 'plane' || desc.type === 'extrude' || desc.type === 'inflate') material.side = THREE.DoubleSide
+        const mesh = new THREE.Mesh(geo, material)
+        mesh.castShadow = mesh.receiveShadow = true
+        parts = [mesh]
+      }
+      for (const p of parts) obj.add(p)
+    }
+    obj.userData.id = desc.id
+    obj.position.fromArray(desc.position)
+    obj.rotation.set(...desc.rotation.map(r => r * DEG))
+    obj.scale.fromArray(desc.scale)
+    obj.visible = !desc.hidden
+    return obj
+  }
+
+  function rebuildAll() {
+    gizmo.detach()
+    for (const o of [...world.children]) {
+      if (o.userData.light?.target) scene.remove(o.userData.light.target)
+      world.remove(o)
+    }
+    objects.clear(); mirrors.clear()
+    for (const d of descs) {
+      const o = build(d)
+      world.add(o); objects.set(d.id, o)
+      if (d.mirror && d.type !== 'light') {
+        const m = build(d)
+        m.matrixAutoUpdate = false
+        world.add(m); mirrors.set(d.id, m)
+      }
+    }
+    selected = selected.filter(id => objects.has(id))
+    applyLighting()
+    refreshSelection()
+  }
+
+  function rebuildOne(id) {
+    const d = descs.find(x => x.id === id); if (!d) return
+    const old = objects.get(id)
+    if (old?.userData.light?.target) scene.remove(old.userData.light.target)
+    if (old) world.remove(old)
+    const m = mirrors.get(id); if (m) { world.remove(m); mirrors.delete(id) }
+    const o = build(d); world.add(o); objects.set(id, o)
+    if (d.mirror && d.type !== 'light') { const mm = build(d); mm.matrixAutoUpdate = false; world.add(mm); mirrors.set(id, mm) }
+    refreshSelection()
+  }
+
+  const REFLECT = new THREE.Matrix4().makeScale(-1, 1, 1)
+  function updateMirrors() {
+    for (const [id, m] of mirrors) {
+      const o = objects.get(id); if (!o) continue
+      o.updateMatrixWorld()
+      m.matrix.copy(REFLECT).multiply(o.matrixWorld)
+      m.visible = o.visible
+    }
+  }
+
+  // ---- lighting presets
+  function applyLighting() {
+    presetLights.clear()
+    scene.background = new THREE.Color(settings.background)
+    ground.visible = grid.visible = settings.ground
+    const add = l => { presetLights.add(l); if (l.target) presetLights.add(l.target); return l }
+    const key = (color, intensity, pos, radius, cast = true) => {
+      const l = add(new THREE.DirectionalLight(color, intensity))
+      l.position.set(...pos); l.target.position.set(0, 80, 0)
+      l.castShadow = cast; l.shadow.mapSize.set(2048, 2048); l.shadow.radius = radius; l.shadow.bias = -0.0004
+      Object.assign(l.shadow.camera, { left: -220, right: 220, top: 260, bottom: -120, near: 1, far: 2500 })
+      return l
+    }
+    const L = settings.lighting
+    scene.environment = roomEnv
+    scene.environmentIntensity = L === 'studio' ? 0.45 : L === 'sun' ? 0.25 : L === 'runway' ? 0.15 : 0.8
+    if (L === 'studio') { key(0xffffff, 1.1, [180, 320, 260], 8); key(0xffffff, 0.25, [-260, 160, 120], 1, false) }
+    if (L === 'sun') {
+      const a = settings.sunAngle * DEG, h = settings.sunHeight * DEG, r = 600
+      key(0xfff1dc, 2.2, [Math.sin(a) * Math.cos(h) * r, Math.sin(h) * r + 80, Math.cos(a) * Math.cos(h) * r], 1)
+    }
+    if (L === 'runway') {
+      for (const x of [-150, 150]) {
+        const s = add(new THREE.SpotLight(0xffffff, 900000, 0, 22 * DEG, 0.5, 1.6))
+        s.position.set(x, 420, 380); s.target.position.set(0, 90, 0)
+        s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.radius = 4; s.shadow.bias = -0.0004
+      }
+      key(0xbcd4ff, 1.2, [0, 220, -400], 1, false)
+    }
+    if (L === 'flat') add(new THREE.HemisphereLight(0xffffff, 0xd8d4cc, 0.9))
+  }
+
+  // ---- history and autosave
+  const snapshot = () => JSON.stringify({ descs, settings })
+  function commit() {
+    if (current !== null) undoStack.push(current)
+    if (undoStack.length > HISTORY_LIMIT) undoStack.shift()
+    current = snapshot(); redoStack.length = 0
+    save(); refreshPanels()
+  }
+  function restore(text) {
+    const data = JSON.parse(text)
+    descs = data.descs || []; settings = { ...settings, ...(data.settings || {}) }
+    rebuildAll(); refreshPanels(); renderOptions()
+  }
+  function undo() { if (!undoStack.length) return; redoStack.push(current); current = undoStack.pop(); restore(current); save() }
+  function redo() { if (!redoStack.length) return; undoStack.push(current); current = redoStack.pop(); restore(current); save() }
+  let saveTimer = 0
+  function save() {
+    clearTimeout(saveTimer)
+    saveTimer = setTimeout(() => { try { localStorage.setItem(STORE_KEY, current) } catch (_) { ctx.say('3D autosave is full: big fabric images may not be kept after a reload.') } }, 400)
+  }
+
+  // ---- adding things
+  function nameFor(base) {
+    const taken = new Set(descs.map(d => d.name))
+    let n = 1; while (taken.has(`${base} ${n}`)) n++
+    return `${base} ${n}`
+  }
+  const neutral = () => ({ color: '#cfc9c0', finish: 'cotton', texture: null, texScale: 1 })
+
+  function addDesc(desc) {
+    // Everything already in the scene, so the new piece can stand beside it.
+    const others = new THREE.Box3()
+    for (const d of descs) if (d.type !== 'light' && !d.hidden) others.expandByObject(objects.get(d.id))
+    descs.push(desc)
+    const o = build(desc); world.add(o); objects.set(desc.id, o)
+    if (desc.type !== 'light') {
+      o.updateMatrixWorld()
+      const box = new THREE.Box3().setFromObject(o)
+      o.position.x = others.isEmpty() ? controls.target.x : others.max.x + 15 - (box.min.x - o.position.x)
+      o.position.z = controls.target.z
+      o.position.y += -box.min.y   // sit on the ground
+      desc.position = o.position.toArray().map(round1)
+    }
+    if (desc.mirror && desc.type !== 'light') rebuildOne(desc.id)
+    select([desc.id])
+    commit()
+    return desc
+  }
+
+  function addPrimitive(type) {
+    addDesc({ id: uid(), name: nameFor(PRIMITIVES[type]), type, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1],
+      material: neutral(), mirror: false, hidden: false, locked: false })
+  }
+
+  function addDressForm() {
+    addDesc({ id: uid(), name: nameFor('Dress form'), type: 'dressform', params: { bust: 88, waist: 68, hip: 94, height: 65 },
+      position: [controls.target.x, 0, controls.target.z], rotation: [0, 0, 0], scale: [1, 1, 1],
+      material: { ...neutral(), color: '#e8e2d6' }, mirror: false, hidden: false, locked: false })
+  }
+
+  function addFromDrawing(mode) {
+    const shape = ctx.pick2DShape()
+    if (!shape) {
+      ctx.say('Select a closed shape in 2D first (Move tool, V), then come back and choose From your drawing.')
+      return
+    }
+    const label = { extrude: 'Extrude', inflate: 'Inflate', revolve: 'Revolve' }[mode]
+    addDesc({ id: uid(), name: nameFor(label), type: mode,
+      source: { uid: shape.uid, points: shape.points, scale: 10, depth: mode === 'inflate' ? 8 : 3 },
+      position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], material: neutral(), mirror: false, hidden: false, locked: false })
+    ctx.say(`${label}d your 2D shape. Change its depth and scale in Properties; Rebuild picks up later changes to the drawing.`)
+  }
+
+  function addLight(kind) {
+    addDesc({ id: uid(), name: nameFor({ sun: 'Sun', spot: 'Spot', point: 'Point light' }[kind]), type: 'light', kind,
+      color: '#ffffff', intensity: kind === 'sun' ? 1.5 : 1, castShadow: true, softness: 4, angle: 30, penumbra: 0.4,
+      position: [120, 260, 180], rotation: [0, 0, 0], scale: [1, 1, 1], hidden: false, locked: false })
+  }
+
+  // ---- selection
+  const boxes = new Map()
+  function refreshSelection() {
+    helpers.clear(); boxes.clear()
+    for (const id of selected) {
+      const o = objects.get(id); if (!o) continue
+      const h = new THREE.BoxHelper(o, ACCENT); helpers.add(h); boxes.set(id, h)
+    }
+    const one = selected.length === 1 ? objects.get(selected[0]) : null
+    const d = one ? descs.find(x => x.id === selected[0]) : null
+    if (one && ['move', 'rotate', 'scale'].includes(tool) && !d?.locked) {
+      gizmo.attach(one); gizmo.setMode({ move: 'translate', rotate: 'rotate', scale: 'scale' }[tool])
+    } else gizmo.detach()
+    refreshPanels()
+  }
+  function select(ids) { selected = ids; refreshSelection() }
+
+  function afterGizmo() {
+    for (const id of selected) {
+      const o = objects.get(id), d = descs.find(x => x.id === id); if (!o || !d) continue
+      d.position = o.position.toArray().map(round1)
+      d.rotation = [o.rotation.x, o.rotation.y, o.rotation.z].map(r => round1(r / DEG))
+      d.scale = o.scale.toArray().map(v => Math.round(v * 1000) / 1000)
+    }
+    commit()
+  }
+
+  // Click to select (a click, not a drag; never while using the gizmo).
+  const raycaster = new THREE.Raycaster()
+  let downAt = null
+  canvas.addEventListener('pointerdown', ev => {
+    downAt = ev.button === 0 && !gizmo.dragging && gizmo.axis === null ? { x: ev.clientX, y: ev.clientY } : null
+  })
+  canvas.addEventListener('pointerup', ev => {
+    if (!downAt || !['select', 'move', 'rotate', 'scale'].includes(tool) || spaceHeld) return
+    if (Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 4) return
+    const r = canvas.getBoundingClientRect()
+    raycaster.setFromCamera(new THREE.Vector2((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1), camera)
+    const hits = raycaster.intersectObjects([...objects.values()], true)
+    let id = null
+    for (const h of hits) {
+      let o = h.object; while (o && !o.userData.id) o = o.parent
+      const d = o && descs.find(x => x.id === o.userData.id)
+      if (d && !d.locked && o.visible) { id = d.id; break }
+    }
+    if (!id) select([])
+    else if (ev.shiftKey) select(selected.includes(id) ? selected.filter(x => x !== id) : [...selected, id])
+    else select([id])
+  })
+
+  // ---- navigation
+  const MOUSE_FOR = { orbit: THREE.MOUSE.ROTATE, pan: THREE.MOUSE.PAN, dolly: THREE.MOUSE.DOLLY }
+  function refreshNavigation() {
+    controls.mouseButtons.LEFT = spaceHeld ? THREE.MOUSE.PAN : MOUSE_FOR[tool] ?? null
+    controls.enableRotate = viewName === 'persp'
+    canvas.style.cursor = spaceHeld || tool === 'pan' ? 'grab' : tool === 'orbit' ? 'move' : tool === 'dolly' ? 'ns-resize' : 'default'
+  }
+
+  // Scroll pans, pinch (Ctrl+wheel) zooms; caught before OrbitControls sees it.
+  wrap.addEventListener('wheel', ev => {
+    if (!visible) return
+    ev.preventDefault(); ev.stopPropagation()
+    if (ev.ctrlKey || ev.metaKey) {
+      const k = Math.exp(ev.deltaY * 0.01)
+      if (camera.isOrthographicCamera) { camera.zoom = Math.min(50, Math.max(0.05, camera.zoom / k)); camera.updateProjectionMatrix() }
+      else camera.position.sub(controls.target).multiplyScalar(Math.min(20, Math.max(0.05, k))).add(controls.target)
+    } else {
+      const dist = camera.isOrthographicCamera ? 200 / camera.zoom : camera.position.distanceTo(controls.target)
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0)
+      const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1)
+      const move = right.multiplyScalar(ev.deltaX * dist * 0.0015).add(up.multiplyScalar(-ev.deltaY * dist * 0.0015))
+      camera.position.add(move); controls.target.add(move)
+    }
+    controls.update()
+  }, { passive: false, capture: true })
+
+  function setView(name) {
+    viewName = name
+    if (name === 'persp') camera = persp
+    else {
+      camera = ortho
+      const t = controls.target, d = 1000
+      const dir = { front: [0, 0, 1], back: [0, 0, -1], left: [-1, 0, 0], right: [1, 0, 0], top: [0, 1, 0] }[name]
+      ortho.position.set(t.x + dir[0] * d, t.y + dir[1] * d, t.z + dir[2] * d)
+      ortho.up.set(0, name === 'top' ? 0 : 1, name === 'top' ? -1 : 0)
+      ortho.lookAt(t)
+    }
+    controls.object = camera; gizmo.camera = camera
+    resize(); controls.update(); refreshNavigation(); refreshStatus(); renderOptions()
+  }
+
+  function frame() {
+    const targets = selected.length ? selected.map(id => objects.get(id)).filter(Boolean) : [...objects.values()].filter(o => o.visible)
+    if (!targets.length) return
+    const box = new THREE.Box3(); for (const o of targets) box.expandByObject(o)
+    const sphere = box.getBoundingSphere(new THREE.Sphere())
+    const dir = camera.position.clone().sub(controls.target).normalize()
+    controls.target.copy(sphere.center)
+    if (camera.isPerspectiveCamera) camera.position.copy(sphere.center).add(dir.multiplyScalar(sphere.radius / Math.sin(camera.fov * DEG / 2) * 1.15))
+    else { camera.position.copy(sphere.center).add(dir.multiplyScalar(1000)); camera.zoom = 100 / (sphere.radius * 1.15); camera.updateProjectionMatrix() }
+    controls.update()
+  }
+
+  function resize() {
+    const w = wrap.clientWidth, h = wrap.clientHeight
+    if (!w || !h) return
+    renderer.setSize(w, h, false)
+    persp.aspect = w / h; persp.updateProjectionMatrix()
+    const half = 200
+    Object.assign(ortho, { left: -half * w / h, right: half * w / h, top: half, bottom: -half })
+    ortho.updateProjectionMatrix()
+    placeFrame()
+  }
+
+  // A matching frame when the 2D sheet has a scope, so Send to 2D lines up with it.
+  function frameRect() {
+    const aspect = ctx.scopeAspect()
+    const w = wrap.clientWidth, h = wrap.clientHeight
+    if (!aspect) return { x: 0, y: 0, w, h }
+    let fw = w * 0.92, fh = fw / aspect
+    if (fh > h * 0.92) { fh = h * 0.92; fw = fh * aspect }
+    return { x: (w - fw) / 2, y: (h - fh) / 2, w: fw, h: fh }
+  }
+  function placeFrame() {
+    const el = $('frame3d'), aspect = ctx.scopeAspect()
+    el.hidden = !visible || !aspect
+    if (el.hidden) return
+    const r = frameRect()
+    Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` })
+  }
+
+  function loop() {
+    if (!visible) return
+    requestAnimationFrame(loop)
+    controls.update()
+    updateMirrors()
+    for (const [id, h] of boxes) { const o = objects.get(id); if (o) h.setFromObject(o) }
+    renderer.render(scene, camera)
+  }
+
+  // ---- render, copy, send
+  async function renderPng(scale = 2) {
+    const showHelpers = [gizmoHelper.visible, helpers.visible, grid.visible]
+    gizmoHelper.visible = helpers.visible = false; grid.visible = false
+    const ratio = renderer.getPixelRatio()
+    renderer.setPixelRatio(scale)
+    renderer.setSize(wrap.clientWidth, wrap.clientHeight, false)
+    updateMirrors(); renderer.render(scene, camera)
+    const r = frameRect()
+    const out = document.createElement('canvas')
+    out.width = Math.round(r.w * scale); out.height = Math.round(r.h * scale)
+    out.getContext('2d').drawImage(canvas, r.x * scale, r.y * scale, r.w * scale, r.h * scale, 0, 0, out.width, out.height)
+    renderer.setPixelRatio(ratio); renderer.setSize(wrap.clientWidth, wrap.clientHeight, false)
+    ;[gizmoHelper.visible, helpers.visible, grid.visible] = showHelpers
+    renderer.render(scene, camera)
+    return out
+  }
+  const toPngBlob = () => renderPng().then(c => new Promise(r => c.toBlob(r, 'image/png')))
+  async function toSvg() {
+    const c = await renderPng()
+    return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${c.width / 2}" height="${c.height / 2}" viewBox="0 0 ${c.width / 2} ${c.height / 2}">` +
+      `<image width="${c.width / 2}" height="${c.height / 2}" xlink:href="${c.toDataURL('image/png')}"/></svg>`
+  }
+  async function toGlb() {
+    updateMirrors()
+    const parts = []
+    for (const d of descs) {
+      if (d.hidden || d.type === 'light') continue
+      parts.push(objects.get(d.id))
+      const m = mirrors.get(d.id)
+      if (m) { const copy = m.clone(); copy.matrixAutoUpdate = true; copy.matrix.decompose(copy.position, copy.quaternion, copy.scale); parts.push(copy) }
+    }
+    if (!parts.length) return null
+    return new GLTFExporter().parseAsync(parts, { binary: true })
+  }
+  const hasContent = () => descs.some(d => d.type !== 'light' && !d.hidden)
+
+  // ---- UI: tools, options, panels
+  function renderTools() {
+    const strip = $('tools'); strip.innerHTML = ''
+    TOOLS.forEach((t, i) => {
+      if (i === 1 || i === 4) strip.insertAdjacentHTML('beforeend', '<span class="divider"></span>')
+      const b = document.createElement('button')
+      b.id = `tool3d-${t.id}`
+      b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[t.id]}</svg>`
+      b.title = t.key ? `${t.name} (${t.key.toUpperCase()})` : `${t.name} (hold Space)`
+      b.setAttribute('aria-label', t.name); b.setAttribute('aria-pressed', String(tool === t.id))
+      b.addEventListener('click', () => setTool(t.id))
+      strip.appendChild(b)
+    })
+    const chip = document.createElement('button')
+    chip.className = 'chip'; chip.title = 'Colour of the selected object'
+    chip.style.background = ctx.getColor()
+    chip.addEventListener('click', () => $('colorInput')?.click())
+    strip.appendChild(chip)
+  }
+
+  function setTool(id) { tool = id; refreshNavigation(); refreshSelection(); renderTools(); renderOptions() }
+
+  let menuOpen = false
+  function renderOptions() {
+    const bar = $('options'); bar.innerHTML = ''
+    const add = html => { bar.insertAdjacentHTML('beforeend', html); return bar.lastElementChild }
+    const t = TOOLS.find(x => x.id === tool)
+    add(`<span class="toolname">${t.name}</span>`)
+    const addBtn = add('<button id="add3d" class="text" title="Add an object or light (Shift+A)">＋ Add</button>')
+    addBtn.addEventListener('click', () => toggleMenu())
+    add('<span class="sep"></span>')
+    const views = add('<div class="seg" role="group" aria-label="View"></div>')
+    for (const [k, label] of Object.entries(VIEWS)) {
+      const b = document.createElement('button')
+      b.textContent = label; b.id = `view-${k}`; b.setAttribute('aria-pressed', String(viewName === k))
+      b.addEventListener('click', () => setView(k)); views.appendChild(b)
+    }
+    add('<button id="frame3dBtn" class="text" title="Frame the selection, or everything (F)">Frame</button>').addEventListener('click', frame)
+    add('<span class="sep"></span>')
+    add('<button id="sendTo2d" class="text" title="Render this view onto a new layer in 2D, to draw over">Send to 2D</button>').addEventListener('click', sendTo2D)
+    add('<span class="sep"></span>')
+    add(`<span class="hint">${t.hint}</span>`)
+    if (menuOpen) renderMenu()
+  }
+
+  function toggleMenu(force) {
+    menuOpen = force ?? !menuOpen
+    $('menu3d')?.remove()
+    if (menuOpen) renderMenu()
+  }
+  function renderMenu() {
+    $('menu3d')?.remove()
+    const btn = $('add3d'); if (!btn) return
+    const r = btn.getBoundingClientRect()
+    const menu = document.createElement('div')
+    menu.id = 'menu3d'; menu.className = 'menu'; menu.setAttribute('role', 'menu')
+    Object.assign(menu.style, { left: `${r.left}px`, top: `${r.bottom + 4}px` })
+    const item = (label, fn, id) => {
+      const b = document.createElement('button'); b.textContent = label; b.setAttribute('role', 'menuitem')
+      if (id) b.id = id
+      b.addEventListener('click', () => { toggleMenu(false); fn() }); menu.appendChild(b)
+    }
+    const heading = text => menu.insertAdjacentHTML('beforeend', `<span class="menuhead">${text}</span>`)
+    heading('Shapes')
+    for (const [k, label] of Object.entries(PRIMITIVES)) item(label, () => addPrimitive(k), `add-${k}`)
+    heading('Body')
+    item('Dress form', addDressForm, 'add-dressform')
+    heading('From your drawing (selected 2D shape)')
+    item('Extrude: flat panel with thickness', () => addFromDrawing('extrude'), 'add-extrude')
+    item('Inflate: puffy padded form', () => addFromDrawing('inflate'), 'add-inflate')
+    item('Revolve: spin into a round form', () => addFromDrawing('revolve'), 'add-revolve')
+    heading('Lights')
+    item('Sun', () => addLight('sun'), 'add-sun'); item('Spot', () => addLight('spot'), 'add-spot'); item('Point', () => addLight('point'), 'add-point')
+    document.body.appendChild(menu)
+  }
+  document.addEventListener('pointerdown', ev => {
+    if (menuOpen && !ev.target.closest('#menu3d') && !ev.target.closest('#add3d')) toggleMenu(false)
+  })
+
+  const eyeIcon = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8S4 3 8 3s6.5 5 6.5 5S12 13 8 13 1.5 8 1.5 8z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>'
+  const lockIcon = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1" fill="currentColor"/><path d="M5 7V5a3 3 0 016 0v2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>'
+
+  function refreshPanels() {
+    if (!visible) return
+    renderOutliner(); renderProperties(); refreshStatus()
+  }
+
+  function renderOutliner() {
+    const list = $('outliner'); list.innerHTML = ''
+    if (!descs.length) list.innerHTML = '<li class="empty">Nothing yet. Add a shape, a dress form, or a form from your drawing.</li>'
+    for (const d of [...descs].reverse()) {
+      const li = document.createElement('li')
+      li.className = selected.includes(d.id) ? 'active' : ''
+      li.innerHTML = `<button class="vis ${d.hidden ? 'off' : ''}" title="${d.hidden ? 'Show' : 'Hide'}" aria-label="Toggle visibility">${eyeIcon}</button>` +
+        `<button class="lock ${d.locked ? '' : 'off'}" title="${d.locked ? 'Unlock' : 'Lock'}" aria-label="Toggle lock">${lockIcon}</button><span class="name"></span>`
+      li.querySelector('.name').textContent = d.name
+      li.querySelector('.vis').addEventListener('click', ev => { ev.stopPropagation(); d.hidden = !d.hidden; objects.get(d.id).visible = !d.hidden; commit() })
+      li.querySelector('.lock').addEventListener('click', ev => { ev.stopPropagation(); d.locked = !d.locked; if (d.locked) select(selected.filter(x => x !== d.id)); commit() })
+      li.addEventListener('click', ev => { if (d.locked) return; select(ev.shiftKey ? [...new Set([...selected, d.id])] : [d.id]) })
+      li.querySelector('.name').addEventListener('dblclick', () => {
+        const input = document.createElement('input'); input.value = d.name; input.setAttribute('aria-label', 'Object name')
+        li.querySelector('.name').replaceWith(input); input.focus(); input.select()
+        const done = () => { const v = input.value.trim(); if (v && v !== d.name) { d.name = v; commit() } else refreshPanels() }
+        input.addEventListener('blur', done)
+        input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { input.value = d.name; input.blur() } })
+      })
+      list.appendChild(li)
+    }
+    const buttons = $('outlinerButtons'); buttons.innerHTML = ''
+    const make = (label, title, fn, disabled) => {
+      const b = document.createElement('button'); b.className = 'text'; b.textContent = label; b.title = title; b.disabled = disabled
+      b.addEventListener('click', fn); buttons.appendChild(b)
+    }
+    make('Duplicate', 'Duplicate (Ctrl/Cmd+D)', duplicate, !selected.length)
+    make('Delete', 'Delete (Delete)', removeSelected, !selected.length)
+  }
+
+  // Properties: the selected object, light, or (nothing selected) the scene.
+  function renderProperties() {
+    const box = $('properties'); box.innerHTML = ''
+    const row = html => { box.insertAdjacentHTML('beforeend', html); return box.lastElementChild }
+    const num = (label, id, value, step, onChange) => {
+      const el = row(`<label class="prop" for="${id}"><span>${label}</span><input type="number" id="${id}" step="${step}" value="${value}"></label>`)
+      el.querySelector('input').addEventListener('change', e => { const v = Number(e.target.value); if (Number.isFinite(v)) onChange(v); e.target.blur() })
+    }
+    const triple = (label, prefix, values, step, onChange) => {
+      const el = row(`<div class="prop triple"><span>${label}</span>${['x', 'y', 'z'].map((a, i) => `<input type="number" id="${prefix}-${a}" aria-label="${label} ${a}" step="${step}" value="${values[i]}">`).join('')}</div>`)
+      el.querySelectorAll('input').forEach((input, i) => input.addEventListener('change', e => {
+        const v = Number(e.target.value); if (Number.isFinite(v)) onChange(i, v); e.target.blur()
+      }))
+    }
+    const choice = (label, id, value, options, onChange) => {
+      const el = row(`<label class="prop" for="${id}"><span>${label}</span><select id="${id}">${options.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`)
+      const sel = el.querySelector('select'); sel.value = String(value)
+      sel.addEventListener('change', () => { onChange(sel.value); sel.blur() })
+    }
+    const check = (label, id, value, onChange) => {
+      const el = row(`<label class="prop" for="${id}"><span>${label}</span><input type="checkbox" id="${id}" ${value ? 'checked' : ''}></label>`)
+      el.querySelector('input').addEventListener('change', e => onChange(e.target.checked))
+    }
+
+    if (!selected.length) {
+      row('<h3>Scene</h3>')
+      choice('Lighting', 'prop-lighting', settings.lighting, Object.entries(LIGHTING), v => { settings.lighting = v; applyLighting(); commit() })
+      if (settings.lighting === 'sun') {
+        num('Sun angle °', 'prop-sun-angle', settings.sunAngle, 5, v => { settings.sunAngle = v; applyLighting(); commit() })
+        num('Sun height °', 'prop-sun-height', settings.sunHeight, 5, v => { settings.sunHeight = Math.max(5, Math.min(90, v)); applyLighting(); commit() })
+      }
+      const bg = row(`<label class="prop" for="prop-bg"><span>Background</span><input type="color" id="prop-bg" value="${settings.background}"></label>`)
+      bg.querySelector('input').addEventListener('change', e => { settings.background = e.target.value; applyLighting(); commit() })
+      check('Ground and grid', 'prop-ground', settings.ground, v => { settings.ground = v; applyLighting(); commit() })
+      row('<p class="note">Select an object to change its position, finish and colour. Paste an image while an object is selected to use it as fabric.</p>')
+      return
+    }
+    const d = descs.find(x => x.id === selected[0])
+    const o = objects.get(d.id)
+    row(`<h3>${selected.length > 1 ? `${selected.length} selected: ` : ''}${escapeHtml(d.name)}</h3>`)
+    const writeBack = () => { o.position.fromArray(d.position); o.rotation.set(...d.rotation.map(r => r * DEG)); o.scale.fromArray(d.scale); commit() }
+    triple('Position cm', 'prop-pos', d.position, 1, (i, v) => { d.position[i] = v; writeBack() })
+    if (d.type !== 'light') {
+      triple('Rotation °', 'prop-rot', d.rotation, 5, (i, v) => { d.rotation[i] = v; writeBack() })
+      triple('Scale %', 'prop-scale', d.scale.map(s => Math.round(s * 1000) / 10), 5, (i, v) => { d.scale[i] = v / 100; writeBack() })
+    }
+    if (d.type === 'light') {
+      const lightCol = row(`<label class="prop" for="prop-lcolor"><span>Colour</span><input type="color" id="prop-lcolor" value="${d.color}"></label>`)
+      lightCol.querySelector('input').addEventListener('change', e => { d.color = e.target.value; rebuildOne(d.id); commit() })
+      num('Intensity', 'prop-intensity', d.intensity, 0.1, v => { d.intensity = Math.max(0, v); rebuildOne(d.id); commit() })
+      check('Shadows', 'prop-shadow', d.castShadow, v => { d.castShadow = v; rebuildOne(d.id); commit() })
+      num('Softness', 'prop-softness', d.softness, 1, v => { d.softness = Math.max(0, v); rebuildOne(d.id); commit() })
+      if (d.kind === 'spot') {
+        num('Angle °', 'prop-angle', d.angle, 1, v => { d.angle = Math.max(1, Math.min(89, v)); rebuildOne(d.id); commit() })
+        num('Penumbra', 'prop-penumbra', d.penumbra, 0.05, v => { d.penumbra = Math.max(0, Math.min(1, v)); rebuildOne(d.id); commit() })
+      }
+      return
+    }
+    choice('Finish', 'prop-finish', d.material.finish, Object.entries(FINISHES).map(([k, f]) => [k, f.name]),
+      v => { d.material.finish = v; rebuildOne(d.id); commit() })
+    if (d.material.texture) {
+      num('Fabric repeat', 'prop-texscale', d.material.texScale, 0.5, v => { d.material.texScale = Math.max(0.1, v); rebuildOne(d.id); commit() })
+      row('<button id="prop-remove-texture" class="text">Remove fabric image</button>').addEventListener('click', () => { d.material.texture = null; rebuildOne(d.id); commit() })
+    }
+    check('Mirror X', 'prop-mirror', d.mirror, v => { d.mirror = v; rebuildOne(d.id); commit() })
+    if (d.type === 'dressform') {
+      for (const [k, label] of [['bust', 'Bust cm'], ['waist', 'Waist cm'], ['hip', 'Hip cm'], ['height', 'Torso height cm']]) {
+        num(label, `prop-${k}`, d.params[k], 1, v => { d.params[k] = Math.max(20, Math.min(200, v)); rebuildOne(d.id); commit() })
+      }
+    }
+    if (d.source) {
+      num(d.type === 'inflate' ? 'Puff cm' : d.type === 'extrude' ? 'Depth cm' : 'Unused', 'prop-depth', d.source.depth, 0.5,
+        v => { d.source.depth = Math.max(0.2, v); rebuildOne(d.id); commit() })
+      num('Scale cm / 100 px', 'prop-srcscale', d.source.scale, 1, v => { d.source.scale = Math.max(0.5, v); rebuildOne(d.id); commit() })
+      row('<button id="prop-rebuild" class="text" title="Rebuild from the 2D shape as it is now">Rebuild from drawing</button>').addEventListener('click', () => {
+        const pts = ctx.find2DShape(d.source.uid)
+        if (!pts) { ctx.say('The 2D shape this came from is gone, so this form keeps its last shape.'); return }
+        d.source.points = pts; rebuildOne(d.id); commit(); ctx.say('Rebuilt from the drawing.')
+      })
+    }
+  }
+
+  const escapeHtml = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+
+  function refreshStatus() {
+    if (!visible) return
+    $('zoomLabel').textContent = VIEWS[viewName]
+    const n = descs.filter(d => d.type !== 'light').length, l = descs.length - n
+    $('sizeLabel').textContent = `3D · ${n} object${n === 1 ? '' : 's'}${l ? ` · ${l} light${l === 1 ? '' : 's'}` : ''}`
+    $('cursorLabel').textContent = LIGHTING[settings.lighting] + ' lighting'
+  }
+
+  // ---- editing
+  function duplicate() {
+    if (!selected.length) return
+    const copies = selected.map(id => {
+      const d = JSON.parse(JSON.stringify(descs.find(x => x.id === id)))
+      d.id = uid(); d.name = nameFor(d.name.replace(/ \d+$/, '')); d.position[0] += 20
+      descs.push(d); return d.id
+    })
+    rebuildAll(); select(copies); commit()
+  }
+  function removeSelected() {
+    if (!selected.length) return
+    descs = descs.filter(d => !selected.includes(d.id))
+    selected = []; rebuildAll(); commit()
+  }
+
+  async function sendTo2D() {
+    if (!hasContent()) { ctx.say('Add something in 3D first.'); return }
+    const blob = await toPngBlob()
+    await ctx.placeImageIn2D(blob)
+  }
+
+  function setColor(css) {
+    const ds = selected.map(id => descs.find(x => x.id === id)).filter(d => d && d.type !== 'light')
+    for (const d of ds) { d.material.color = css; rebuildOne(d.id) }
+    if (ds.length) commit()
+    renderTools()
+  }
+
+  function pasteImage(file) {
+    const ds = selected.map(id => descs.find(x => x.id === id)).filter(d => d && d.type !== 'light')
+    if (!ds.length) { ctx.say('Select an object first, then paste an image to use it as fabric.'); return }
+    const reader = new FileReader()
+    reader.onload = () => {
+      const img = new Image()
+      img.onload = () => {
+        const s = Math.min(1, 1024 / Math.max(img.width, img.height))
+        const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s)
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+        const url = c.toDataURL('image/jpeg', 0.88)
+        for (const d of ds) { d.material.texture = url; d.material.texScale = d.material.texScale || 1; rebuildOne(d.id) }
+        commit(); ctx.say('Fabric applied. Change its repeat in Properties.')
+      }
+      img.src = reader.result
+    }
+    reader.readAsDataURL(file)
+  }
+
+  // ---- keyboard (app.js passes keys here while 3D is on)
+  function keydown(ev) {
+    const mod = ev.metaKey || ev.ctrlKey, key = ev.key.toLowerCase()
+    if (ev.key === 'Control' || ev.key === 'Meta') { gizmo.setTranslationSnap(1); gizmo.setRotationSnap(15 * DEG); gizmo.setScaleSnap(0.1); return true }
+    if (key === ' ') { if (!spaceHeld) { spaceHeld = true; refreshNavigation() } ev.preventDefault(); return true }
+    if (mod && key === 'z') { ev.preventDefault(); ev.shiftKey ? redo() : undo(); return true }
+    if (mod && key === 'y') { ev.preventDefault(); redo(); return true }
+    if (mod && key === 'd') { ev.preventDefault(); duplicate(); return true }
+    if (mod && key === 't') { ev.preventDefault(); setTool('move'); return true }
+    if (mod) return false
+    if (ev.shiftKey && key === 'a') { ev.preventDefault(); toggleMenu(); return true }
+    if (key === 'escape') { if (menuOpen) toggleMenu(false); else select([]); return true }
+    if (key === 'delete' || key === 'backspace') { ev.preventDefault(); removeSelected(); return true }
+    if (key === 'f') { frame(); return true }
+    if (key === 'h' && ev.altKey) { for (const d of descs) d.hidden = false; rebuildAll(); commit(); return true }
+    if (key === 'h') { for (const id of selected) { const d = descs.find(x => x.id === id); d.hidden = true } rebuildAll(); select([]); commit(); return true }
+    const t = TOOLS.find(x => x.key === key)
+    if (t) { setTool(t.id); return true }
+    return false
+  }
+  function keyup(ev) {
+    if (ev.key === 'Control' || ev.key === 'Meta') { gizmo.setTranslationSnap(null); gizmo.setRotationSnap(null); gizmo.setScaleSnap(null) }
+    if (ev.key === ' ') { spaceHeld = false; refreshNavigation() }
+  }
+
+  // ---- show / hide
+  function show() {
+    visible = true
+    resize(); renderTools(); renderOptions(); refreshPanels(); refreshNavigation(); placeFrame()
+    loop()
+  }
+  function hide() { visible = false; toggleMenu(false); placeFrame() }
+
+  // ---- start
+  try {
+    const saved = localStorage.getItem(STORE_KEY)
+    if (saved) { const data = JSON.parse(saved); descs = data.descs || []; settings = { ...settings, ...(data.settings || {}) } }
+  } catch (_) { /* nothing saved, or storage blocked */ }
+  rebuildAll()
+  current = snapshot()
+
+  // For automated checks.
+  window.drampt3d = { descs: () => descs, settings: () => settings, objects, select, setTool, setView, addPrimitive, addDressForm,
+    addFromDrawing, addLight, undo, redo, frame, toGlb, renderer, scene, camera: () => camera, gizmo }
+
+  return { show, hide, resize, renderTools, renderOptions, keydown, keyup, setColor, pasteImage, toPngBlob, toSvg, toGlb, hasContent, placeFrame }
+}

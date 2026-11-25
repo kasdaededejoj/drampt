@@ -897,6 +897,12 @@ document.addEventListener('keydown', ev => {
   const mod = ev.metaKey || ev.ctrlKey
   const key = ev.key.toLowerCase()
   if (typing()) { if (ev.key === 'Escape') document.activeElement.blur(); return }
+  if (mod && ev.altKey && ev.code === 'Digit3') { ev.preventDefault(); set3D(!is3d); return }
+  if (is3d) {
+    if (mod && key === 'c') { ev.preventDefault(); ev.shiftKey ? copySvg() : copyPng(); return }
+    studio.keydown(ev)
+    return
+  }
 
   if (key === ' ' && !spacePan) { spacePan = true; refreshCursor(); ev.preventDefault(); return }
   if (mod && key === 't') { ev.preventDefault(); ft.active ? ftCommit() : ftStart(); return }
@@ -941,6 +947,7 @@ document.addEventListener('keydown', ev => {
 })
 
 document.addEventListener('keyup', ev => {
+  if (is3d) { studio.keyup(ev); return }
   if (ev.key === ' ') { spacePan = false; panFrom = null; refreshCursor() }
   if (ev.key.toLowerCase() === 'd' && state.tool === 'hover') tools.hover.drop()
 })
@@ -968,12 +975,14 @@ function resize(dir) {
 const SVG_TEXT = /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i
 
 // Pasted work goes into the scope, else the sheet, else (Infinite) the middle of the view.
-function fitIntoSheet(item) {
+// `exact`: fill the area edge to edge (a 3D render framed to the scope's shape).
+function fitIntoSheet(item, exact = false) {
   const area = doc.scope ? scopeRect()
     : doc.mode === 'sheet' ? new paper.Rectangle(0, 0, SHEET.w, SHEET.h) : view.bounds
-  const margin = Math.min(40, area.width / 10)
-  const scale = Math.min(1, (area.width - margin * 2) / item.bounds.width, (area.height - margin * 2) / item.bounds.height)
-  if (scale < 1) item.scale(scale)
+  const margin = exact ? 0 : Math.min(40, area.width / 10)
+  const fit = Math.min((area.width - margin * 2) / item.bounds.width, (area.height - margin * 2) / item.bounds.height)
+  const scale = exact ? fit : Math.min(1, fit)
+  if (scale !== 1) item.scale(scale)
   item.position = area.center
 }
 
@@ -997,7 +1006,7 @@ function loadImage(src) {
   })
 }
 
-async function placeRaster(file) {
+async function placeRaster(file, exact = false) {
   const url = URL.createObjectURL(file)
   try {
     const img = await loadImage(url)
@@ -1013,7 +1022,7 @@ async function placeRaster(file) {
     activeLayer.addChild(raster)
     raster.data = { kind: 'image', uid: nextUid() }
     // Show the picture at sheet scale: a 2400 px render fills the sheet, not 2× it.
-    fitIntoSheet(raster)
+    fitIntoSheet(raster, exact)
     commit()
   } finally {
     URL.revokeObjectURL(url)
@@ -1036,6 +1045,7 @@ document.addEventListener('paste', ev => {
   const data = ev.clipboardData; if (!data) return
   const item = [...data.items].find(i => i.kind === 'file' && i.type.startsWith('image/'))
   const text = data.getData('text/plain')
+  if (is3d) { if (item && !typing()) { ev.preventDefault(); studio.pasteImage(item.getAsFile()) } return }
   if (item) { ev.preventDefault(); place(() => placeFile(item.getAsFile())); return }
   if (typing()) return
   if (SVG_TEXT.test(text)) { ev.preventDefault(); place(() => placeSvg(text)) }
@@ -1085,17 +1095,31 @@ async function toPngCanvas() {
 }
 const toPngBlob = () => toPngCanvas().then(c => new Promise(r => c.toBlob(r, 'image/png')))
 
+// Copy and Send take the 2D sheet, or the 3D view while 3D is on.
+const exportSource = () => is3d
+  ? { has: studio.hasContent, png: studio.toPngBlob, svg: studio.toSvg, name: 'the 3D view' }
+  : { has: hasContent, png: toPngBlob, svg: async () => toSvg(), name: areaName() }
+
+const toBase64 = async blob => {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let text = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(text)
+}
+
 async function copyPng() {
-  if (!hasContent()) { say('Nothing to copy yet.'); return }
+  const src = exportSource()
+  if (!src.has()) { say('Nothing to copy yet.'); return }
   try {
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': toPngBlob() })])
-    say(`Copied ${areaName()} as a PNG.`)
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': src.png() })])
+    say(`Copied ${src.name} as a PNG.`)
   } catch (_) { say('This browser blocked copying the image. Use Copy SVG or Send.') }
 }
 
 async function copySvg() {
-  if (!hasContent()) { say('Nothing to copy yet.'); return }
-  try { await navigator.clipboard.writeText(toSvg()); say(`Copied ${areaName()} as SVG.`) }
+  const src = exportSource()
+  if (!src.has()) { say('Nothing to copy yet.'); return }
+  try { await navigator.clipboard.writeText(await src.svg()); say(`Copied ${src.name} as SVG.`) }
   catch (_) { say('This browser blocked copying. Use Send.') }
 }
 
@@ -1103,18 +1127,22 @@ async function copySvg() {
 // `window.dramptSend` does.
 async function send() {
   finishPen()
-  if (!hasContent()) { say('Draw or paste something first.'); return }
+  const src = exportSource()
+  if (!src.has()) { say(is3d ? 'Add something in 3D first.' : 'Draw or paste something first.'); return }
   const button = $('send')
   button.disabled = true
   say('Sending…')
   try {
-    if (window.dramptSend) { await window.dramptSend({ toSvg, toPngBlob, note: $('note').value.trim(), say }); return }
-    const png = (await toPngCanvas()).toDataURL('image/png').split(',')[1]
-    const res = await fetch('/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ png, svg: toSvg(), note: $('note').value }) })
+    if (window.dramptSend) { await window.dramptSend({ toSvg: src.svg, toPngBlob: src.png, note: $('note').value.trim(), say }); return }
+    const body = { png: await toBase64(await src.png()), svg: await src.svg(), note: $('note').value }
+    if (is3d) {
+      const glb = await studio.toGlb()
+      if (glb) body.glb = await toBase64(new Blob([glb]))
+    }
+    const res = await fetch('/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     if (!res.ok) throw new Error(String(res.status))
     const saved = await res.json()
-    say(`Sent. Saved ${saved.png} and .svg in your project.`)
+    say(`Sent. Saved ${saved.png}, .svg${saved.glb ? ' and .glb' : ''} in your project.`)
     $('note').value = ''
   } catch (_) {
     say('Not sent: is Claude Code still open? Your sheet is still here.')
@@ -1320,6 +1348,7 @@ const ICONS = {
 const icon = (name, box = 24) => `<svg viewBox="0 0 ${box} ${box}" aria-hidden="true">${ICONS[name]}</svg>`
 
 function renderTools() {
+  if (is3d) return studio.renderTools()
   const strip = $('tools')
   strip.innerHTML = ''
   TOOL_LIST.forEach((t, i) => {
@@ -1343,6 +1372,7 @@ function renderTools() {
 
 // ---- UI: options bar -----------------------------------------------------------------------
 function renderOptions() {
+  if (is3d) return studio.renderOptions()
   const bar = $('options')
   bar.innerHTML = ''
   if (ft.active) { renderTransformOptions(bar); return }
@@ -1453,6 +1483,7 @@ function setColor(css) {
   state.color = c.toCSS(true)
   state.recent = [state.color, ...state.recent.filter(x => x !== state.color)].slice(0, 10)
   renderColor(); renderTools()
+  if (is3d) { studio.setColor(state.color); return }
   // Recolour what is selected, as Illustrator does.
   const items = selection.length ? selection : directPath ? [directPath] : []
   if (items.length) {
@@ -1561,6 +1592,7 @@ function deleteLayer() {
 function say(text) { $('status').textContent = text }
 
 function refreshStatus() {
+  if (is3d) return
   if (ft.active) ftDraw()
   $('zoomLabel').textContent = `${Math.round(view.zoom * 100)}%`
   const a = exportArea()
@@ -1569,11 +1601,92 @@ function refreshStatus() {
 }
 
 function refresh() {
+  if (is3d) return
   renderLayers()
   refreshStatus()
   const any = hasContent()
   for (const id of ['copyPng', 'copySvg', 'send']) $(id).disabled = !any
 }
+
+// ---- 2D / 3D ----------------------------------------------------------------------------------------
+// The 3D studio (studio3d.js and three.js) loads the first time you switch to it.
+let studio = null
+let is3d = false
+
+// The closed outline of a 2D item as sheet points, for 3D's "From your drawing".
+function shapePointsOf(item) {
+  let path = item
+  if (path instanceof paper.Group) {
+    const paths = path.getItems({ match: it => it instanceof paper.Path || it instanceof paper.CompoundPath })
+    path = paths.sort((a, b) => Math.abs(b.area) - Math.abs(a.area))[0]
+  }
+  if (path instanceof paper.CompoundPath) path = [...path.children].sort((a, b) => Math.abs(b.area) - Math.abs(a.area))[0]
+  if (!(path instanceof paper.Path)) return null
+  const p = path.clone({ insert: false })
+  p.closed = true
+  p.flatten(2)
+  let pts = p.segments.map(seg => [Math.round(seg.point.x * 10) / 10, Math.round(seg.point.y * 10) / 10])
+  if (pts.length > 160) { const k = Math.ceil(pts.length / 160); pts = pts.filter((_, i) => i % k === 0) }
+  return pts.length >= 3 ? pts : null
+}
+
+const studio3dContext = () => ({
+  $, say,
+  getColor: () => state.color,
+  scopeAspect: () => doc.scope ? doc.scope.w / doc.scope.h : null,
+  pick2DShape() {
+    const item = selection[0] || (directPath ? topItem(directPath) : null)
+    if (!item) return null
+    const points = shapePointsOf(item)
+    if (!points) return null
+    if (!item.data.uid) item.data.uid = nextUid()
+    return { uid: item.data.uid, points }
+  },
+  find2DShape(uid) { const item = findByUid(uid); return item ? shapePointsOf(item) : null },
+  async placeImageIn2D(blob) {
+    await set3D(false)
+    await placeRaster(blob, true)
+    say('The 3D view is on a new layer: draw over it. Switch back with 3D in the top bar.')
+  },
+})
+
+async function set3D(on) {
+  if (on === is3d) return
+  if (on) {
+    finishPen()
+    if (ft.active) ftCommit()
+    if (state.tool === 'hover') tools.hover.stop()
+    say('Loading 3D…')
+    try {
+      const mod = window.drampt3dModule || await import('./studio3d.js')
+      studio ??= mod.mount(studio3dContext())
+    } catch (err) {
+      say('3D could not start here (it needs WebGL). Staying in 2D.')
+      console.error(err)
+      return
+    }
+    is3d = true
+  } else {
+    studio?.hide()
+    is3d = false
+  }
+  $('app').classList.toggle('is3d', is3d)
+  $('stage').hidden = is3d; $('stage3d').hidden = !is3d
+  $('panelLayers').hidden = is3d; $('panel3d').hidden = !is3d
+  $('mode2d').setAttribute('aria-pressed', String(!is3d)); $('mode3d').setAttribute('aria-pressed', String(is3d))
+  try { localStorage.setItem('drampt.mode', is3d ? '3d' : '2d') } catch (_) { /* fine */ }
+  if (is3d) {
+    for (const id of ['copyPng', 'copySvg', 'send']) $(id).disabled = false
+    studio.show()
+    say('3D studio. ＋ Add (Shift+A) a shape, a dress form, or a form from your drawing.')
+  } else {
+    view.viewSize = new paper.Size(stage.clientWidth, stage.clientHeight)
+    renderTools(); renderOptions(); refresh(); refreshCursor()
+  }
+}
+
+$('mode2d').addEventListener('click', () => set3D(false))
+$('mode3d').addEventListener('click', () => set3D(true))
 
 // ---- top bar --------------------------------------------------------------------------------------
 $('copyPng').addEventListener('click', copyPng)
@@ -1599,7 +1712,8 @@ $('togglePanels').addEventListener('click', () => {
   setTimeout(() => view.viewSize = new paper.Size(stage.clientWidth, stage.clientHeight), 0)
 })
 new ResizeObserver(() => {
-  view.viewSize = new paper.Size(stage.clientWidth, stage.clientHeight)
+  if (is3d) studio.resize()
+  else view.viewSize = new paper.Size(stage.clientWidth, stage.clientHeight)
 }).observe(wrap)
 
 // ---- start ------------------------------------------------------------------------------------------
@@ -1617,10 +1731,13 @@ function start() {
   fitView()
   say(restored && hasContent() ? 'Your last sheet is back. New starts a fresh one.' :
     'Draw, or paste / drop a render, photo or SVG (Ctrl/Cmd+V).')
+  let last = '2d'
+  try { last = localStorage.getItem('drampt.mode') || '2d' } catch (_) { /* fine */ }
+  if (last === '3d') set3D(true)
 }
 
 // For the test page and for automated checks.
 window.drampt = { toSvg, toPngBlob, hasContent, setTool, state, doc, project, say, commit, undo, redo, exportArea,
-  layer: () => activeLayer }
+  layer: () => activeLayer, set3D, is3d: () => is3d, select: items => select(items) }
 
 start()

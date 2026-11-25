@@ -41,6 +41,20 @@ Draw beside the chat in Claude Code and send your work to Claude as visual refer
 
 Your work is kept in the browser between visits; **New** starts a fresh sheet (undoable).
 
+## 3D studio (2D | 3D switch)
+
+Switch to **3D** in the top bar (or Ctrl/Cmd+Alt+3) for a design and lighting studio; switch back and your drawing is exactly as you left it. The 3D part loads the first time you open it.
+
+- **Add** (Shift+A): box, sphere, cylinder, cone, torus, plane, capsule, and a **dress form** set by bust, waist and hip (cm).
+- **From your drawing**: select a closed shape in 2D, then in 3D choose **Extrude** (a flat panel with thickness: collars, pattern pieces, hardware), **Inflate** (a puffy padded form: puffer and quilted panels) or **Revolve** (spun round: skirts, sleeves, hat crowns). **Rebuild from drawing** picks up later changes to the 2D shape.
+- **Mirror X** gives an object a live mirrored twin, like the 2D butterfly symmetry.
+- **Tools**: Select (V), Move (W), Rotate (E), Scale (R) with on-screen handles (hold Ctrl to snap: 1 cm, 15°, 10 %); Orbit (O), Pan (hold Space) and Zoom (Z) for a touchpad. Right-drag orbits, scroll pans, pinch or Ctrl+scroll zooms, **F** frames. Views: Perspective, Front, Back, Left, Right, Top. Ctrl/Cmd+D duplicates, H hides, Alt+H shows all, Ctrl/Cmd+Z undoes.
+- **Finishes**: matte cotton, satin, leather, denim, rubber, metal hardware, sheer. The colour panel recolours the selection. **Paste an image** onto a selected object to use it as fabric, with a repeat setting.
+- **Lighting**: Studio, Sun (angle and height), Runway and Flat, plus your own sun, spot and point lights with shadows and softness. Background colour and ground can be changed.
+- **Send** saves the render as PNG and SVG, **plus the model as `.glb`** beside them. **Send to 2D** puts the current view on a new layer in the sheet, to draw the garment over the form. When the sheet has a scope, 3D shows a matching frame so the render lines up.
+
+What 3D isn't: there's no cloth simulation or draping, no sculpting or point-by-point mesh editing (Blender, CLO3D and Marvelous Designer do those), and no import of other 3D files yet.
+
 ## Copy and paste, PNG and SVG
 
 Paste (Ctrl/Cmd+V) or drop a render, screenshot, photo or SVG onto the sheet. It lands on its own layer, ready to draw over. A pasted SVG stays editable vector paths. **Copy PNG** (Ctrl/Cmd+C) and **Copy SVG** (Ctrl/Cmd+Shift+C) put the scope or sheet on your clipboard for Illustrator, Figma, Photoshop or Claude's prompt box.
@@ -89,9 +103,10 @@ Add `drampt-sketches/` to your project's `.gitignore` if you don't want sheets c
 Mods run unsandboxed, so here is the whole list. All the code is in [`plugins/drampt/`](plugins/drampt).
 
 - **`hooks/register.tsx`**: adds the `/drampt` command and the pane. It starts `sketchpad/server.py` with your Python, reads the SVG files that script saved so the pane can preview them, and submits one message to the conversation per sheet. It reads no other files and makes no network requests.
-- **`sketchpad/server.py`**: Python standard library only, about 110 lines. It listens on `127.0.0.1` (your computer only, never the network), serves a fixed list of files from its own folder, and writes the PNG and SVG you send into `./drampt-sketches/`. It only accepts sheets from its own page: other websites open in your browser cannot post to it. It stops when the Claude Code session ends.
+- **`sketchpad/server.py`**: Python standard library only, about 125 lines. It listens on `127.0.0.1` (your computer only, never the network), serves a fixed list of files from its own folder, and writes the PNG, SVG and (from 3D) `.glb` you send into `./drampt-sketches/`. It only accepts sheets from its own page: other websites open in your browser cannot post to it. It stops when the Claude Code session ends.
 - **`sketchpad/app.js`, `brushes.js`, `app.css`, `index.html`**: the drawing studio. It runs inside the browser, which keeps it away from your files; the only request it makes is Send to the server above.
-- **`sketchpad/vendor/`**: two open-source libraries, bundled so nothing is loaded from the internet: [Paper.js](https://github.com/paperjs/paper.js) 0.12.18 (vector drawing) and [perfect-freehand](https://github.com/steveruizok/perfect-freehand) 1.2.2 (pressure-sensitive strokes), both MIT. Their licences are in `vendor/LICENSES.txt`.
+- **`sketchpad/studio3d.js`**: the 3D studio, loaded only when you switch to 3D. Like the drawing studio it runs inside the browser.
+- **`sketchpad/vendor/`**: three open-source libraries, bundled so nothing is loaded from the internet: [Paper.js](https://github.com/paperjs/paper.js) 0.12.18 (vector drawing), [perfect-freehand](https://github.com/steveruizok/perfect-freehand) 1.2.2 (pressure-sensitive strokes) and [three.js](https://github.com/mrdoob/three.js) 0.186.1 (3D, with four of its add-ons), all MIT. Their licences are in `vendor/LICENSES.txt`.
 
 ## Why a browser page and not a panel
 

@@ -1,5 +1,5 @@
-/** One sketch the person sent: paths relative to the project. */
-export type Sketch = { png: string; svg: string; note: string }
+/** One sketch the person sent: paths relative to the project; `glb` when it came from 3D. */
+export type Sketch = { png: string; svg: string; note: string; glb?: string }
 
 declare module 'claude-code' {
   interface PluginState {

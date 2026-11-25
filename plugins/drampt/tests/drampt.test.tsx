@@ -20,6 +20,13 @@ const SAVED = {
   note: 'A-line coat',
 }
 
+const SAVED_3D = {
+  png: 'drampt-sketches/sketch-2.png',
+  svg: 'drampt-sketches/sketch-2.svg',
+  glb: 'drampt-sketches/sketch-2.glb',
+  note: 'Dress form',
+}
+
 test('/drampt starts the sketchpad, and a sent sketch reaches the conversation', async ($, on) => {
   const submitted: string[] = []
   const started: string[][] = []
@@ -39,6 +46,7 @@ test('/drampt starts the sketchpad, and a sent sketch reaches the conversation',
     if (e.argv[0] === 'python3') throw new Error('not found')
     yield { stream: 'stdout' as const, text: 'READY http://127.0.0.1:47717/\n' }
     yield { stream: 'stdout' as const, text: `SAVED ${JSON.stringify(SAVED)}\n` }
+    yield { stream: 'stdout' as const, text: `SAVED ${JSON.stringify(SAVED_3D)}\n` }
     return { value: { code: 0, signal: null } }
   })
 
@@ -52,10 +60,13 @@ test('/drampt starts the sketchpad, and a sent sketch reaches the conversation',
   const sketch = submitted.find(text => text.startsWith('[drampt sketch]'))
   expect(sketch).toContain('drampt-sketches/sketch-1.png')
   expect(sketch).toContain('Note: A-line coat')
+  expect(sketch).not.toContain('3D model')
+  const model = submitted.find(text => text.includes('sketch-2.png'))
+  expect(model).toContain('3D model (glTF binary): drampt-sketches/sketch-2.glb')
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect((await ui.find({ type: 'Text', text: /A-line coat/ }))?.text).toBe('A-line coat')
+    expect((await ui.find({ type: 'Text', text: /Dress form/ }))?.text).toBe('Dress form')
     await ui.unmount()
   }
 })

@@ -121,3 +121,36 @@ input[type="range"] { accent-color: var(--accent); width: 96px; }
   #topbar .mark { display: none; }
   #note { flex-basis: 120px; }
 }
+
+/* 3D studio */
+#stage3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#stage3d[hidden], #stage[hidden] { display: none; }
+#frame3d { position: absolute; border: 1.5px dashed var(--accent); pointer-events: none; box-shadow: 0 0 0 9999px rgba(0,0,0,.28); }
+#frame3d[hidden] { display: none; }
+#panel3d[hidden], #panelLayers[hidden] { display: none; }
+#panel3d { overflow-y: auto; }
+#outliner { list-style: none; margin: 0; padding: 0; max-height: 34vh; overflow-y: auto; border: 1px solid #111; background: var(--well); }
+#outliner li { display: flex; align-items: center; gap: 2px; padding: 2px 4px; border-bottom: 1px solid #262626; cursor: pointer; }
+#outliner li.active { background: #23395c; }
+#outliner li.empty { color: var(--dim); padding: 10px 8px; cursor: default; }
+#outliner li button { padding: 2px 4px; width: 24px; display: grid; place-items: center; }
+#outliner li button svg { width: 15px; height: 15px; }
+#outliner li .off { opacity: .3; }
+#outliner li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 2px; }
+#outliner li input { flex: 1; min-width: 0; }
+#outlinerButtons { display: flex; gap: 4px; justify-content: flex-end; }
+#properties { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+#properties > * { min-width: 0; }
+#properties h3 { margin: 2px 0 2px; font-size: 12px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#properties .prop { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--dim); }
+#properties .prop > span { flex: 0 0 auto; }
+#properties .prop input[type="number"], #properties .prop select { width: 96px; }
+#properties .prop.triple { justify-content: flex-start; }
+#properties .prop.triple > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#properties .prop.triple input[type="number"] { width: 46px; flex: 0 0 46px; padding: 3px 4px; }
+#properties .note { margin: 4px 0 0; color: var(--dim); line-height: 1.45; }
+.menu { position: fixed; z-index: 20; min-width: 260px; max-height: 70vh; overflow-y: auto; display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px; box-shadow: 0 12px 32px rgba(0,0,0,.55); }
+.menu button { text-align: left; padding: 6px 10px; border-radius: 4px; }
+.menu .menuhead { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding: 8px 10px 3px; }
+#app.is3d #canvasMode, #app.is3d #newSheet { display: none; }

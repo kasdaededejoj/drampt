@@ -1,7 +1,7 @@
 {
   "name": "drampt",
-  "version": "0.5.0",
-  "description": "Draw beside the chat: /drampt opens a Photoshop/Illustrator-style sketchpad (pen, brush, butterfly symmetry, layers); Send drops PNG + SVG into your project and the conversation.",
+  "version": "0.6.0",
+  "description": "Draw and build beside the chat: /drampt opens a Photoshop/Illustrator-style 2D studio and a 3D studio; Send drops PNG + SVG (and .glb from 3D) into your project and the conversation.",
   "author": { "name": "kasdaededejoj" },
   "license": "MIT",
   "types": "./types/index.d.ts"

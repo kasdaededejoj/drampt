@@ -10,8 +10,12 @@
 <div id="app">
   <header id="topbar">
     <span class="mark">DRAMPT</span>
+    <div class="seg" role="group" aria-label="Studio">
+      <button id="mode2d" title="2D drawing (Ctrl/Cmd+Alt+3 toggles)" aria-pressed="true">2D</button>
+      <button id="mode3d" title="3D studio (Ctrl/Cmd+Alt+3 toggles)" aria-pressed="false">3D</button>
+    </div>
     <button id="newSheet" class="text" title="Start a new sheet (undoable)">New</button>
-    <div class="seg" role="group" aria-label="Canvas">
+    <div class="seg" role="group" aria-label="Canvas" id="canvasMode">
       <button id="modeSheet" title="A fixed 1200 × 1600 px page">Sheet</button>
       <button id="modeInfinite" title="Draw anywhere, without edges">Infinite</button>
     </div>
@@ -25,13 +29,22 @@
   <nav id="tools" role="toolbar" aria-label="Tools"></nav>
   <main id="stageWrap">
     <canvas id="stage" resize></canvas>
+    <canvas id="stage3d" hidden></canvas>
+    <div id="frame3d" hidden></div>
   </main>
   <aside id="panels">
     <section class="panel" aria-label="Color">
       <h2>Color</h2>
       <div id="colorPanel"></div>
     </section>
-    <section class="panel grow" aria-label="Layers">
+    <section class="panel grow" id="panel3d" aria-label="Outliner and properties" hidden>
+      <h2>Outliner</h2>
+      <ul id="outliner"></ul>
+      <div id="outlinerButtons"></div>
+      <h2>Properties</h2>
+      <div id="properties"></div>
+    </section>
+    <section class="panel grow" id="panelLayers" aria-label="Layers">
       <h2>Layers</h2>
       <div id="layerOpacity"></div>
       <ul id="layerList"></ul>
@@ -47,6 +60,12 @@
     <button id="togglePanels" class="text" title="Show or hide the panels">Panels</button>
   </footer>
 </div>
+<script type="importmap">
+{ "imports": {
+    "three": "./vendor/three-0.186.1/three.module.js",
+    "three/addons/": "./vendor/three-0.186.1/addons/"
+} }
+</script>
 <script src="vendor/paper-core-0.12.18.min.js"></script>
 <script type="module" src="app.js"></script>
 </body>

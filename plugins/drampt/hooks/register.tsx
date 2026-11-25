@@ -18,7 +18,7 @@ import type { Sketch } from '../types'
 const PANE = 'drampt'
 const url = atom({ plugin: 'drampt', key: 'url' } as const, '')
 const status = atom({ plugin: 'drampt', key: 'status' } as const, '')
-const last = atom({ plugin: 'drampt', key: 'last' } as const, null, { shape: 'sketch-1' })
+const last = atom({ plugin: 'drampt', key: 'last' } as const, null, { shape: 'sketch-2' })
 
 // Python's name differs by platform; the first that starts and says READY wins.
 const PYTHONS = ['python3', 'python', 'py']
@@ -90,6 +90,7 @@ async function deliver($: EngineInterface, sketch: Sketch) {
     `[drampt sketch] ${sketch.png}`,
     sketch.note ? `Note: ${sketch.note}` : '',
     `(Open the PNG with Read to see it. The same drawing as SVG: ${sketch.svg})`,
+    sketch.glb ? `3D model (glTF binary): ${sketch.glb}` : '',
   ]
   $.clock.after(0, () => {
     void $.prompt.submit({ text: lines.filter(Boolean).join('\n'), asUser: true }).catch(() => {})
