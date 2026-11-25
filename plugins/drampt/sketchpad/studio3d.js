@@ -215,10 +215,11 @@ function twill() {
 }
 
 const textureCache = new Map()
+let onTextureLoad = () => {}
 function imageTexture(dataUrl, scale) {
   let tex = textureCache.get(dataUrl)
   if (!tex) {
-    tex = new THREE.TextureLoader().load(dataUrl)
+    tex = new THREE.TextureLoader().load(dataUrl, () => onTextureLoad())
     tex.colorSpace = THREE.SRGBColorSpace
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping
     textureCache.set(dataUrl, tex)
@@ -266,7 +267,13 @@ export function mount(ctx) {
   const ortho = new THREE.OrthographicCamera(-100, 100, 100, -100, -10000, 10000)
   let camera = persp, viewName = 'persp'
 
+  // Draw only when something changed: no work (or battery) spent on a still scene.
+  let dirty = true
+  const invalidate = () => { dirty = true }
+  onTextureLoad = invalidate
+
   const controls = new OrbitControls(camera, canvas)
+  controls.addEventListener('change', invalidate)
   controls.target.set(0, 90, 0)
   controls.enableDamping = true
   controls.enableZoom = true
@@ -278,6 +285,7 @@ export function mount(ctx) {
   const gizmoHelper = gizmo.getHelper()
   scene.add(gizmoHelper)
   gizmo.addEventListener('dragging-changed', e => { controls.enabled = !e.value; if (!e.value) afterGizmo() })
+  gizmo.addEventListener('change', invalidate)
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.ShadowMaterial({ opacity: 0.22 }))
   ground.rotation.x = -Math.PI / 2
@@ -370,6 +378,7 @@ export function mount(ctx) {
     selected = selected.filter(id => objects.has(id))
     applyLighting()
     refreshSelection()
+    invalidate()
   }
 
   function rebuildOne(id) {
@@ -381,6 +390,7 @@ export function mount(ctx) {
     const o = build(d); world.add(o); objects.set(id, o)
     if (d.mirror && d.type !== 'light') { const mm = build(d); mm.matrixAutoUpdate = false; world.add(mm); mirrors.set(id, mm) }
     refreshSelection()
+    invalidate()
   }
 
   const REFLECT = new THREE.Matrix4().makeScale(-1, 1, 1)
@@ -395,6 +405,7 @@ export function mount(ctx) {
 
   // ---- lighting presets
   function applyLighting() {
+    invalidate()
     presetLights.clear()
     scene.background = new THREE.Color(settings.background)
     ground.visible = grid.visible = settings.ground
@@ -428,6 +439,7 @@ export function mount(ctx) {
   // ---- history and autosave
   const snapshot = () => JSON.stringify({ descs, settings })
   function commit() {
+    invalidate()
     if (current !== null) undoStack.push(current)
     if (undoStack.length > HISTORY_LIMIT) undoStack.shift()
     current = snapshot(); redoStack.length = 0
@@ -507,6 +519,7 @@ export function mount(ctx) {
   // ---- selection
   const boxes = new Map()
   function refreshSelection() {
+    invalidate()
     helpers.clear(); boxes.clear()
     for (const id of selected) {
       const o = objects.get(id); if (!o) continue
@@ -577,7 +590,7 @@ export function mount(ctx) {
       const move = right.multiplyScalar(ev.deltaX * dist * 0.0015).add(up.multiplyScalar(-ev.deltaY * dist * 0.0015))
       camera.position.add(move); controls.target.add(move)
     }
-    controls.update()
+    controls.update(); invalidate()
   }, { passive: false, capture: true })
 
   function setView(name) {
@@ -592,7 +605,7 @@ export function mount(ctx) {
       ortho.lookAt(t)
     }
     controls.object = camera; gizmo.camera = camera
-    resize(); controls.update(); refreshNavigation(); refreshStatus(); renderOptions()
+    resize(); controls.update(); refreshNavigation(); refreshStatus(); renderOptions(); invalidate()
   }
 
   function frame() {
@@ -604,7 +617,7 @@ export function mount(ctx) {
     controls.target.copy(sphere.center)
     if (camera.isPerspectiveCamera) camera.position.copy(sphere.center).add(dir.multiplyScalar(sphere.radius / Math.sin(camera.fov * DEG / 2) * 1.15))
     else { camera.position.copy(sphere.center).add(dir.multiplyScalar(1000)); camera.zoom = 100 / (sphere.radius * 1.15); camera.updateProjectionMatrix() }
-    controls.update()
+    controls.update(); invalidate()
   }
 
   function resize() {
@@ -615,7 +628,7 @@ export function mount(ctx) {
     const half = 200
     Object.assign(ortho, { left: -half * w / h, right: half * w / h, top: half, bottom: -half })
     ortho.updateProjectionMatrix()
-    placeFrame()
+    placeFrame(); invalidate()
   }
 
   // A matching frame when the 2D sheet has a scope, so Send to 2D lines up with it.
@@ -638,7 +651,9 @@ export function mount(ctx) {
   function loop() {
     if (!visible) return
     requestAnimationFrame(loop)
-    controls.update()
+    const moving = controls.update()   // true while the camera eases to a stop
+    if (!dirty && !moving && !gizmo.dragging) return
+    dirty = false
     updateMirrors()
     for (const [id, h] of boxes) { const o = objects.get(id); if (o) h.setFromObject(o) }
     renderer.render(scene, camera)
@@ -658,7 +673,7 @@ export function mount(ctx) {
     out.getContext('2d').drawImage(canvas, r.x * scale, r.y * scale, r.w * scale, r.h * scale, 0, 0, out.width, out.height)
     renderer.setPixelRatio(ratio); renderer.setSize(wrap.clientWidth, wrap.clientHeight, false)
     ;[gizmoHelper.visible, helpers.visible, grid.visible] = showHelpers
-    renderer.render(scene, camera)
+    invalidate()
     return out
   }
   const toPngBlob = () => renderPng().then(c => new Promise(r => c.toBlob(r, 'image/png')))
@@ -966,6 +981,7 @@ export function mount(ctx) {
   // ---- show / hide
   function show() {
     visible = true
+    invalidate()
     resize(); renderTools(); renderOptions(); refreshPanels(); refreshNavigation(); placeFrame()
     loop()
   }

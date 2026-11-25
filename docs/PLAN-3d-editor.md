@@ -1,6 +1,6 @@
 # Plan: 3D editor (toggle 2D / 3D)
 
-Status: **requested by the owner, not started.** Run this **after** `docs/PLAN-brushes-erasers-transform.md` (that plan ships 0.5.0; this one ships 0.6.0). Written to be executed by a fresh Claude session (Opus) on branch `claude/determined-planck-u94w9l`, from this file and the code alone.
+Status: **done in 0.6.0.** Deviations: grouping (Ctrl/Cmd+G) is left for later; the glTF *loader* isn't vendored because importing models is out of scope; Pan has no letter key (H hides, as planned), use Space or the Pan tool; the test-page build joins three.js with a small standard-library linker instead of a bundler; the 3D view draws only when something changes (needed for battery life and for the software-rendered test browser). Run this **after** `docs/PLAN-brushes-erasers-transform.md` (that plan ships 0.5.0; this one ships 0.6.0). Written to be executed by a fresh Claude session (Opus) on branch `claude/determined-planck-u94w9l`, from this file and the code alone.
 
 ## What the owner asked for
 

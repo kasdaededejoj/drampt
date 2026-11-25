@@ -4,4 +4,5 @@
 - Edit the plugin in `plugins/drampt/`; run `claude plugin validate ./plugins/drampt` and `claude plugin test ./plugins/drampt` before committing.
 - Keep the server (`sketchpad/server.py`) small and its file list fixed: it is the part that touches the user's machine.
 - Libraries are vendored in `sketchpad/vendor/`, pinned, with licences in `LICENSES.txt`; never load code from a CDN in the plugin.
-- Development tools (server start, browser tests, test-page build) are described in `tools/README.md`. Open plans live in `docs/`; run them in order: PLAN-brushes-erasers-transform.md, then PLAN-3d-editor.md.
+- Browser tests: `tools/e2e/brushes.js`, `tools/e2e/3d.js` (3D needs WebGL; it stops, never fakes a pass, without it), `studio.js`, `scope.js`, `narrow-and-pressure.js`.
+- Development tools (server start, browser tests, test-page build) are described in `tools/README.md`. Open plans live in `docs/`; done: PLAN-brushes-erasers-transform.md (0.5.0), PLAN-3d-editor.md (0.6.0); proposed, awaiting the owner's approval: PLAN-mobile-tablet.md.
