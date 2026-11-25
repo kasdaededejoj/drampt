@@ -9,8 +9,15 @@ exports = re.search(r"export\{([^}]*)\};?\s*$", pf)
 pf_code = pf[: exports.start()]
 names = dict(reversed(part.strip().split(" as ")) for part in exports.group(1).split(","))
 pf_code = f"const getStroke = (() => {{\n{pf_code}\nreturn {names['getStroke']};\n}})();\n"
-app = re.sub(r"^import \{ getStroke \} from '[^']+'\n", "", app, flags=re.M)
-assert "import " not in app.split("\n", 30)[-1]
+# brushes.js: its own scope (it also declares `paper`), handing back what app.js imports.
+brushes = read("brushes.js")
+imported = re.search(r"^import \{([^}]*)\} from './brushes.js'\n", app, flags=re.M)
+names = [n.strip() for n in imported.group(1).split(",")]
+app = app.replace(imported.group(0), "")
+brushes = re.sub(r"^import \{ getStroke \} from '[^']+'\n", "", brushes, flags=re.M)
+brushes = re.sub(r"^export (const|function) ", r"\1 ", brushes, flags=re.M)
+pf_code += f"const {{ {', '.join(names)} }} = (() => {{\n{brushes}\nreturn {{ {', '.join(names)} }};\n}})();\n"
+assert not re.search(r"^import ", app, flags=re.M), "app.js still imports something"
 
 body = read("index.html").split("<body", 1)[1].split(">", 1)[1].split("<script", 1)[0]
 body = body.replace('<span class="mark">DRAMPT</span>', '<span class="mark">DRAMPT</span><span class="badge">Test page</span>')

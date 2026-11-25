@@ -8,9 +8,9 @@ const out = process.argv[2];
   const errors = []; p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error') errors.push(m.text()) });
   await p.goto('http://127.0.0.1:47717/'); await p.waitForTimeout(500);
   const S = async () => p.evaluate(() => drampt.project.layers.filter(l => l.data.content).map(l => `${l.name}:${l.children.length}`).join(' '));
-  const box = await (await p.$('#stage')).boundingBox();
+  let box = await (await p.$('#stage')).boundingBox();
   // sheet -> page coordinates
-  const toPage = async (x, y) => p.evaluate(([x, y]) => { const v = drampt.project.view.projectToView(new paper.Point(x, y)); return [v.x, v.y] }, [x, y]);
+  const toPage = async (x, y) => (box = await (await p.$('#stage')).boundingBox(), p.evaluate(([x, y]) => { const v = drampt.project.view.projectToView(new paper.Point(x, y)); return [v.x, v.y] }, [x, y]));
   const drag = async (pts, opts = {}) => {
     const [x0, y0] = await toPage(...pts[0]); await p.mouse.move(box.x + x0, box.y + y0); await p.mouse.down();
     for (const pt of pts.slice(1)) { const [x, y] = await toPage(...pt); await p.mouse.move(box.x + x, box.y + y, { steps: opts.steps || 6 }); }

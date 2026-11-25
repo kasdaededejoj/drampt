@@ -6,8 +6,8 @@ const out = process.argv[2];
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:47717' });
   const p = await ctx.newPage(); const errors = []; p.on('pageerror', e => errors.push(e.message));
   await p.goto('http://127.0.0.1:47717/'); await p.waitForTimeout(500);
-  const box = await (await p.$('#stage')).boundingBox();
-  const toPage = async (x, y) => p.evaluate(([x, y]) => { const v = drampt.project.view.projectToView(new paper.Point(x, y)); return [v.x, v.y] }, [x, y]);
+  let box = await (await p.$('#stage')).boundingBox();
+  const toPage = async (x, y) => (box = await (await p.$('#stage')).boundingBox(), p.evaluate(([x, y]) => { const v = drampt.project.view.projectToView(new paper.Point(x, y)); return [v.x, v.y] }, [x, y]));
   const drag = async (pts, steps = 6) => { const [x0, y0] = await toPage(...pts[0]); await p.mouse.move(box.x + x0, box.y + y0); await p.mouse.down();
     for (const pt of pts.slice(1)) { const [x, y] = await toPage(...pt); await p.mouse.move(box.x + x, box.y + y, { steps }); } await p.mouse.up(); };
   // Infinite mode, draw two garments far apart

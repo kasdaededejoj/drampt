@@ -1,6 +1,6 @@
 # Plan: four brushes, two erasers, Hover Draw, and Free Transform (Ctrl/Cmd+T)
 
-Status: **approved by the owner, not started.** Written to be executed by a fresh Claude session (Opus) on branch `claude/determined-planck-u94w9l`, from this file and the code alone.
+Status: **done in 0.5.0.** Deviations: "Stitch along path" lives in the Direct Selection options (where the path is selected), not the Brush options; Ctrl/Cmd+T is also a **Free Transform** button in Move and Direct Selection, because normal Chrome and Safari tabs keep Ctrl/Cmd+T for a new tab; mouse pressure uses drampt's own speed mapping (`speedPressure` in `brushes.js`) instead of perfect-freehand's `simulatePressure`, which treated every mouse movement as fast on small brushes. Written to be executed by a fresh Claude session (Opus) on branch `claude/determined-planck-u94w9l`, from this file and the code alone.
 
 ## Ground rules
 

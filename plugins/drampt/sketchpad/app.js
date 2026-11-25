@@ -2,14 +2,14 @@
 //
 // Everything on the sheet is vector (Paper.js items), so the SVG export keeps
 // your lines editable. The brush turns stylus pressure into filled outlines
-// (perfect-freehand); the pen draws Bézier paths you can edit afterwards.
+// (perfect-freehand, via brushes.js); the pen draws Bézier paths you can edit afterwards.
 // Butterfly symmetry mirrors brush, eraser and pen strokes across the
 // vertical centre line; a mirrored pair stays linked while you edit it.
 //
 // Runs entirely in the page. The only thing it talks to is the drampt server
 // (POST /send) when you press Send, or, in the test page, Claude.
 
-import { getStroke } from './vendor/perfect-freehand-1.2.2.mjs'
+import { PRESETS, NIBS, FILLED_KINDS, presetSize, buildStroke, outlinePath, offsetPath, stitchAlong, speedPressure } from './brushes.js'
 
 const paper = window.paper
 const $ = id => document.getElementById(id)
@@ -29,8 +29,11 @@ const state = {
   tool: 'brush',
   color: '#000000',
   recent: [],
-  brush: { size: 8, opacity: 100, smoothing: 50, pressure: true },
-  eraser: { size: 30, mode: 'area' },
+  brush: { preset: 'round', pressure: true },
+  hover: { preset: 'fineliner' },
+  presets: JSON.parse(JSON.stringify(PRESETS)),   // each preset keeps its own settings
+  eraser: { size: 30, mode: 'area', pressure: true },
+  stitchPath: { distance: 6, side: 1 },
   pen: { width: 2, fill: false },
   symmetry: false,
 }
@@ -326,77 +329,106 @@ function topItem(item) {
 }
 
 // ---- stroke building (brush and eraser) ------------------------------------------
-function outlinePath(points, options) {
-  const outline = getStroke(points, options)
-  if (outline.length < 3) return null
-  const d = ['M', outline[0][0].toFixed(2), outline[0][1].toFixed(2), 'Q']
-  for (let i = 0; i < outline.length; i++) {
-    const [x0, y0] = outline[i], [x1, y1] = outline[(i + 1) % outline.length]
-    d.push(x0.toFixed(2), y0.toFixed(2), ((x0 + x1) / 2).toFixed(2), ((y0 + y1) / 2).toFixed(2))
-  }
-  d.push('Z')
-  const item = paper.PathItem.create(d.join(' '))
-  item.remove()   // created detached; the caller decides where it goes
-  return item
-}
-
-function brushOptions(isPen, last) {
-  const b = state.brush
-  return {
-    size: b.size, thinning: b.pressure ? 0.6 : 0, smoothing: 0.5,
-    streamline: 0.15 + (b.smoothing / 100) * 0.8,
-    simulatePressure: b.pressure && !isPen, last,
-  }
-}
-
 function eraserOptions(last) {
-  return { size: state.eraser.size, thinning: 0, smoothing: 0.5, streamline: 0.3, simulatePressure: false, last }
+  return { size: state.eraser.size, thinning: state.eraser.pressure ? 0.6 : 0, smoothing: 0.5, streamline: 0.3,
+    simulatePressure: false, last }
+}
+
+// One stroke being drawn with a brush preset, by the Brush or Hover Draw tool.
+function strokeSession(layer, presetName, isPen) {
+  const pts = [], settings = state.presets[presetName]
+  const seed = Math.round(Math.random() * 1000)
+  let live = null, liveTwin = null
+  function render(last) {
+    live?.remove(); liveTwin?.remove(); live = liveTwin = null
+    const item = buildStroke(presetName, pts, settings,
+      { color: state.color, isPen, last, pressureOn: state.brush.pressure, seed })
+    if (!item) return
+    item.data = { kind: PRESETS[presetName].kind, uid: nextUid(), axis: currentAxis(), seed }
+    layer.addChild(item)
+    live = item
+    if (state.symmetry) liveTwin = addTwin(item)
+  }
+  return {
+    get count() { return pts.length },
+    add(samples) { for (const p of samples) pts.push(p); render(false) },
+    finish() { render(true); return live !== null },
+  }
 }
 
 // ---- tools -------------------------------------------------------------------------
 // Each tool: { down(e), move(e), drag(e), up(e), cursor, key? }. `e.point` is in
-// sheet coordinates, `e.pressure`, `e.isPen`, `e.alt`, `e.shift`, `e.viewPoint`.
+// sheet coordinates, `e.pressure`, `e.isPen`, `e.alt`, `e.shift`, `e.viewPoint`;
+// `e.samples` are the points since the last event, each with pressure, altitude, azimuth.
 
 const tools = {}
 
 tools.brush = (() => {
-  let points = null, live = null, liveTwin = null, layer = null, isPen = false
-  function render(last) {
-    const shape = outlinePath(points, brushOptions(isPen, last))
-    live?.remove(); liveTwin?.remove(); live = liveTwin = null
-    if (!shape) return
-    shape.fillColor = state.color
-    shape.opacity = state.brush.opacity / 100
-    shape.data = { kind: 'brush', uid: nextUid(), axis: currentAxis() }
-    layer.addChild(shape)
-    live = shape
-    if (state.symmetry) liveTwin = addTwin(shape)
-  }
+  let session = null
   return {
     cursor: 'none',
     down(e) {
-      layer = editableLayer(); if (!layer) return
-      isPen = e.isPen
-      points = [[e.point.x, e.point.y, e.pressure]]
-      render(false)
+      const layer = editableLayer(); if (!layer) return
+      session = strokeSession(layer, state.brush.preset, e.isPen)
+      session.add(e.samples)
     },
-    drag(e) {
-      if (!points) return
-      for (const p of e.samples) points.push([p.x, p.y, p.pressure])
-      render(false)
-    },
+    drag(e) { session?.add(e.samples) },
     up() {
-      if (!points) return
-      render(true)
-      points = null; live = liveTwin = null
+      if (!session) return
+      session.finish(); session = null
       commit()
     },
   }
 })()
 
+// Hover Draw: ink follows the pointer with no button held (touchpad, mouse).
+// Click to start or stop; hold D to lift the pen, release D to put it down.
+tools.hover = (() => {
+  let inking = false, lifted = false, session = null
+  function end() {
+    if (!session) return
+    if (session.finish()) commit()
+    session = null
+  }
+  function show() { renderOptions(); refreshRing() }
+  function move(e) {
+    if (!inking || lifted) return
+    if (!session) {
+      const layer = editableLayer()
+      if (!layer) { inking = false; show(); return }
+      session = strokeSession(layer, state.hover.preset, e.isPen)
+    }
+    // A stylus hovering above the screen reads almost no pressure: draw at half.
+    session.add(e.samples.map(p => { if (p.pressure < 0.06) p.pressure = 0.5; return p }))
+    if (session.count > 5000) end()   // keep one endless stroke from slowing things down
+  }
+  return {
+    cursor: 'none',
+    get inking() { return inking && !lifted },
+    get status() { return !inking ? 'idle' : lifted ? 'lifted' : 'inking' },
+    down() {
+      if (inking) { end(); inking = false; lifted = false; say('Stopped. Click to draw again.') }
+      else if (editableLayer()) { inking = true; lifted = false; say('Inking: move to draw. Hold D to lift the pen.') }
+      show()
+    },
+    move, drag: move,
+    lift() { if (!inking || lifted) return; end(); lifted = true; show() },
+    drop() { if (!lifted) return; lifted = false; show() },
+    stop() { end(); inking = false; lifted = false; show() },
+    leave() {
+      if (!inking) return
+      end(); inking = false; lifted = false; show()
+      say('Paused: the pointer left the canvas. Click to draw again.')
+    },
+  }
+})()
+
 tools.eraser = (() => {
-  let points = null, preview = null, layer = null
-  function shapeFor(last) { return outlinePath(points, eraserOptions(last)) }
+  let points = null, preview = null, layer = null, isPen = false, target = null
+  function shapeFor(last) {
+    const pts = state.eraser.pressure && !isPen ? speedPressure(points) : points
+    return outlinePath(pts, eraserOptions(last))
+  }
   function showPreview() {
     preview?.remove(); preview = null
     const s = shapeFor(false); if (!s) return
@@ -419,16 +451,27 @@ tools.eraser = (() => {
       }
       if (item instanceof paper.Group) { eraseWith(shape, item); continue }   // a pasted SVG: erase inside it
       if (item instanceof paper.Raster) { skippedPicture = true; continue }
-      if (!(item instanceof paper.PathItem)) continue
-      unlinkTwin(item)
-      if (item.fillColor && item.closed !== false) {
-        const result = item.subtract(shape, { insert: false })
-        if (!result || Math.abs(result.area) < 0.5) item.remove()
-        else { result.data = { ...item.data }; item.replaceWith(result) }
-      } else {
-        eraseStroke(item, shape)
-      }
+      if (item instanceof paper.PathItem) eraseOne(item, shape)
     }
+  }
+  // Cuts one path: filled outlines lose the eraser's area; stroked lines are split.
+  function eraseOne(item, shape) {
+    if (!item.bounds.intersects(shape.bounds)) return
+    unlinkTwin(topItem(item))
+    if (item.fillColor && item.closed !== false) {
+      const result = item.subtract(shape, { insert: false })
+      if (!result || Math.abs(result.area) < 0.5) item.remove()
+      else { result.data = { ...item.data }; item.replaceWith(result) }
+    } else {
+      eraseStroke(item, shape)
+    }
+  }
+  // Path mode: the line under the first touch is the only one erased.
+  function pathTarget(point) {
+    const hit = hitItem(point)
+    if (!hit || !(hit.item instanceof paper.PathItem)) return null
+    const item = hit.item
+    return item.parent instanceof paper.CompoundPath ? item.parent : item
   }
   // Cuts an open (stroked) path where the eraser crosses it and drops the pieces inside.
   function eraseStroke(path, shape) {
@@ -456,18 +499,34 @@ tools.eraser = (() => {
   }
   return {
     cursor: 'none',
-    down(e) { layer = editableLayer(); if (!layer) return; points = [[e.point.x, e.point.y, 0.5]]; showPreview() },
-    drag(e) { if (!points) return; for (const p of e.samples) points.push([p.x, p.y, 0.5]); showPreview() },
+    down(e) {
+      layer = editableLayer(); if (!layer) return
+      isPen = e.isPen
+      target = null
+      if (state.eraser.mode === 'path') {
+        target = pathTarget(e.point)
+        if (!target) { say('Start on a line to erase part of it.'); layer = null; return }
+      }
+      points = e.samples.slice(); showPreview()
+    },
+    drag(e) { if (!points) return; points.push(...e.samples); showPreview() },
     up() {
       if (!points) return
       preview?.remove(); preview = null
       const shape = shapeFor(true)
       skippedPicture = false
-      if (shape) {
+      if (shape && target) {
+        const twin = findByUid(topItem(target).data?.twin)
+        eraseOne(target, shape)
+        if (state.symmetry && twin) {
+          const twinPath = twin instanceof paper.PathItem ? twin : null
+          if (twinPath) eraseOne(twinPath, mirrored(shape, currentAxis()))
+        }
+      } else if (shape) {
         eraseWith(shape)
         if (state.symmetry) eraseWith(mirrored(shape, currentAxis()))
       }
-      points = null
+      points = null; target = null
       commit()
       if (skippedPicture) say('Area erasing skips pictures. Switch the eraser to Object to remove one.')
     },
@@ -547,8 +606,9 @@ tools.direct = (() => {
       const hit = hitItem(e.point, { segments: true, handles: true })
       if (directPath) directPath.selected = false
       target = null; segment = null; kind = null; moved = false
-      if (!hit || !(hit.item instanceof paper.Path)) { directPath = null; return }
+      if (!hit || !(hit.item instanceof paper.Path)) { directPath = null; renderOptions(); return }
       target = hit.item; directPath = target; last = e.point
+      renderOptions()
       if (hit.type === 'segment') { kind = 'point'; segment = hit.segment; target.selected = false; segment.selected = true }
       else if (hit.type === 'handle-in' || hit.type === 'handle-out') {
         kind = hit.type; segment = hit.segment; target.selected = false; segment.selected = true
@@ -571,6 +631,19 @@ tools.direct = (() => {
       if (owner.data.twin) syncTwin(owner)
     },
     up() { if (target && moved) commit(); target = null },
+    // Topstitch beside the selected path, `distance` away on one side.
+    stitchAlongPath() {
+      if (!directPath) return
+      const s = state.presets.stitch, sp = state.stitchPath
+      const base = sp.distance > 0 ? offsetPath(directPath, sp.side * sp.distance) : directPath.clone({ insert: false })
+      const item = stitchAlong(base, s, state.color)
+      if (!item) return
+      item.data = { kind: 'stitch', uid: nextUid(), axis: currentAxis() }
+      item.insertAbove(topItem(directPath))
+      if (state.symmetry) addTwin(item)
+      commit()
+      say('Topstitch added along the path. Change stitch settings under Brush → Topstitch.')
+    },
     remove() {
       if (!directPath) return false
       const owner = topItem(directPath)
@@ -683,11 +756,12 @@ tools.zoom = {
 }
 
 const TOOL_LIST = [
-  { id: 'move', key: 'v', name: 'Move', hint: 'Click to select, Shift-click to add, drag to move. Arrows nudge, Delete removes.' },
+  { id: 'move', key: 'v', name: 'Move', hint: 'Click to select, Shift-click to add, drag to move. Arrows nudge, Delete removes. Ctrl/Cmd+T: Free Transform.' },
   { id: 'direct', key: 'a', name: 'Direct Selection', hint: 'Drag points or curve handles. Alt-drag a handle to make a corner. Delete removes the path.' },
   { id: 'pen', key: 'p', name: 'Pen', hint: 'Click for corners, drag for curves (Alt for a one-sided handle). Click the first point to close; Enter or Esc to finish.' },
-  { id: 'brush', key: 'b', name: 'Brush', hint: '[ and ] change the size. Pressure works with a stylus.' },
-  { id: 'eraser', key: 'e', name: 'Eraser', hint: 'Area cuts strokes and shapes; Object removes whatever you touch.' },
+  { id: 'brush', key: 'b', name: 'Brush', hint: '[ and ] change the size. Pressure and tilt work with a stylus; with a mouse, speed stands in for pressure.' },
+  { id: 'hover', key: 'n', name: 'Hover Draw', hint: 'Click to start inking, then just move: no button held. Hold D to lift the pen, release to keep drawing. Esc or click stops.' },
+  { id: 'eraser', key: 'e', name: 'Eraser', hint: 'Area cuts strokes and shapes (size follows pressure); Path erases only the line you start on; Object removes whatever you touch.' },
   { id: 'eyedropper', key: 'i', name: 'Eyedropper', hint: 'Click a line, shape or picture to take its colour.' },
   { id: 'hand', key: 'h', name: 'Hand', hint: 'Drag to pan. Hold Space with any tool to pan.' },
   { id: 'scope', key: 's', name: 'Scope', hint: 'Drag to frame an area: the view focuses on it, and Copy, Copy SVG and Send take only what is inside. Drag inside the frame to move it.' },
@@ -695,7 +769,9 @@ const TOOL_LIST = [
 ]
 
 function setTool(id) {
+  if (ft.active) ftCommit()
   if (state.tool === 'pen' && id !== 'pen') finishPen()
+  if (state.tool === 'hover' && id !== 'hover') tools.hover.stop()
   if (id !== 'move' && id !== 'direct') clearSelection()
   state.tool = id
   rubber.removeSegments()
@@ -710,18 +786,32 @@ let spacePan = false
 let panFrom = null
 const capture = ev => { try { stage.setPointerCapture(ev.pointerId) } catch (_) { /* pointer already gone */ } }
 
+// Pen tilt: altitude (π/2 upright) and azimuth (direction of lean, null if upright).
+function tiltOf(s, isPen) {
+  if (!isPen) return { altitude: Math.PI / 2, azimuth: null }
+  const tx = (s.tiltX || 0) * Math.PI / 180, ty = (s.tiltY || 0) * Math.PI / 180
+  const altitude = s.altitudeAngle ?? Math.PI / 2 - Math.atan(Math.hypot(Math.tan(tx), Math.tan(ty)))
+  const leaning = altitude < Math.PI / 2 - 0.02
+  const azimuth = !leaning ? null : s.azimuthAngle ?? Math.atan2(Math.tan(ty), Math.tan(tx))
+  return { altitude, azimuth }
+}
+
 function toEvent(ev, samples) {
   const viewPoint = new paper.Point(ev.offsetX, ev.offsetY)
   const isPen = ev.pointerType === 'pen'
   const pressure = isPen ? Math.max(0.05, ev.pressure) : 0.5
   const pts = (samples && samples.length ? samples : [ev]).map(s => {
-    const p = view.viewToProject(new paper.Point(s.offsetX, s.offsetY))
-    p.pressure = isPen ? Math.max(0.05, s.pressure) : 0.5
-    return p
+    const v = view.viewToProject(new paper.Point(s.offsetX, s.offsetY))
+    const { altitude, azimuth } = tiltOf(s, isPen)
+    return { x: v.x, y: v.y, pressure: isPen ? Math.max(0.05, s.pressure) : 0.5, altitude, azimuth }
   })
-  return { point: view.viewToProject(viewPoint), viewPoint, isPen, pressure, samples: pts,
-    alt: ev.altKey, shift: ev.shiftKey }
+  const { altitude, azimuth } = tiltOf(ev, isPen)
+  return { point: view.viewToProject(viewPoint), viewPoint, isPen, pressure, altitude, azimuth, samples: pts,
+    alt: ev.altKey, shift: ev.shiftKey, buttons: ev.buttons }
 }
+
+// While Free Transform is on, the pointer works its box whatever the tool.
+const activeTool = () => ft.active ? ftTool : tools[state.tool]
 
 stage.addEventListener('pointerdown', ev => {
   if (ev.button === 1 || spacePan) {               // middle button or Space: pan
@@ -730,7 +820,7 @@ stage.addEventListener('pointerdown', ev => {
   if (ev.button !== 0) return
   capture(ev)
   pointerDown = true
-  tools[state.tool].down?.(toEvent(ev))
+  activeTool().down?.(toEvent(ev))
 })
 
 stage.addEventListener('pointermove', ev => {
@@ -740,19 +830,22 @@ stage.addEventListener('pointermove', ev => {
     view.center = view.center.subtract(e.viewPoint.subtract(panFrom).divide(view.zoom)); panFrom = e.viewPoint; return
   }
   placeRing(e.point)
-  if (pointerDown) tools[state.tool].drag?.(e)
-  else tools[state.tool].move?.(e)
+  if (pointerDown) activeTool().drag?.(e)
+  else activeTool().move?.(e)
 })
 
 function endPointer(ev) {
   if (panFrom) { panFrom = null; return }
   if (!pointerDown) return
   pointerDown = false
-  tools[state.tool].up?.(toEvent(ev))
+  activeTool().up?.(toEvent(ev))
 }
 stage.addEventListener('pointerup', endPointer)
 stage.addEventListener('pointercancel', endPointer)
-stage.addEventListener('pointerleave', () => { cursorRing.visible = cursorRing2.visible = false })
+stage.addEventListener('pointerleave', () => {
+  cursorRing.visible = cursorRing2.visible = false
+  if (state.tool === 'hover' && !pointerDown) tools.hover.leave()
+})
 stage.addEventListener('dblclick', () => { if (state.tool === 'pen') finishPen() })
 
 stage.addEventListener('wheel', ev => {
@@ -764,19 +857,30 @@ stage.addEventListener('wheel', ev => {
   }
 }, { passive: false })
 
+function ringSize() {
+  if (state.tool === 'eraser') return state.eraser.size
+  const name = state.tool === 'hover' ? state.hover.preset : state.brush.preset
+  return presetSize(name, state.presets[name])
+}
+
 function placeRing(point) {
-  const show = (state.tool === 'brush' || state.tool === 'eraser') && !spacePan
+  const show = ['brush', 'hover', 'eraser'].includes(state.tool) && !spacePan && !ft.active
   cursorRing.visible = cursorRing2.visible = show
   if (!show) return
-  const r = (state.tool === 'brush' ? state.brush.size : state.eraser.size) / 2
+  const r = Math.max(ringSize() / 2, 3 / view.zoom)
   for (const ring of [cursorRing, cursorRing2]) {
-    ring.scale(Math.max(r, 0.5) / (ring.bounds.width / 2 || 1))
+    ring.scale(r / (ring.bounds.width / 2 || 1))
     ring.position = point
   }
 }
 
+// Hover Draw fills the ring while ink flows.
+function refreshRing() {
+  cursorRing.fillColor = state.tool === 'hover' && tools.hover.inking ? new paper.Color(0.23, 0.55, 0.96, 0.35) : null
+}
+
 function refreshCursor() {
-  stage.style.cursor = spacePan ? 'grab' : tools[state.tool].cursor
+  stage.style.cursor = spacePan ? 'grab' : ft.active ? 'default' : tools[state.tool].cursor
   axisLine.visible = state.symmetry
 }
 
@@ -795,7 +899,10 @@ document.addEventListener('keydown', ev => {
   if (typing()) { if (ev.key === 'Escape') document.activeElement.blur(); return }
 
   if (key === ' ' && !spacePan) { spacePan = true; refreshCursor(); ev.preventDefault(); return }
-  if (mod && key === 'z') { ev.preventDefault(); ev.shiftKey ? redo() : undo(); return }
+  if (mod && key === 't') { ev.preventDefault(); ft.active ? ftCommit() : ftStart(); return }
+  if (ft.active && ev.key === 'Enter') { ev.preventDefault(); ftCommit(); return }
+  if (ft.active && ev.key === 'Escape') { ev.preventDefault(); ftCancel(); return }
+  if (mod && key === 'z') { ev.preventDefault(); if (ft.active) ftCancel(); ev.shiftKey ? redo() : undo(); return }
   if (mod && key === 'y') { ev.preventDefault(); redo(); return }
   if (mod && (key === '=' || key === '+')) { ev.preventDefault(); zoomAt(1.25); return }
   if (mod && key === '-') { ev.preventDefault(); zoomAt(0.8); return }
@@ -804,8 +911,14 @@ document.addEventListener('keydown', ev => {
   if (mod && key === 'c') { ev.preventDefault(); ev.shiftKey ? copySvg() : copyPng(); return }
   if (mod) return
 
+  if (state.tool === 'hover' && key === 'd') {      // Hover Draw: hold D to lift the pen
+    ev.preventDefault()
+    if (!ev.repeat) tools.hover.lift()
+    return
+  }
   if (ev.key === 'Enter' || ev.key === 'Escape') {
     if (state.tool === 'pen') finishPen()
+    else if (state.tool === 'hover') tools.hover.stop()
     else { clearSelection(); refresh() }
     return
   }
@@ -820,12 +933,7 @@ document.addEventListener('keydown', ev => {
     if (tools.move.nudge(dx * step, dy * step)) ev.preventDefault()
     return
   }
-  if (key === '[' || key === ']') {
-    const target = state.tool === 'eraser' ? state.eraser : state.brush
-    const step = target.size < 10 ? 1 : target.size < 50 ? 5 : 10
-    target.size = Math.max(1, Math.min(300, target.size + (key === ']' ? step : -step)))
-    renderOptions(); return
-  }
+  if (key === '[' || key === ']') { resize(key === ']' ? 1 : -1); renderOptions(); return }
   if (key === 'x') { setColor(state.color.toLowerCase() === '#ffffff' ? '#000000' : '#ffffff'); return }
   if (key === 'd') { setColor('#000000'); return }
   const tool = TOOL_LIST.find(t => t.key === key)
@@ -834,7 +942,27 @@ document.addEventListener('keydown', ev => {
 
 document.addEventListener('keyup', ev => {
   if (ev.key === ' ') { spacePan = false; panFrom = null; refreshCursor() }
+  if (ev.key.toLowerCase() === 'd' && state.tool === 'hover') tools.hover.drop()
 })
+
+// [ and ]: the current tool's size, or the fineliner's next nib.
+function resize(dir) {
+  if (state.tool === 'eraser') {
+    const e = state.eraser, step = e.size < 10 ? 1 : e.size < 50 ? 5 : 10
+    e.size = Math.max(1, Math.min(300, e.size + dir * step)); return
+  }
+  const name = state.tool === 'hover' ? state.hover.preset : state.brush.preset
+  const s = state.presets[name]
+  if (name === 'fineliner') {
+    const i = NIBS.findIndex(([n]) => n === s.nib)
+    s.nib = NIBS[Math.max(0, Math.min(NIBS.length - 1, i + dir))][0]
+  } else if (name === 'stitch') {
+    s.weight = Math.max(0.5, Math.min(4, Math.round((s.weight + dir * 0.2) * 10) / 10))
+  } else {
+    const step = s.size < 10 ? 1 : s.size < 50 ? 5 : 10
+    s.size = Math.max(1, Math.min(300, s.size + dir * step))
+  }
+}
 
 // ---- paste and drop -------------------------------------------------------------------
 const SVG_TEXT = /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i
@@ -995,12 +1123,188 @@ async function send() {
   }
 }
 
+// ---- Free Transform (Ctrl/Cmd+T) -----------------------------------------------------------
+// The items are redrawn from untouched copies on every change, so nothing drifts.
+// The transform is a centre (cx, cy), a scale (sx, sy) and an angle around the
+// original box's centre: matrix = translate(c) · rotate · scale · translate(−c0).
+const ft = { active: false, items: [], originals: [], box: null, p: null, marks: null, fromSelection: false, link: true }
+const HANDLES = [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1, 1], [0.5, 1], [0, 1], [0, 0.5]]
+
+function ftMatrix(p = ft.p) {
+  const c0 = ft.box.center
+  return new paper.Matrix().translate(p.cx, p.cy).rotate(p.deg).scale(p.sx, p.sy).translate(-c0.x, -c0.y)
+}
+
+function ftParams(m) {
+  const det = m.a * m.d - m.b * m.c
+  const deg = Math.atan2(m.b, m.a) * 180 / Math.PI
+  const sx = Math.hypot(m.a, m.b), sy = Math.hypot(m.c, m.d) * (det < 0 ? -1 : 1)
+  const c = m.transform(ft.box.center)
+  return { cx: c.x, cy: c.y, sx, sy, deg }
+}
+
+function ftStart() {
+  if (ft.active) return
+  finishPen()
+  let items = selection.slice(), fromSelection = items.length > 0
+  if (!items.length && directPath) items = [topItem(directPath)]
+  if (!items.length) {
+    const layer = editableLayer(); if (!layer) return
+    items = layer.children.slice()
+  }
+  if (!items.length) { say('Nothing to transform on this layer.'); return }
+  for (const it of selection) it.bounds.selected = false
+  if (directPath) directPath.selected = false
+  let box = null
+  for (const it of items) box = box ? box.unite(it.bounds) : it.bounds.clone()
+  Object.assign(ft, { active: true, items, fromSelection, box,
+    originals: items.map(it => it.clone({ insert: false })),
+    p: { cx: box.center.x, cy: box.center.y, sx: 1, sy: 1, deg: 0 } })
+  ftDraw(); renderOptions(); refreshCursor()
+  say('Free Transform: drag inside to move, a handle to scale (Shift: free, Alt: from centre), outside to rotate (Shift: 15°). Enter applies, Esc cancels.')
+}
+
+function ftApply() {
+  const m = ftMatrix(), inSet = new Set(ft.items.map(it => it.data?.uid))
+  ft.items = ft.items.map((it, i) => {
+    const fresh = ft.originals[i].clone({ insert: false })
+    fresh.transform(m)
+    it.replaceWith(fresh)
+    return fresh
+  })
+  for (const it of ft.items) if (it.data?.twin && !inSet.has(it.data.twin)) syncTwin(it)
+  ftDraw()
+}
+
+function ftDraw() {
+  ft.marks?.remove(); ft.marks = null
+  if (!ft.active) return
+  const m = ftMatrix(), b = ft.box
+  const at = ([u, v]) => m.transform(new paper.Point(b.x + u * b.width, b.y + v * b.height))
+  const frame = new paper.Path({ segments: [[0, 0], [1, 0], [1, 1], [0, 1]].map(at), closed: true,
+    strokeColor: ACCENT, strokeWidth: 1, strokeScaling: false, insert: false })
+  const size = 8 / view.zoom
+  const handles = HANDLES.map(h => new paper.Path.Rectangle({ center: at(h), size: [size, size],
+    fillColor: 'white', strokeColor: ACCENT, strokeWidth: 1, strokeScaling: false, insert: false }))
+  const c = at([0.5, 0.5])
+  const centre = new paper.Path.Circle({ center: c, radius: 3 / view.zoom, strokeColor: ACCENT,
+    strokeWidth: 1, strokeScaling: false, insert: false })
+  ft.marks = new paper.Group({ children: [frame, ...handles, centre], insert: false })
+  overlay.addChild(ft.marks)
+}
+
+// What the pointer is over: a handle (index), inside the box, or outside it (rotate).
+function ftHit(point) {
+  const m = ftMatrix(), b = ft.box
+  const at = ([u, v]) => m.transform(new paper.Point(b.x + u * b.width, b.y + v * b.height))
+  const i = HANDLES.findIndex(h => at(h).getDistance(point) < 9 / view.zoom)
+  if (i >= 0) return { kind: 'handle', index: i }
+  const frame = new paper.Path({ segments: [[0, 0], [1, 0], [1, 1], [0, 1]].map(at), closed: true, insert: false })
+  return { kind: frame.contains(point) ? 'move' : 'rotate' }
+}
+
+const ftTool = (() => {
+  let grab = null
+  const cursors = ['nwse-resize', 'ns-resize', 'nesw-resize', 'ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize', 'ew-resize']
+  return {
+    down(e) { grab = { ...ftHit(e.point), start: e.point, p0: { ...ft.p }, m0: ftMatrix() } },
+    move(e) {
+      const h = ftHit(e.point)
+      stage.style.cursor = h.kind === 'handle' ? cursors[h.index] : h.kind === 'move' ? 'move' : 'alias'
+    },
+    drag(e) {
+      if (!grab) return
+      const { p0, m0, start } = grab
+      if (grab.kind === 'move') {
+        ft.p = { ...p0, cx: p0.cx + e.point.x - start.x, cy: p0.cy + e.point.y - start.y }
+      } else if (grab.kind === 'rotate') {
+        const c = new paper.Point(p0.cx, p0.cy)
+        let deg = p0.deg + e.point.subtract(c).angle - start.subtract(c).angle
+        if (e.shift) deg = Math.round(deg / 15) * 15
+        ft.p = { ...p0, deg }
+      } else {
+        const b = ft.box, [u, v] = HANDLES[grab.index]
+        const local = m0.inverted().transform(e.point)
+        const handle = new paper.Point(b.x + u * b.width, b.y + v * b.height)
+        const pivot = e.alt ? b.center : new paper.Point(b.x + (1 - u) * b.width, b.y + (1 - v) * b.height)
+        let sx = u === 0.5 ? 1 : (local.x - pivot.x) / (handle.x - pivot.x || 1)
+        let sy = v === 0.5 ? 1 : (local.y - pivot.y) / (handle.y - pivot.y || 1)
+        if (u !== 0.5 && v !== 0.5 && !e.shift) {   // corners keep proportions unless Shift
+          const d = handle.subtract(pivot), t = local.subtract(pivot).dot(d) / (d.dot(d) || 1)
+          sx = sy = t
+        }
+        ft.p = ftParams(m0.clone().scale(sx, sy, pivot))
+      }
+      ftApply(); renderTransformReadout()
+    },
+    up() { grab = null },
+  }
+})()
+
+function ftFinishTwins() {
+  const pureMove = Math.abs(ft.p.deg) < 1e-6 && Math.abs(ft.p.sx - 1) < 1e-6 && Math.abs(ft.p.sy - 1) < 1e-6
+  const dx = ft.p.cx - ft.box.center.x
+  const uids = new Set(ft.items.map(it => it.data?.uid))
+  for (const it of ft.items) {
+    if (!it.data?.twin || !uids.has(it.data.twin)) continue
+    if (pureMove) it.data.axis = (it.data.axis ?? SHEET.w / 2) + dx
+    else delete it.data.twin   // both halves turned or resized together: no longer a mirror pair
+  }
+}
+
+function ftCommit() {
+  if (!ft.active) return
+  ftFinishTwins()
+  const items = ft.items, fromSelection = ft.fromSelection
+  ft.active = false; ft.marks?.remove(); ft.marks = null
+  if (fromSelection) select(items)
+  commit(); renderOptions(); refreshCursor()
+  say('Transform applied. Ctrl/Cmd+Z undoes it.')
+}
+
+function ftCancel() {
+  if (!ft.active) return
+  ft.p = { cx: ft.box.center.x, cy: ft.box.center.y, sx: 1, sy: 1, deg: 0 }
+  ftApply()
+  const items = ft.items, fromSelection = ft.fromSelection
+  ft.active = false; ft.marks?.remove(); ft.marks = null
+  if (fromSelection) select(items)
+  renderOptions(); refreshCursor(); refresh()
+  say('Transform cancelled.')
+}
+
+function renderTransformOptions(bar) {
+  const add = html => { bar.insertAdjacentHTML('beforeend', html); return bar.lastElementChild }
+  add('<span class="toolname">Free Transform</span>')
+  const field = (id, label, unit) => add(`<label for="${id}">${label} <input type="number" id="${id}" step="any" class="num"><span class="unit">${unit}</span></label>`)
+  field('ft-x', 'X', 'px'); field('ft-y', 'Y', 'px')
+  field('ft-w', 'W', '%')
+  add(`<button id="ft-link" class="text" aria-pressed="${ft.link}" title="Keep width and height in proportion">🔗</button>`)
+    .addEventListener('click', () => { ft.link = !ft.link; renderOptions() })
+  field('ft-h', 'H', '%'); field('ft-a', 'Angle', '°')
+  add('<span class="sep"></span>')
+  add('<button id="ft-commit" class="text" title="Apply (Enter)">✓ Apply</button>').addEventListener('click', ftCommit)
+  add('<button id="ft-cancel" class="text" title="Cancel (Esc)">✕ Cancel</button>').addEventListener('click', ftCancel)
+  const onChange = (id, fn) => $(id).addEventListener('change', e => { const v = Number(e.target.value); if (Number.isFinite(v)) { fn(v); ftApply() } renderTransformReadout(); e.target.blur() })
+  onChange('ft-x', v => { ft.p.cx = v }); onChange('ft-y', v => { ft.p.cy = v })
+  onChange('ft-w', v => { ft.p.sx = v / 100 * Math.sign(ft.p.sx || 1); if (ft.link) ft.p.sy = v / 100 * Math.sign(ft.p.sy || 1) })
+  onChange('ft-h', v => { ft.p.sy = v / 100 * Math.sign(ft.p.sy || 1); if (ft.link) ft.p.sx = v / 100 * Math.sign(ft.p.sx || 1) })
+  onChange('ft-a', v => { ft.p.deg = v })
+  renderTransformReadout()
+}
+
+function renderTransformReadout() {
+  const set = (id, v) => { const el = $(id); if (el && document.activeElement !== el) el.value = String(Math.round(v * 10) / 10) }
+  set('ft-x', ft.p.cx); set('ft-y', ft.p.cy); set('ft-w', ft.p.sx * 100); set('ft-h', ft.p.sy * 100); set('ft-a', ft.p.deg)
+}
+
 // ---- UI: tools strip ---------------------------------------------------------------------
 const ICONS = {
   move: '<path d="M5 3l12 8-5.5 1.2L15 19l-2.2 1-3.4-6.6L5 17z" fill="currentColor"/>',
   direct: '<path d="M5 3l12 8-5.5 1.2L15 19l-2.2 1-3.4-6.6L5 17z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
   pen: '<path d="M12 3l6 9-3 7H9l-3-7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 3v7.4M9 21h6" stroke="currentColor" stroke-width="1.6"/>',
   brush: '<path d="M20 3c-4 2-8.5 6.5-10.5 10l1.5 1.5C14.5 12.5 19 8 21 4z" fill="currentColor"/><path d="M8.5 14c-2 0-3.5 1.5-3.5 3.5 0 1.2-.6 2-2 2.5 3 1 6.5.2 7-2.5.3-1.6-.2-2.7-1.5-3.5z" fill="currentColor"/>',
+  hover: '<path d="M20 3c-4 2-8.5 6.5-10.5 10l1.5 1.5C14.5 12.5 19 8 21 4z" fill="currentColor"/><path d="M3 20c2-1 3.5-1 5-2.5M3 16.5c1.4-.6 2.4-.7 3.4-1.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="2 2"/>',
   eraser: '<path d="M3 15l9-9 7 7-6 6H8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M7.5 10.5l7 7" stroke="currentColor" stroke-width="1.6"/><path d="M13 19h8" stroke="currentColor" stroke-width="1.6"/>',
   eyedropper: '<path d="M14.5 5.5l4 4M16.5 3.5a2.1 2.1 0 013 3l-2 2-3-3z" fill="currentColor" stroke="currentColor" stroke-width="1.2"/><path d="M13.5 6.5l-8 8-1 4 4-1 8-8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
   hand: '<path d="M8 12V5.5a1.5 1.5 0 013 0V11m0-6.5a1.5 1.5 0 013 0V11m0-5a1.5 1.5 0 013 0v7c0 4-2.5 7-6.5 7S5 17.5 4 15l-1-3a1.5 1.5 0 012.6-1.4L8 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -1019,7 +1323,7 @@ function renderTools() {
   const strip = $('tools')
   strip.innerHTML = ''
   TOOL_LIST.forEach((t, i) => {
-    if (i === 2 || i === 5) strip.insertAdjacentHTML('beforeend', '<span class="divider"></span>')
+    if (i === 2 || i === 6) strip.insertAdjacentHTML('beforeend', '<span class="divider"></span>')
     const b = document.createElement('button')
     b.id = `tool-${t.id}`
     b.innerHTML = icon(t.id)
@@ -1038,46 +1342,92 @@ function renderTools() {
 }
 
 // ---- UI: options bar -----------------------------------------------------------------------
-function slider(label, value, min, max, unit, onInput, id) {
-  return { label, value, min, max, unit, onInput, id }
-}
-
 function renderOptions() {
   const bar = $('options')
   bar.innerHTML = ''
+  if (ft.active) { renderTransformOptions(bar); return }
   const t = TOOL_LIST.find(x => x.id === state.tool)
   const add = html => { bar.insertAdjacentHTML('beforeend', html); return bar.lastElementChild }
+  const slider = (label, id, value, min, max, unit, onInput, step = min < 1 ? 0.5 : 1) => {
+    const el = add(`<label for="${id}">${label} <input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${value}"><span class="val">${value}${unit}</span></label>`)
+    const input = el.querySelector('input'), val = el.querySelector('.val')
+    input.addEventListener('input', () => { const v = Number(input.value); onInput(v); val.textContent = `${v}${unit}` })
+  }
+  const select = (label, id, value, options, onChange) => {
+    const el = add(`<label for="${id}">${label} <select id="${id}">${options.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`)
+    const sel = el.querySelector('select'); sel.value = String(value)
+    sel.addEventListener('change', () => { onChange(sel.value); sel.blur() })
+  }
+  const toggle = (id, label, pressed, title, onClick) => {
+    add(`<button id="${id}" class="text" aria-pressed="${pressed}" title="${title}">${label}</button>`)
+      .addEventListener('click', () => { onClick(); renderOptions() })
+  }
   add(`<span class="toolname">${t.name}</span>`)
 
-  const sliders = []
-  if (t.id === 'brush') {
-    sliders.push(slider('Size', state.brush.size, 1, 300, 'px', v => { state.brush.size = v }, 'opt-size'))
-    sliders.push(slider('Opacity', state.brush.opacity, 5, 100, '%', v => { state.brush.opacity = v }, 'opt-opacity'))
-    sliders.push(slider('Smoothing', state.brush.smoothing, 0, 100, '%', v => { state.brush.smoothing = v }, 'opt-smoothing'))
-  }
-  if (t.id === 'eraser') sliders.push(slider('Size', state.eraser.size, 1, 300, 'px', v => { state.eraser.size = v }, 'opt-size'))
-  if (t.id === 'pen') sliders.push(slider('Stroke', state.pen.width, 0.5, 40, 'px', v => { state.pen.width = v }, 'opt-stroke'))
-
-  for (const s of sliders) {
-    const el = add(`<label for="${s.id}">${s.label} <input type="range" id="${s.id}" min="${s.min}" max="${s.max}" step="${s.min < 1 ? 0.5 : 1}" value="${s.value}"><span class="val">${s.value}${s.unit}</span></label>`)
-    const input = el.querySelector('input'), val = el.querySelector('.val')
-    input.addEventListener('input', () => { const v = Number(input.value); s.onInput(v); val.textContent = `${v}${s.unit}` })
-  }
-
-  if (t.id === 'brush') {
-    const b = add(`<button id="opt-pressure" class="text" aria-pressed="${state.brush.pressure}" title="Line width follows stylus pressure and speed">Pressure</button>`)
-    b.addEventListener('click', () => { state.brush.pressure = !state.brush.pressure; renderOptions() })
+  if (t.id === 'brush' || t.id === 'hover') {
+    const holder = t.id === 'hover' ? state.hover : state.brush
+    if (t.id === 'hover') {
+      const st = tools.hover.status
+      add(`<span id="opt-ink" class="pill ${st}">${st === 'inking' ? '● Inking' : st === 'lifted' ? '❚❚ Paused: release D' : 'Paused: click to draw'}</span>`)
+    }
+    select('Brush', 'opt-preset', holder.preset, Object.entries(PRESETS).map(([k, v]) => [k, v.name]),
+      v => { holder.preset = v; renderOptions() })
+    const name = holder.preset, ps = state.presets[name]
+    if (name === 'round') {
+      slider('Size', 'opt-size', ps.size, 1, 300, 'px', v => { ps.size = v })
+      slider('Opacity', 'opt-opacity', ps.opacity, 5, 100, '%', v => { ps.opacity = v })
+      slider('Smoothing', 'opt-smoothing', ps.smoothing, 0, 100, '%', v => { ps.smoothing = v })
+      toggle('opt-pressure', 'Pressure', state.brush.pressure, 'Width follows stylus pressure, or mouse speed', () => { state.brush.pressure = !state.brush.pressure })
+    }
+    if (name === 'fineliner') {
+      select('Nib', 'opt-nib', ps.nib, NIBS.map(([mm]) => [mm, `${mm} mm`]), v => { ps.nib = Number(v) })
+      slider('Smoothing', 'opt-smoothing', ps.smoothing, 0, 100, '%', v => { ps.smoothing = v })
+    }
+    if (name === 'pencil') {
+      slider('Size', 'opt-size', ps.size, 1, 40, 'px', v => { ps.size = v })
+      slider('Opacity', 'opt-opacity', ps.opacity, 5, 100, '%', v => { ps.opacity = v })
+      slider('Shade', 'opt-shade', ps.shade, 0, 100, '%', v => { ps.shade = v })
+      slider('Smoothing', 'opt-smoothing', ps.smoothing, 0, 100, '%', v => { ps.smoothing = v })
+    }
+    if (name === 'marker') {
+      slider('Size', 'opt-size', ps.size, 2, 80, 'px', v => { ps.size = v })
+      slider('Angle', 'opt-angle', ps.angle, 0, 180, '°', v => { ps.angle = v })
+      slider('Opacity', 'opt-opacity', ps.opacity, 10, 100, '%', v => { ps.opacity = v })
+      slider('Smoothing', 'opt-smoothing', ps.smoothing, 0, 100, '%', v => { ps.smoothing = v })
+      toggle('opt-pressure', 'Pressure', state.brush.pressure, 'Width follows stylus pressure, or mouse speed', () => { state.brush.pressure = !state.brush.pressure })
+    }
+    if (name === 'stitch') {
+      select('Type', 'opt-stitch-type', ps.type, [['single', 'Single needle'], ['double', 'Double needle'], ['zigzag', 'Zigzag']],
+        v => { ps.type = v; renderOptions() })
+      slider('Stitch', 'opt-stitch', ps.stitch, 2, 16, 'px', v => { ps.stitch = v })
+      if (ps.type !== 'zigzag') slider('Gap', 'opt-gap', ps.gap, 1, 10, 'px', v => { ps.gap = v })
+      if (ps.type !== 'single') slider(ps.type === 'zigzag' ? 'Width' : 'Needle gap', 'opt-needle', ps.needle, 2, 20, 'px', v => { ps.needle = v })
+      slider('Weight', 'opt-weight', ps.weight, 0.5, 4, 'px', v => { ps.weight = v }, 0.1)
+    }
   }
   if (t.id === 'eraser') {
-    const el = add(`<label for="opt-mode">Mode <select id="opt-mode"><option value="area">Area</option><option value="object">Object</option></select></label>`)
-    const sel = el.querySelector('select'); sel.value = state.eraser.mode
-    sel.addEventListener('change', () => { state.eraser.mode = sel.value })
+    slider('Size', 'opt-size', state.eraser.size, 1, 300, 'px', v => { state.eraser.size = v })
+    select('Mode', 'opt-mode', state.eraser.mode, [['area', 'Area'], ['path', 'Path'], ['object', 'Object']],
+      v => { state.eraser.mode = v })
+    toggle('opt-pressure', 'Pressure', state.eraser.pressure, 'Size follows stylus pressure, or mouse speed', () => { state.eraser.pressure = !state.eraser.pressure })
+  }
+  if (t.id === 'pen') slider('Stroke', 'opt-stroke', state.pen.width, 0.5, 40, 'px', v => { state.pen.width = v })
+  if (t.id === 'direct' && directPath) {
+    const sp = state.stitchPath
+    add('<button id="opt-stitch-along" class="text" title="Add a topstitch beside this path, with the Topstitch brush settings">Stitch along path</button>')
+      .addEventListener('click', () => tools.direct.stitchAlongPath())
+    slider('Distance', 'opt-distance', sp.distance, 0, 30, 'px', v => { sp.distance = v })
+    select('Side', 'opt-side', sp.side, [[1, 'Left'], [-1, 'Right']], v => { sp.side = Number(v) })
+  }
+  if (t.id === 'move' || t.id === 'direct') {
+    add('<button id="opt-transform" class="text" title="Free Transform: move, scale, rotate (Ctrl/Cmd+T)">Free Transform</button>')
+      .addEventListener('click', ftStart)
   }
   if (t.id === 'pen') {
     const b = add(`<button id="opt-fill" class="text" aria-pressed="${state.pen.fill}" title="Fill closed shapes with the current colour">Fill</button>`)
     b.addEventListener('click', () => { state.pen.fill = !state.pen.fill; renderOptions() })
   }
-  if (t.id === 'brush' || t.id === 'eraser' || t.id === 'pen') {
+  if (['brush', 'hover', 'eraser', 'pen'].includes(t.id)) {
     add('<span class="sep"></span>')
     const b = add(`<button id="opt-symmetry" class="text" aria-pressed="${state.symmetry}" title="Butterfly symmetry: mirror across the vertical centre line">⟷ Symmetry</button>`)
     b.addEventListener('click', () => { state.symmetry = !state.symmetry; refreshCursor(); renderOptions() })
@@ -1107,7 +1457,7 @@ function setColor(css) {
   const items = selection.length ? selection : directPath ? [directPath] : []
   if (items.length) {
     for (const it of items) {
-      if (it.data.kind === 'brush' || (it.fillColor && !it.strokeColor)) it.fillColor = state.color
+      if (FILLED_KINDS.has(it.data.kind) || (it.fillColor && !it.strokeColor)) it.fillColor = state.color
       else { it.strokeColor = state.color; if (it.fillColor) it.fillColor = state.color }
       if (it.data.twin) syncTwin(it)
     }
@@ -1211,6 +1561,7 @@ function deleteLayer() {
 function say(text) { $('status').textContent = text }
 
 function refreshStatus() {
+  if (ft.active) ftDraw()
   $('zoomLabel').textContent = `${Math.round(view.zoom * 100)}%`
   const a = exportArea()
   $('sizeLabel').textContent = doc.scope ? `Scope ${a.w} × ${a.h} px`
@@ -1269,6 +1620,7 @@ function start() {
 }
 
 // For the test page and for automated checks.
-window.drampt = { toSvg, toPngBlob, hasContent, setTool, state, doc, project, say, commit, undo, redo, exportArea }
+window.drampt = { toSvg, toPngBlob, hasContent, setTool, state, doc, project, say, commit, undo, redo, exportArea,
+  layer: () => activeLayer }
 
 start()
