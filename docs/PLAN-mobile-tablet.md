@@ -1,6 +1,6 @@
 # Plan: drampt on tablet and phone
 
-Status: **proposed, waiting for the owner's approval.** Runs after `PLAN-3d-editor.md`. Ships as 0.7.0.
+Status: **proposed, waiting for the owner's approval.** Runs after `PLAN-2d-polish-and-3d-relief.md`. Ships as 0.9.0.
 
 ## The question this answers
 
