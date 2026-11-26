@@ -8,6 +8,7 @@ Ships as **0.8.0**. The mobile and tablet plan moves to **0.9.0**; update `CLAUD
 
 **2D**
 1. Shift for a straight line with the brush, as in Photoshop.
+1b. Adjust brush size the Photoshop / Wacom way: Alt + right-click, then move up or down.
 2. Symmetry for the Direct Selection tool.
 3. A Ctrl+T transform shortcut that works.
 4. Direct Selection shows a lot of points: can it show just the core points?
@@ -30,6 +31,23 @@ As in Photoshop:
 - Works with every brush preset and with symmetry (the mirrored stroke is straight too).
 - Hover Draw: Shift-click while inking adds a straight segment.
 - Pen, Direct Selection and Move are unchanged (Shift already selects more there).
+
+### 1b. Brush size by dragging: Alt + right button (Photoshop's on-canvas brush resize)
+
+Photoshop resizes the brush on the canvas with **Alt + right-drag** on Windows, or **Ctrl+Option + drag** on a Mac. Wacom pens usually put right-click on the pen's lower side button, so it's Alt + side button + move, without leaving the canvas.
+- **Trigger:**
+  - holding **Alt** (or **Ctrl+Option** on a Mac), press the **right mouse button** or the **pen's side button**. A side button set to right-click arrives as pointer button 2, or as `buttons & 2` with `pointerType: 'pen'`
+  - stop the browser's right-click menu on the canvas (`contextmenu` → `preventDefault`) while a brush tool is active
+- **Drag:**
+  - **up and down change the size**, as the owner asked: up is bigger, down is smaller, exponentially (about ×2 per 150 px), so fine sizes stay controllable
+  - **left and right change opacity** (Round, Pencil, Marker) or the nib (Fineliner, in steps). Photoshop changes hardness that way; drampt's brushes have no hardness
+- **While dragging:**
+  - the brush ring grows and shrinks **at the spot where the drag started**, filled lightly so the true size is clear
+  - a small readout beside it shows **Size 24 px · Opacity 80 %**
+  - nothing is drawn, and the options bar sliders follow
+- **Release** keeps the new size. **Esc** while dragging puts it back.
+- **Works in:** Brush, Hover Draw (its preset), Eraser, and **3D Sculpt and Relief** (their radius and depth: up/down radius, left/right strength or depth). Pen, Move and the others ignore it.
+- **Fallbacks without a right button:** [ and ] (already there), and **Alt + Shift + drag** with the left button or pen tip, for trackpads and pens whose side button isn't set to right-click.
 
 ### 2. Symmetry in Direct Selection
 
@@ -149,6 +167,7 @@ Two kinds, both useful:
 
 - **2D (`tools/e2e/2d-polish.js`):**
   - Shift-click makes a straight stroke; Shift-drag stays level
+  - Alt + right-drag up makes the brush bigger and down smaller, with no stroke drawn and no context menu; left/right changes opacity; Esc restores; a synthetic pen with its barrel button (buttons 2) does the same; it also resizes the 3D Sculpt brush
   - Direct Selection symmetry moves the partner point in one path that crosses the axis
   - T opens Free Transform
   - a new brush stroke shows few spine anchors (≤ 12 for a simple curve) and dragging one reshapes the outline
@@ -172,6 +191,7 @@ Two kinds, both useful:
 
 - **2D:**
   - a Shift straight line beside a freehand one
+  - the on-canvas brush resize mid-drag: ring and Size / Opacity readout
   - Direct Selection with symmetry on a bodice path
   - a brush stroke showing its few spine points
   - the upgraded Layers panel with thumbnails, blend modes and a group
