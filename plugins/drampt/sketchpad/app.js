@@ -2114,8 +2114,10 @@ function scheduleThumbs() {
   thumbTimer = setTimeout(() => { thumbTimer = 0; drawThumbs() }, 300)
 }
 
+// All thumbnails share one framing: the whole drawing (so fine lines stay visible), else the sheet.
 function drawThumbs() {
-  const a = exportArea()
+  const b = contentBounds()
+  const a = b ? roundRect(b.expand(Math.max(b.width, b.height) * 0.08)) : exportArea()
   for (const canvas of document.querySelectorAll('#layerList canvas.thumb')) {
     const layer = leafLayers().find(l => l.data.uid === canvas.closest('li').dataset.uid)
     const g = canvas.getContext('2d')
@@ -2262,6 +2264,16 @@ const studio3dContext = () => ({
     return { uid: item.data.uid, points }
   },
   find2DShape(uid) { const item = findByUid(uid); return item ? shapePointsOf(item) : null },
+  // The selected 2D drawing as a picture (ink on transparent), for 3D Relief's "Use as stamp".
+  pick2DStamp() {
+    const items = selection.length ? selection : directPath ? [topItem(directPath)] : []
+    if (!items.length) return null
+    const group = new paper.Group({ children: items.map(i => i.clone({ insert: false })), insert: false })
+    const b = group.strokeBounds
+    const raster = group.rasterize({ resolution: 72 * Math.min(4, 256 / Math.max(b.width, b.height, 1)), insert: false })
+    const n = (stampCount = stampCount + 1)
+    return { canvas: raster.canvas, name: `Drawing ${n}` }
+  },
   // Every selected 2D item that has a closed outline, in the order selected (for Loft).
   pick2DShapes() {
     return selection.map(item => ({ item, points: shapePointsOf(item) })).filter(s => s.points)
@@ -2359,6 +2371,8 @@ function start() {
   try { last = localStorage.getItem('drampt.mode') || '2d' } catch (_) { /* fine */ }
   if (last === '3d') set3D(true)
 }
+
+let stampCount = 0
 
 // For the test page and for automated checks.
 window.drampt = { exportAs, sheetToPdf: () => sheetToPdf(paper, contentLayers(), exportArea()), toSvg, toPngBlob, hasContent, setTool, state, doc, project, say, commit, undo, redo, exportArea,

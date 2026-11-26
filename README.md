@@ -8,15 +8,15 @@ Draw beside the chat in Claude Code and send your work to Claude as visual refer
 
 | Tool | Key | What it does |
 | --- | --- | --- |
-| Move | V | Select (Shift-click for more), drag to move, arrows to nudge, Delete to remove. **Ctrl/Cmd+T** Free Transform |
-| Direct Selection | A | Drag anchor points and curve handles. Alt-drag a handle for a corner. **Stitch along path** adds a topstitch beside the selected path |
-| Pen | P | Click for corners, drag for curves, click the first point to close, Enter or Esc to finish |
-| Brush | B | Five presets (below). Pressure and tilt with a stylus; with a mouse, speed stands in for pressure |
-| Hover Draw | N | Draw without holding a button (touchpad or mouse): click to start, then just move. **Hold D** to lift the pen, release to keep drawing. Esc or a click stops |
-| Eraser | E | **Area** cuts strokes and shapes where you rub (size follows pressure); **Path** erases only the line you start on; **Object** removes whatever you touch |
+| Move | V | Select (Shift-click for more), drag to move, arrows to nudge, Delete to remove. **T** (or Ctrl/Cmd+T) Free Transform |
+| Direct Selection | A | Drag anchor points and curve handles. Alt-drag a handle for a corner. A brush stroke shows its few **core points** (the line you drew), not its outline; dragging them redraws the stroke in the same brush, and **Stroke width** thickens or thins it. **Simplify** thins out the points of any other path. Delete removes the picked point (or, with none picked, the path). With **⟷ Symmetry** on, a point's mirror partner in the same path moves with it. **Stitch along path** adds a topstitch beside the selected path |
+| Pen | P | Click for corners, drag for curves, click the first point to close, Backspace takes back the last point, Enter or Esc to finish |
+| Brush | B | Five presets (below). Pressure and tilt with a stylus; with a mouse, speed stands in for pressure. **Shift-click** draws a straight line from the end of the last stroke; **Shift-drag** keeps the stroke straight (level, upright or 45°) |
+| Hover Draw | N | Draw without holding a button (touchpad or mouse): click to start, then just move. **Hold D** to lift the pen, release to keep drawing; Shift-click draws straight from where the ink stopped. Esc or a click stops |
+| Eraser | E | **Area** cuts strokes and shapes where you rub (size follows pressure); **Path** erases only the line you start on; **Object** removes whatever you touch. Shift works as with the Brush |
 | Eyedropper | I | Takes the colour of a line, shape or picture |
 | Hand | H, or hold Space | Pan |
-| Scope | S | Drag a frame around an area: the view focuses on it, and Copy, Copy SVG and Send take only what's inside. Drag inside the frame to move it |
+| Scope | S | Drag a frame around an area: the view focuses on it, and Copy, Copy SVG and Send take only what's inside. Drag inside the frame to move it. **X** or Delete clears it; **Shift+X** clears it from any tool |
 | Zoom | Z | Click to zoom in, Alt-click to zoom out |
 
 **Brush presets** (Brush and Hover Draw):
@@ -29,13 +29,15 @@ Draw beside the chat in Claude Code and send your work to Claude as visual refer
 | Chisel Marker | Flat nib that follows how you hold the pen; see-through ink darkens where strokes overlap | Nib angle from the **Angle** slider |
 | Topstitch | Single needle, double needle or zigzag seams; stitch length, gap and weight in the options bar | Same as stylus |
 
-**Free Transform (Ctrl/Cmd+T)**, as in Photoshop: drag inside to move, a corner to scale in proportion (Shift for free, Alt from the centre), a side to stretch, outside the box to rotate (Shift snaps to 15°). X, Y, W %, H % and Angle can be typed in the options bar. Enter applies, Esc cancels, one undo reverses it. It works on the selection, else the Direct Selection path, else the whole layer. In a normal Chrome or Safari tab, Ctrl/Cmd+T opens a new browser tab instead: use the **Free Transform** button in the Move options there.
+**Brush size on the canvas**, as in Photoshop: hold **Alt and right-drag** (on a Wacom pen, Alt and the lower side button; on a Mac, Ctrl+Option and drag; on a trackpad, Alt+Shift and drag). Up and down change the size, left and right the opacity (the Fineliner steps through its nibs). A ring shows the size where you started and a readout the numbers; nothing is drawn, and Esc puts the old size back. It works for the Brush, Hover Draw, the Eraser, and in 3D for Sculpt and Relief.
 
-**Butterfly symmetry** (in the options bar for Brush, Eraser and Pen) mirrors what you draw across the sheet's vertical centre line, the way flats are drawn: one half, and the other matches. A mirrored pair stays linked: edit or move one side and the other follows.
+**Free Transform (T, or Ctrl/Cmd+T)**, as in Photoshop: drag inside to move, a corner to scale in proportion (Shift for free, Alt from the centre), a side to stretch, outside the box to rotate (Shift snaps to 15°). X, Y, W %, H % and Angle can be typed in the options bar. Enter applies, Esc cancels, one undo reverses it. It works on the selection, else the Direct Selection path, else the whole layer. In a normal Chrome or Safari tab, Ctrl/Cmd+T opens a new browser tab instead: press **T** there (it always works), or the **Free Transform** button in the Move options.
 
-**Shortcuts** match Adobe's: Ctrl/Cmd+T Free Transform, Ctrl/Cmd+C copy PNG, Ctrl/Cmd+Shift+C copy SVG, Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo, [ and ] brush size (next nib for the Fineliner), D black (in Hover Draw, D lifts the pen), X swap black and white, Ctrl/Cmd+0 fit, Ctrl/Cmd+1 actual size, Ctrl/Cmd +/− zoom, Ctrl/Cmd+scroll or pinch to zoom.
+**Butterfly symmetry** (in the options bar for Brush, Eraser, Pen and Direct Selection) mirrors what you draw across the sheet's vertical centre line, the way flats are drawn: one half, and the other matches. A mirrored pair stays linked: edit or move one side and the other follows.
 
-**Layers**: add, delete, reorder, hide, lock, rename (double-click) and set opacity. Selecting a colour recolours what's selected.
+**Shortcuts** match Adobe's: T or Ctrl/Cmd+T Free Transform, Ctrl/Cmd+C copy PNG, Ctrl/Cmd+Shift+C copy SVG, Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo, [ and ] brush size (next nib for the Fineliner), D black (in Hover Draw, D lifts the pen), X swap black and white (in the Scope tool, X clears the scope; Shift+X clears it anywhere), Ctrl/Cmd+0 fit, Ctrl/Cmd+1 actual size, Ctrl/Cmd +/− zoom, Ctrl/Cmd+scroll or pinch to zoom.
+
+**Layers**, as in Photoshop: each row has a **thumbnail**; **drag rows** to reorder them; **Duplicate**, **Merge down**, a **blend mode** per layer (Normal, Multiply, Screen, Overlay, Darken, Lighten; kept in SVG and PDF), and **groups** (the folder button puts the layer in a group; drag layers onto a group to add them; a group's eye, lock, opacity and blend apply to everything inside; with a group picked, the same button ungroups). **Alt-click** a row to select everything on it with Move. Also add, delete, hide, lock, rename (double-click) and opacity. Selecting a colour recolours what's selected.
 
 **Sheet or Infinite.** Switch in the top bar. *Sheet* is a 1200 × 1600 px page. *Infinite* has no edges: draw anywhere and pan as far as you like. Copy and Send take the scope if you've set one, otherwise the sheet (Sheet) or everything you've drawn (Infinite). With a scope set, symmetry mirrors across the scope's centre line.
 
@@ -49,7 +51,8 @@ Switch to **3D** in the top bar (or Ctrl/Cmd+Alt+3) for a design and lighting st
 - **From your drawing**: select a closed shape in 2D, then in 3D choose **Extrude** (a flat panel with thickness: collars, pattern pieces, hardware), **Inflate** (a puffy padded form: puffer and quilted panels) or **Revolve** (spun round: skirts, sleeves, hat crowns). **Rebuild from drawing** picks up later changes to the 2D shape.
 - **Mirror X** gives an object a live mirrored twin, like the 2D butterfly symmetry.
 - **Tools**: Select (V), Move (W), Rotate (E), Scale (R) with on-screen handles (hold Ctrl to snap: 1 cm, 15°, 10 %); Orbit (O), Pan (hold Space) and Zoom (Z) for a touchpad. Right-drag orbits, scroll pans, pinch or Ctrl+scroll zooms, **F** frames. Views: Perspective, Front, Back, Left, Right, Top. Ctrl/Cmd+D duplicates, H hides, Alt+H shows all, Ctrl/Cmd+Z undoes.
-- **Finishes**: matte cotton, satin, leather, denim, rubber, metal hardware, sheer. The colour panel recolours the selection. **Paste an image** onto a selected object to use it as fabric, with a repeat setting.
+- **Finishes**: matte cotton, satin, leather, denim, rubber, metal hardware, sheer, and the metal relief finishes: polished silver, oxidised silver, brass, gold, gunmetal. The colour panel recolours the selection. **Paste an image** onto a selected object to use it as fabric, with a repeat setting.
+- **Folders** in the Outliner, like Blender's collections: select objects and press **Ctrl/Cmd+G** (or **Folder**); drag objects onto a folder to add them, onto anything else to take them out. Moving, hiding or locking a folder does it to everything inside; **Isolate** shows the folder alone; **Ungroup** takes everything out.
 - **Lighting**: Studio, Sun (angle and height), Runway and Flat, plus your own sun, spot and point lights with shadows and softness. Background colour and ground can be changed.
 - **Send** saves the render as PNG and SVG, **plus the model as `.glb`** beside them. **Send to 2D** puts the current view on a new layer in the sheet, to draw the garment over the form. When the sheet has a scope, 3D shows a matching frame so the render lines up.
 
@@ -63,14 +66,35 @@ Switch to **3D** in the top bar (or Ctrl/Cmd+Alt+3) for a design and lighting st
 | **Points** (box, sphere, cylinder, cone, torus, plane, capsule) | A cage of control points over a smooth surface: drag points, edges (2) or faces (3); **Extrude** (E), **Loop cut** (Ctrl/Cmd+R), **Sharp** / **Smooth** edges (Shift+E), Merge (M), Delete (X); **X symmetry** and **Proportional** editing (O) | Yes: white dots and lines; selected blue; sharp edges orange |
 | **Sculpt** (every form) | Brushes that push the surface under the cursor: **Grab** (G), **Inflate** (I), **Smooth** (S), **Pinch** (P), **Flatten** (Shift+T), **Draw** (X). [ and ] resize, Alt reverses, Shift smooths, stylus pressure sets strength, X symmetry on by default | No: a brush ring sits on the surface; **Show mesh** overlays the wireframe |
 | **Deform** (every form) | Stackable sliders: **Taper**, **Flare**, **Bend**, **Twist**, **Pinch / Bulge**, each with an axis and a range | No |
+| **Relief** (every form) | Raised and chased ornament, painted like a brush (below) | No: a brush ring sits on the surface |
 
 Changing curves or points after sculpting would remove the sculpting, so drampt asks first. Deformers can be changed at any time.
+
+### Relief: keris-style ornament
+
+The silverwork on a keris sheath is repoussé and chasing: floral shapes pushed up from behind, borders of beads and scrolls, lines chased in, a punched ground darkened so the raised design reads. **Edit → Relief** paints that onto any form, as easily as a brush:
+
+| Brush | What it does | Like |
+| --- | --- | --- |
+| **Stamp** | Presses the chosen motif where you click or drag; it turns to follow your stroke | A repoussé punch |
+| **Border** | Repeats the motif end to end along your stroke | Beading, scroll bands |
+| **Engrave** | Cuts a fine groove | A chasing tool, a liner |
+| **Emboss** | Raises a soft area (Alt lowers it) | Pushing from behind |
+| **Ground** | Punches a fine matted texture | A matting punch |
+| **Smooth**, **Erase** | Soften or remove relief | Planishing |
+
+- **Motifs** (Properties): scroll vine, rosette, leaf, bead, rope twist, hammered dimple, and your own: select a drawing in 2D and press **Use 2D drawing as stamp**. **Wrap pattern** tiles the motif over the whole object in brick rows.
+- **Settings**: Size, Depth, Spacing, Raised or Sunk (Alt swaps while painting), Softness, a fixed Angle or **Turn with the stroke**. Stylus pressure sets the depth. **X symmetry** mirrors every stamp.
+- **Look**: a **Metal** finish and **Patina** (0–100 %), which darkens the recesses the way oxidised silver does.
+- **Relief layers**, like Substance Painter's: each has its own visibility, opacity, Raised or Sunk, and Clear; painting goes on the highlighted one.
+- How it works: relief is a height map on the surface (a 2048 px map by default; 1024 or 4096 under **Detail**), shown as light and shadow. It doesn't move the surface's points, so it stays quick; Points, Curves and Sculpt show the plain surface while you use them, and the relief returns with its tab. Relief maps are kept in the browser's storage (IndexedDB) with the scene.
+- **Export**: GLB and USDZ carry the relief as normal and colour maps; OBJ becomes a `.zip` with the model, a material file and the maps; STL has no maps, so relief isn't in it yet (**Bake to surface**, which turns relief into real shape for 3D printing, comes later).
 
 **Loft** (Add → From your drawing): select 2–5 closed shapes in 2D, bottom section first, and drampt skins a smooth form between them, for bodices, sleeves, bags and heels.
 
 **Keys**: drampt uses W / E / R for move, rotate and scale. Choose **Blender** under Keys in Properties for G / R / S, Tab for Edit mode, X to delete and numpad 1 / 3 / 7 for views.
 
-What 3D isn't: there's no cloth simulation or draping, no automatic remeshing while sculpting, and no booleans or UV unwrapping (Blender, CLO3D and Marvelous Designer do those).
+What 3D isn't: there's no cloth simulation or draping, no automatic remeshing while sculpting, and no booleans or UV unwrapping (Blender, CLO3D and Marvelous Designer do those). Relief is painted with box mapping (each side of the object takes its own tile of the map), so a stamp across a sharp box edge is cut at the edge; on rounded forms it carries over.
 
 ## File formats
 
@@ -79,7 +103,7 @@ What 3D isn't: there's no cloth simulation or draping, no automatic remeshing wh
 | | Formats | For |
 | --- | --- | --- |
 | 2D | PNG (optionally transparent), SVG, **PDF** (vector), JPEG | Illustrator and Figma (SVG, PDF), print and tech packs (PDF), anything (PNG, JPEG) |
-| 3D | **GLB**, **OBJ**, **STL**, **USDZ**, PNG render | Blender and the web (GLB), CLO3D, Marvelous Designer, ZBrush (OBJ), 3D printing (STL), Apple AR on iPhone and iPad (USDZ) |
+| 3D | **GLB**, **OBJ** (a .zip with maps when there's relief), **STL**, **USDZ**, PNG render | Blender and the web (GLB), CLO3D, Marvelous Designer, ZBrush (OBJ), 3D printing (STL), Apple AR on iPhone and iPad (USDZ) |
 | 3D import | OBJ, GLB / glTF, STL | Bring in a mannequin, a scan or a CLO3D export to sculpt and deform |
 
 Illustrator's AI and EPS aren't writable outside Adobe's apps; Illustrator opens drampt's PDF and SVG as editable paths. FBX and CLO3D's or Marvelous Designer's own project files aren't available; use OBJ.
@@ -150,7 +174,7 @@ Mods run unsandboxed, so here is the whole list. All the code is in [`plugins/dr
 - **`hooks/register.tsx`**: adds the `/drampt` command and the pane. It starts `sketchpad/server.py` with your Python, reads the SVG files that script saved so the pane can preview them, and submits one message to the conversation per sheet. It reads no other files and makes no network requests.
 - **`sketchpad/server.py`**: Python standard library only, about 135 lines. It listens on `127.0.0.1` (your computer only, never the network), serves a fixed list of files from its own folder, and writes the PNG, SVG and (from 3D) `.glb` you send into `./drampt-sketches/`. It only accepts sheets from its own page: other websites open in your browser cannot post to it. It stops when the Claude Code session ends.
 - **`sketchpad/app.js`, `brushes.js`, `app.css`, `index.html`**: the drawing studio. It runs inside the browser, which keeps it away from your files; the only request it makes is Send to the server above.
-- **`sketchpad/studio3d.js`, `editmode3d.js`, `shape3d.js`**: the 3D studio and its shaping tools, loaded only when you switch to 3D. **`pdf.js`** writes the PDF export. Like the drawing studio they run inside the browser.
+- **`sketchpad/studio3d.js`, `editmode3d.js`, `shape3d.js`, `relief3d.js`**: the 3D studio, its shaping tools and relief, loaded only when you switch to 3D. Relief maps are kept in the browser's own storage (IndexedDB), never on disk. **`pdf.js`** writes the PDF export. Like the drawing studio they run inside the browser.
 - **`sketchpad/vendor/`**: three open-source libraries, bundled so nothing is loaded from the internet: [Paper.js](https://github.com/paperjs/paper.js) 0.12.18 (vector drawing), [perfect-freehand](https://github.com/steveruizok/perfect-freehand) 1.2.2 (pressure-sensitive strokes) and [three.js](https://github.com/mrdoob/three.js) 0.186.1 (3D, with its controls, exporters, loaders and the fflate compression library it ships), all MIT. Their licences are in `vendor/LICENSES.txt`.
 
 ## Why a browser page and not a panel

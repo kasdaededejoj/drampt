@@ -146,6 +146,8 @@ input[type="range"] { accent-color: var(--accent); width: 96px; }
 #frame3d[hidden] { display: none; }
 #panel3d[hidden], #panelLayers[hidden] { display: none; }
 #panel3d { overflow-y: auto; }
+#panel3d > * { flex-shrink: 0; }   /* a long Properties list scrolls the panel; the Outliner keeps its rows */
+#relief-finish, #relief-detail { width: 136px !important; }
 #outliner { list-style: none; margin: 0; padding: 0; max-height: 34vh; overflow-y: auto; border: 1px solid #111; background: var(--well); }
 #outliner li { display: flex; align-items: center; gap: 2px; padding: 2px 4px; border-bottom: 1px solid #262626; cursor: pointer; }
 #outliner li.active { background: #23395c; }
@@ -166,6 +168,30 @@ input[type="range"] { accent-color: var(--accent); width: 96px; }
 #properties .prop.triple > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #properties .prop.triple input[type="number"] { width: 46px; flex: 0 0 46px; padding: 3px 4px; }
 #properties .note { margin: 4px 0 0; color: var(--dim); line-height: 1.45; }
+#properties h4 { margin: 8px 0 0; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+#properties .prop input[type="range"] { flex: 1; min-width: 0; }
+#properties .prop .val { flex: 0 0 34px; text-align: right; }
+.motifs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.motifs button { display: grid; justify-items: center; gap: 2px; padding: 4px 2px; border: 1px solid var(--line); border-radius: 4px; font-size: 10px; }
+.motifs button img { width: 100%; max-width: 56px; aspect-ratio: 1; border-radius: 3px; }
+.motifs button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+.motifs button[aria-pressed="true"] { border-color: var(--accent); background: #23395c; }
+.motifs button[aria-pressed="true"] span { color: var(--text); }
+.reliefLayers { list-style: none; margin: 0; padding: 0; border: 1px solid #111; background: var(--well); }
+.reliefLayers li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 6px; align-items: center; padding: 5px 6px; border-bottom: 1px solid #262626; cursor: pointer; }
+.reliefLayers li.active { background: #23395c; }
+.reliefLayers li .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reliefLayers li .rl-opacity { grid-column: 1 / 3; min-width: 0; }
+.reliefLayers li select { width: 76px; }
+.rowButtons { display: flex; gap: 4px; justify-content: flex-end; flex-wrap: wrap; }
+#outliner li.inside { padding-left: 22px; }
+#outliner li.folder { background: #1f1f1f; }
+#outliner li.folder.active { background: #23395c; }
+#outliner li .twisty { width: 16px; font-size: 10px; color: var(--dim); }
+#outliner li .foldermark { color: var(--dim); padding: 0 2px; }
+#outliner li .tag { font-size: 10px; color: var(--dim); border: 1px solid #3a3a3a; border-radius: 3px; padding: 0 4px; }
+#outliner li[data-drop="into"] { box-shadow: inset 0 0 0 2px var(--accent); }
+#outliner li[data-drop="out"] { box-shadow: inset 0 -2px 0 var(--accent); }
 .menu { position: fixed; z-index: 20; min-width: 260px; max-height: 70vh; overflow-y: auto; display: flex; flex-direction: column;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px; box-shadow: 0 12px 32px rgba(0,0,0,.55); }
 .menu button { text-align: left; padding: 6px 10px; border-radius: 4px; }

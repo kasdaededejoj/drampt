@@ -1,6 +1,18 @@
 # Plan: 2D polish, and 3D relief detailing (keris-style ornament)
 
-Status: **proposed.** Decided by the owner: the always-working transform key is **T**; **X clears the scope in the Scope tool, and Shift+X clears it from any tool**. Still open: Bake to surface (phase 2). Builds on 0.7.0. Written to be executed by a fresh Claude session (Opus) on branch `claude/determined-planck-u94w9l`, from this file and the code alone. Read `CLAUDE.md` first (screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small).
+Status: **built** (0.8.0, on the working branch; ships as its own pull request after 0.7.0 is on `main`). Decided by the owner: the always-working transform key is **T**; **X clears the scope in the Scope tool, and Shift+X clears it from any tool**. **Bake to surface** (phase 2) is not built. Tests: `tools/e2e/2d-polish.js` (36 checks) and `tools/e2e/3d-relief.js` (24 checks).
+
+Where the build differs from this plan:
+- **Shift-drag** snaps to 45° steps (level, upright or diagonal) on its own. Alt+Shift stays free for the trackpad fallback of the brush-size drag (the plan had both on Alt+Shift).
+- **Brush-size drag** on the Fineliner: up and down step through the nibs (its size); it has no opacity, so left and right do nothing.
+- **Core points**: a reshaped stroke keeps its preset, settings, seed and pressure profile, but not the pen's tilt; the Pencil's shading and the Marker's nib angle come from their Shade and Angle sliders when it's redrawn.
+- **Layer groups** and **3D folders** are one level deep (no group inside a group).
+- **Relief maps** are worked out on the CPU, only for the part a stroke changed, rather than in a GPU shader pass; while you paint, only that part is sent to the GPU.
+- **Relief** shows on its own tab and outside Edit mode; Points, Curves and Sculpt show the plain surface (they change the mesh the relief sits on).
+- **Wrap pattern** tiles the whole object (on the active relief layer); to keep parts plain, erase them or use a second layer.
+- **Imported models** use box mapping as well (drampt stores imported meshes without their UVs).
+- **Relief maps** autosave to IndexedDB (localStorage is too small for them); the scene keeps only a key per layer, so undo stays light.
+- **Metal**: metal finishes get the room's reflections at full strength, or polished silver read as dark grey.
 
 Ships as **0.8.0**, after `PLAN-release-to-main.md` (0.7.0 on `main`), as its own pull request into `main` (Step 5 of that plan). The mobile and tablet plan follows as 0.9.0.
 

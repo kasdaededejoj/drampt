@@ -26,6 +26,7 @@ FILES = {
     "/studio3d.js": ("studio3d.js", "text/javascript; charset=utf-8"),
     "/shape3d.js": ("shape3d.js", "text/javascript; charset=utf-8"),
     "/editmode3d.js": ("editmode3d.js", "text/javascript; charset=utf-8"),
+    "/relief3d.js": ("relief3d.js", "text/javascript; charset=utf-8"),
     "/pdf.js": ("pdf.js", "text/javascript; charset=utf-8"),
     "/vendor/three-0.186.1/addons/exporters/OBJExporter.js": ("vendor/three-0.186.1/addons/exporters/OBJExporter.js", "text/javascript; charset=utf-8"),
     "/vendor/three-0.186.1/addons/exporters/STLExporter.js": ("vendor/three-0.186.1/addons/exporters/STLExporter.js", "text/javascript; charset=utf-8"),

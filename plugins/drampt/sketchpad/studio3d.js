@@ -1,8 +1,9 @@
 // drampt 3D: a design and lighting studio beside the 2D sheet.
 //
 // Build forms from primitives, a dress form, or your own 2D shapes (extrude,
-// inflate, revolve), give them fabric finishes, light them, and render views
-// to draw over. Not a cloth simulator and not a sculpting tool.
+// inflate, revolve), give them fabric or metal finishes, shape them (Edit mode),
+// emboss ornament on them (Relief), light them, and render views to draw over.
+// Not a cloth simulator. Outliner folders group objects (Ctrl/Cmd+G).
 //
 // Loaded by app.js the first time you switch to 3D. Everything here is drawn
 // from a list of plain descriptions (one per object or light), which is what
@@ -21,6 +22,7 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { subdivide, applyDeformers, sculptGeometry, unpackOffsets, loftGeometry, mergeByPosition } from './shape3d.js'
 import { createEditMode } from './editmode3d.js'
+import { createReliefManager, METALS, keepOnly, referencedKeys, persist, restorePersisted, objZip } from './relief3d.js'
 
 const STORE_KEY = 'drampt.scene.v1'
 const HISTORY_LIMIT = 50
@@ -35,6 +37,8 @@ const FINISHES = {
   rubber: { name: 'Rubber', roughness: 0.7 },
   metal: { name: 'Metal hardware', metalness: 1, roughness: 0.25 },
   sheer: { name: 'Sheer', roughness: 0.4, transmission: 0.6, thickness: 0.2, sheer: true },
+  // metal relief finishes (their colour is set when chosen)
+  ...Object.fromEntries(Object.entries(METALS).map(([k, m]) => [k, { name: m.name, metalness: 1, roughness: m.roughness }])),
 }
 
 const LIGHTING = { studio: 'Studio', sun: 'Sun', runway: 'Runway', flat: 'Flat' }
@@ -288,6 +292,7 @@ export function mount(ctx) {
   renderer.toneMappingExposure = 0.85
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFShadowMap
+  const relief = createReliefManager(renderer)
 
   const scene = new THREE.Scene()
   const pmrem = new THREE.PMREMGenerator(renderer)
@@ -346,9 +351,15 @@ export function mount(ctx) {
   let spaceHeld = false
 
   // ---- building the scene from descriptions
+  // Relief shows outside Edit mode and on its own tab (Points, Curves and Sculpt work on the plain surface).
+  const showsRelief = desc => desc.relief && !(edit?.active && edit.id === desc.id && edit.tab !== 'relief')
+
   function build(desc) {
     let obj
-    if (desc.type === 'light') {
+    if (desc.type === 'folder') {
+      obj = new THREE.Group()
+      obj.userData.folder = true
+    } else if (desc.type === 'light') {
       obj = new THREE.Mesh(new THREE.SphereGeometry(4, 16, 12),
         new THREE.MeshBasicMaterial({ color: desc.color }))
       let light
@@ -366,11 +377,14 @@ export function mount(ctx) {
       obj.userData.light = light
     } else {
       const material = makeMaterial(desc.material)
+      // Metal shows what it reflects: give it the room at full strength, or it reads as dark grey.
+      if (material.metalness === 1) { material.envMap = roomEnv; material.envMapIntensity = 1.15 }
       obj = new THREE.Group()
       let parts
       if (desc.type === 'dressform') {
         parts = dressFormParts(desc.params, material)
         parts[0].geometry = shaped(desc, parts[0].geometry)
+        if (showsRelief(desc)) { parts[0].material = material.clone(); relief.apply(parts[0], desc) }
       } else {
         let geo
         if (desc.type === 'extrude') geo = extrudeGeometry(desc.source)
@@ -383,6 +397,7 @@ export function mount(ctx) {
         if (['plane', 'extrude', 'inflate', 'imported'].includes(desc.type) || desc.shape?.cage) material.side = THREE.DoubleSide
         const mesh = new THREE.Mesh(geo, material)
         mesh.castShadow = mesh.receiveShadow = true
+        if (showsRelief(desc)) relief.apply(mesh, desc)
         parts = [mesh]
       }
       for (const p of parts) obj.add(p)
@@ -391,9 +406,16 @@ export function mount(ctx) {
     obj.position.fromArray(desc.position)
     obj.rotation.set(...desc.rotation.map(r => r * DEG))
     obj.scale.fromArray(desc.scale)
-    obj.visible = !desc.hidden
+    obj.visible = !desc.hidden && (!isolated || isolated === desc.id || folderOf(desc.id)?.id === isolated || desc.type === 'light')
     return obj
   }
+
+  // ---- folders (Outliner groups): a folder's description lists its children's ids
+  let isolated = null                     // a folder shown alone (a view setting, not undone)
+  const folderOf = id => descs.find(f => f.type === 'folder' && f.children.includes(id)) || null
+  const containerFor = id => { const f = folderOf(id); return (f && objects.get(f.id)) || world }
+  const shown = d => !d.hidden && !folderOf(d.id)?.hidden
+  const solid = d => d.type !== 'light' && d.type !== 'folder'
 
   function rebuildAll() {
     gizmo.detach()
@@ -402,9 +424,10 @@ export function mount(ctx) {
       world.remove(o)
     }
     objects.clear(); mirrors.clear()
-    for (const d of descs) {
+    const ordered = [...descs.filter(d => d.type === 'folder'), ...descs.filter(d => d.type !== 'folder')]
+    for (const d of ordered) {
       const o = build(d)
-      world.add(o); objects.set(d.id, o)
+      containerFor(d.id).add(o); objects.set(d.id, o)
       if (d.mirror && d.type !== 'light') {
         const m = build(d)
         m.matrixAutoUpdate = false
@@ -422,11 +445,12 @@ export function mount(ctx) {
   // `quiet`: while a slider or handle is being dragged, leave the panels alone.
   function rebuildOne(id, quiet = false) {
     const d = descs.find(x => x.id === id); if (!d) return
+    if (d.type === 'folder') { rebuildAll(); return }
     const old = objects.get(id)
     if (old?.userData.light?.target) scene.remove(old.userData.light.target)
-    if (old) world.remove(old)
+    if (old) old.parent?.remove(old)
     const m = mirrors.get(id); if (m) { world.remove(m); mirrors.delete(id) }
-    const o = build(d); world.add(o); objects.set(id, o)
+    const o = build(d); containerFor(id).add(o); objects.set(id, o)
     if (d.mirror && d.type !== 'light') { const mm = build(d); mm.matrixAutoUpdate = false; world.add(mm); mirrors.set(id, mm); syncMirror(id) }
     if (quiet) { for (const [bid, h] of boxes) { const ob = objects.get(bid); if (ob) h.setFromObject(ob) } } else refreshSelection()
     edit?.afterRebuild(id)
@@ -485,11 +509,14 @@ export function mount(ctx) {
 
   // ---- history and autosave
   const snapshot = () => JSON.stringify({ descs, settings })
+  let commits = 0
   function commit() {
     invalidate()
     if (current !== null) undoStack.push(current)
     if (undoStack.length > HISTORY_LIMIT) undoStack.shift()
     current = snapshot(); redoStack.length = 0
+    // Relief maps that no snapshot refers to any more are dropped every so often.
+    if (++commits % 20 === 0) keepOnly(referencedKeys([current, ...undoStack, ...redoStack].join('\n')))
     save(); refreshPanels()
   }
   function restore(text) {
@@ -502,7 +529,10 @@ export function mount(ctx) {
   let saveTimer = 0
   function save() {
     clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => { try { localStorage.setItem(STORE_KEY, current) } catch (_) { ctx.say('3D autosave is full: big fabric images may not be kept after a reload.') } }, 400)
+    saveTimer = setTimeout(() => {
+      try { localStorage.setItem(STORE_KEY, current) } catch (_) { ctx.say('3D autosave is full: big fabric images may not be kept after a reload.') }
+      persist(referencedKeys(current))
+    }, 400)
   }
 
   // ---- adding things
@@ -516,7 +546,7 @@ export function mount(ctx) {
   function addDesc(desc) {
     // Everything already in the scene, so the new piece can stand beside it.
     const others = new THREE.Box3()
-    for (const d of descs) if (d.type !== 'light' && !d.hidden) others.expandByObject(objects.get(d.id))
+    for (const d of descs) if (solid(d) && shown(d)) others.expandByObject(objects.get(d.id))
     descs.push(desc)
     const o = build(desc); world.add(o); objects.set(desc.id, o)
     if (desc.type !== 'light') {
@@ -611,11 +641,21 @@ export function mount(ctx) {
   }
 
   // ---- export: OBJ, STL, USDZ, GLB, PNG
+  // Relief maps as pictures: glTF and USDZ writers read pictures, not raw map data.
+  function withPictureMaps(group) {
+    group.traverse(o => {
+      if (!o.isMesh || !o.material.normalMap?.isDataTexture) return
+      const m = o.material.clone()
+      m.normalMap = relief.canvasTexture(o.material.normalMap); m.map = relief.canvasTexture(o.material.map)
+      o.material = m
+    })
+    return group
+  }
   function exportGroup() {
     updateMirrors()
     const g = new THREE.Group()
     for (const d of descs) {
-      if (d.hidden || d.type === 'light') continue
+      if (!shown(d) || !solid(d)) continue
       const o = objects.get(d.id); o.updateMatrixWorld(true)
       const c = o.clone(); c.matrixAutoUpdate = false; c.matrix.copy(o.matrixWorld); g.add(c)
       const m = mirrors.get(d.id)
@@ -629,12 +669,24 @@ export function mount(ctx) {
     if (format === 'png') return { blob: await toPngBlob(), ext: 'png' }
     if (format === 'glb') return { blob: new Blob([await toGlb()], { type: 'model/gltf-binary' }), ext: 'glb' }
     const g = exportGroup()
-    if (format === 'obj') return { blob: new Blob([new OBJExporter().parse(g)], { type: 'text/plain' }), ext: 'obj' }
-    if (format === 'stl') return { blob: new Blob([new STLExporter().parse(g, { binary: true })], { type: 'model/stl' }), ext: 'stl' }
+    if (format === 'obj') {
+      // With relief: the model, a material file and the colour and normal maps, zipped together.
+      const reliefMeshes = []
+      g.traverse(o => { if (o.isMesh && o.material.normalMap?.isDataTexture) { o.name = `relief_${reliefMeshes.length + 1}`; reliefMeshes.push(o) } })
+      let text = new OBJExporter().parse(g)
+      if (!reliefMeshes.length) return { blob: new Blob([text], { type: 'text/plain' }), ext: 'obj' }
+      for (const m of reliefMeshes) text = text.replace(new RegExp(`^o ${m.name}$`, 'm'), `o ${m.name}\nusemtl ${m.name}`)
+      const mats = reliefMeshes.map(m => ({ name: m.name, color: relief.canvasOf(m.material.map), normal: relief.canvasOf(m.material.normalMap) }))
+      return { blob: await objZip(text, mats), ext: 'zip' }
+    }
+    if (format === 'stl') {
+      if (descs.some(d => d.relief && shown(d))) ctx.say('STL keeps shape only: relief is a surface map, so it isn\'t in the STL (Bake to surface comes later).')
+      return { blob: new Blob([new STLExporter().parse(g, { binary: true })], { type: 'model/stl' }), ext: 'stl' }
+    }
     if (format === 'usdz') {
       // USDZ keeps each object's own transform; bake world matrices into plain clones.
       const flat = new THREE.Group()
-      g.traverse(o => { if (o.isMesh) { const m = new THREE.Mesh(o.geometry.clone().applyMatrix4(o.matrixWorld), o.material); flat.add(m) } })
+      withPictureMaps(g).traverse(o => { if (o.isMesh) flat.add(new THREE.Mesh(o.geometry.clone().applyMatrix4(o.matrixWorld), o.material)) })
       return { blob: new Blob([await new USDZExporter().parseAsync(flat)], { type: 'model/vnd.usdz+zip' }), ext: 'usdz' }
     }
     return null
@@ -846,18 +898,12 @@ export function mount(ctx) {
       `<image width="${c.width / 2}" height="${c.height / 2}" xlink:href="${c.toDataURL('image/png')}"/></svg>`
   }
   async function toGlb() {
-    updateMirrors()
-    const parts = []
-    for (const d of descs) {
-      if (d.hidden || d.type === 'light') continue
-      parts.push(objects.get(d.id))
-      const m = mirrors.get(d.id)
-      if (m) { const copy = m.clone(); copy.matrixAutoUpdate = true; copy.matrix.decompose(copy.position, copy.quaternion, copy.scale); parts.push(copy) }
-    }
-    if (!parts.length) return null
+    if (!hasContent()) return null
+    // Each object at its place in the world (objects in folders included), mirrors too.
+    const parts = withPictureMaps(exportGroup()).children.map(c => { c.matrixAutoUpdate = true; c.matrix.decompose(c.position, c.quaternion, c.scale); return c })
     return new GLTFExporter().parseAsync(parts, { binary: true })
   }
-  const hasContent = () => descs.some(d => d.type !== 'light' && !d.hidden)
+  const hasContent = () => descs.some(d => solid(d) && shown(d))
 
   // ---- UI: tools, options, panels
   function renderTools() {
@@ -950,15 +996,33 @@ export function mount(ctx) {
     renderOutliner(); renderProperties(); refreshStatus()
   }
 
+  // Folders hold objects: drag an object onto a folder to put it in, onto anything else to take it out.
+  let dragId = null
   function renderOutliner() {
     const list = $('outliner'); list.innerHTML = ''
     if (!descs.length) list.innerHTML = '<li class="empty">Nothing yet. Add a shape, a dress form, or a form from your drawing.</li>'
+    const rows = []
     for (const d of [...descs].reverse()) {
+      if (folderOf(d.id)) continue
+      rows.push([d, 0])
+      if (d.type === 'folder' && !d.collapsed) for (const cid of [...d.children].reverse()) { const c = descs.find(x => x.id === cid); if (c) rows.push([c, 1]) }
+    }
+    for (const [d, depth] of rows) {
       const li = document.createElement('li')
-      li.className = selected.includes(d.id) ? 'active' : ''
-      li.innerHTML = `<button class="vis ${d.hidden ? 'off' : ''}" title="${d.hidden ? 'Show' : 'Hide'}" aria-label="Toggle visibility">${eyeIcon}</button>` +
-        `<button class="lock ${d.locked ? '' : 'off'}" title="${d.locked ? 'Unlock' : 'Lock'}" aria-label="Toggle lock">${lockIcon}</button><span class="name"></span>`
+      li.className = [selected.includes(d.id) ? 'active' : '', d.type === 'folder' ? 'folder' : '', depth ? 'inside' : ''].join(' ').trim()
+      li.draggable = !d.locked
+      li.innerHTML = (d.type === 'folder' ? `<button class="twisty" aria-label="Open or close folder">${d.collapsed ? '▸' : '▾'}</button>` : '') +
+        `<button class="vis ${d.hidden ? 'off' : ''}" title="${d.hidden ? 'Show' : 'Hide'}" aria-label="Toggle visibility">${eyeIcon}</button>` +
+        `<button class="lock ${d.locked ? '' : 'off'}" title="${d.locked ? 'Unlock' : 'Lock'}" aria-label="Toggle lock">${lockIcon}</button>` +
+        (d.type === 'folder' ? '<span class="foldermark" aria-hidden="true">▣</span>' : '') + '<span class="name"></span>' +
+        (isolated === d.id ? '<span class="tag">alone</span>' : '')
       li.querySelector('.name').textContent = d.name
+      li.querySelector('.twisty')?.addEventListener('click', ev => { ev.stopPropagation(); d.collapsed = !d.collapsed; refreshPanels() })
+      li.addEventListener('dragstart', ev => { dragId = d.id; ev.dataTransfer.setData('text/plain', d.name) })
+      li.addEventListener('dragend', () => { dragId = null })
+      li.addEventListener('dragover', ev => { if (dragId && dragId !== d.id) { ev.preventDefault(); li.dataset.drop = d.type === 'folder' ? 'into' : 'out' } })
+      li.addEventListener('dragleave', () => { delete li.dataset.drop })
+      li.addEventListener('drop', ev => { ev.preventDefault(); delete li.dataset.drop; if (dragId) moveToFolder(dragId, d.type === 'folder' ? d.id : folderOf(d.id)?.id || null); dragId = null })
       li.querySelector('.vis').addEventListener('click', ev => { ev.stopPropagation(); d.hidden = !d.hidden; objects.get(d.id).visible = !d.hidden; commit() })
       li.querySelector('.lock').addEventListener('click', ev => { ev.stopPropagation(); d.locked = !d.locked; if (d.locked) select(selected.filter(x => x !== d.id)); commit() })
       li.addEventListener('click', ev => { if (d.locked) return; select(ev.shiftKey ? [...new Set([...selected, d.id])] : [d.id]) })
@@ -977,7 +1041,59 @@ export function mount(ctx) {
       b.addEventListener('click', fn); buttons.appendChild(b)
     }
     make('Duplicate', 'Duplicate (Ctrl/Cmd+D)', duplicate, !selected.length)
+    make('Folder', 'Put the selected objects in a new folder (Ctrl/Cmd+G)', groupSelected, !selected.length)
     make('Delete', 'Delete (Delete)', removeSelected, !selected.length)
+    list.ondragover = ev => { if (dragId && ev.target === list) ev.preventDefault() }
+    list.ondrop = ev => { if (dragId && ev.target === list) { ev.preventDefault(); moveToFolder(dragId, null) } }
+  }
+
+  // Puts an object in a folder (or, with null, back at the top), keeping where it is in the world.
+  function moveToFolder(id, folderId) {
+    const d = descs.find(x => x.id === id); if (!d || d.type === 'folder' && folderId) return
+    const from = folderOf(id)
+    if ((from?.id || null) === folderId) return
+    if (from) from.children = from.children.filter(c => c !== id)
+    const target = folderId ? descs.find(x => x.id === folderId) : null
+    if (target) target.children.push(id)
+    const o = objects.get(id)
+    ;(target ? objects.get(target.id) : world).attach(o)
+    d.position = o.position.toArray().map(round1)
+    d.rotation = [o.rotation.x, o.rotation.y, o.rotation.z].map(r => round1(r / DEG))
+    d.scale = o.scale.toArray().map(v => Math.round(v * 1000) / 1000)
+    rebuildAll(); commit()
+    ctx.say(target ? `${d.name} is in ${target.name}.` : `${d.name} is out of its folder.`)
+  }
+
+  function groupSelected() {
+    const ids = selected.filter(id => { const d = descs.find(x => x.id === id); return d && d.type !== 'folder' })
+    if (!ids.length) { ctx.say('Select objects first (Shift-click to add), then Ctrl/Cmd+G.'); return }
+    for (const id of ids) { const f = folderOf(id); if (f) { f.children = f.children.filter(c => c !== id); world.attach(objects.get(id)) } }
+    for (const id of ids) {   // their place in the world, now that they sit at the top
+      const o = objects.get(id), d = descs.find(x => x.id === id)
+      d.position = o.position.toArray().map(round1); d.rotation = [o.rotation.x, o.rotation.y, o.rotation.z].map(r => round1(r / DEG)); d.scale = o.scale.toArray().map(v => Math.round(v * 1000) / 1000)
+    }
+    const folder = { id: uid(), name: nameFor('Folder'), type: 'folder', children: ids, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], hidden: false, locked: false }
+    descs.push(folder)
+    rebuildAll(); select([folder.id]); commit()
+    ctx.say(`${ids.length} object${ids.length === 1 ? '' : 's'} in ${folder.name}. Move, hide or lock the folder to do it to everything inside.`)
+  }
+
+  function ungroup(folder) {
+    for (const id of folder.children) world.attach(objects.get(id))
+    for (const id of folder.children) {
+      const o = objects.get(id), d = descs.find(x => x.id === id)
+      d.position = o.position.toArray().map(round1); d.rotation = [o.rotation.x, o.rotation.y, o.rotation.z].map(r => round1(r / DEG)); d.scale = o.scale.toArray().map(v => Math.round(v * 1000) / 1000)
+    }
+    const ids = folder.children
+    descs = descs.filter(d => d !== folder)
+    if (isolated === folder.id) isolated = null
+    rebuildAll(); select(ids); commit()
+  }
+
+  function isolate(folder) {
+    isolated = isolated === folder.id ? null : folder.id
+    rebuildAll(); refreshPanels()
+    ctx.say(isolated ? `Showing ${folder.name} alone. Isolate again to show everything.` : 'Showing everything.')
   }
 
   // Properties: the selected object, light, or (nothing selected) the scene.
@@ -1023,6 +1139,16 @@ export function mount(ctx) {
     const d = descs.find(x => x.id === selected[0])
     const o = objects.get(d.id)
     row(`<h3>${selected.length > 1 ? `${selected.length} selected: ` : ''}${escapeHtml(d.name)}</h3>`)
+    if (d.type === 'folder') {
+      row(`<p class="note">A folder of ${d.children.length} object${d.children.length === 1 ? '' : 's'}. Moving, hiding or locking it does the same to everything inside.</p>`)
+      const back = () => { o.position.fromArray(d.position); o.rotation.set(...d.rotation.map(r => r * DEG)); o.scale.fromArray(d.scale); commit() }
+      triple('Position cm', 'prop-pos', d.position, 1, (i, v) => { d.position[i] = v; back() })
+      triple('Rotation °', 'prop-rot', d.rotation, 5, (i, v) => { d.rotation[i] = v; back() })
+      triple('Scale %', 'prop-scale', d.scale.map(s => Math.round(s * 1000) / 10), 5, (i, v) => { d.scale[i] = v / 100; back() })
+      row(`<button id="prop-isolate" class="text" aria-pressed="${isolated === d.id}" title="Show only this folder">Isolate</button>`).addEventListener('click', () => isolate(d))
+      row('<button id="prop-ungroup" class="text" title="Take everything out of the folder and remove it">Ungroup</button>').addEventListener('click', () => ungroup(d))
+      return
+    }
     if (d.type !== 'light') {
       row('<button id="prop-edit-shape" class="text" title="Shape this object (double-click it, or Tab)">✎ Edit shape</button>')
         .addEventListener('click', () => edit.enter(d.id))
@@ -1046,7 +1172,8 @@ export function mount(ctx) {
       return
     }
     choice('Finish', 'prop-finish', d.material.finish, Object.entries(FINISHES).map(([k, f]) => [k, f.name]),
-      v => { d.material.finish = v; rebuildOne(d.id); commit() })
+      v => { d.material.finish = v; if (METALS[v]) d.material.color = METALS[v].color; rebuildOne(d.id); commit() })
+    if (d.relief) row('<p class="note">Has relief: open ✎ Edit shape → Relief to paint more, change the patina or the relief layers.</p>')
     if (d.material.texture) {
       num('Fabric repeat', 'prop-texscale', d.material.texScale, 0.5, v => { d.material.texScale = Math.max(0.1, v); rebuildOne(d.id); commit() })
       row('<button id="prop-remove-texture" class="text">Remove fabric image</button>').addEventListener('click', () => { d.material.texture = null; rebuildOne(d.id); commit() })
@@ -1076,7 +1203,7 @@ export function mount(ctx) {
   function refreshStatus() {
     if (!visible) return
     $('zoomLabel').textContent = VIEWS[viewName]
-    const n = descs.filter(d => d.type !== 'light').length, l = descs.length - n
+    const n = descs.filter(solid).length, l = descs.filter(d => d.type === 'light').length
     $('sizeLabel').textContent = `3D · ${n} object${n === 1 ? '' : 's'}${l ? ` · ${l} light${l === 1 ? '' : 's'}` : ''}`
     $('cursorLabel').textContent = LIGHTING[settings.lighting] + ' lighting'
   }
@@ -1084,16 +1211,26 @@ export function mount(ctx) {
   // ---- editing
   function duplicate() {
     if (!selected.length) return
-    const copies = selected.map(id => {
+    const copy = (id, shift) => {
       const d = JSON.parse(JSON.stringify(descs.find(x => x.id === id)))
-      d.id = uid(); d.name = nameFor(d.name.replace(/ \d+$/, '')); d.position[0] += 20
+      d.id = uid(); d.name = nameFor(d.name.replace(/ \d+$/, '')); d.position[0] += shift
+      if (d.type === 'folder') d.children = d.children.map(c => copy(c, 0))   // a folder's copy holds copies
       descs.push(d); return d.id
+    }
+    const copies = selected.map(id => {
+      const id2 = copy(id, 20), f = folderOf(id)
+      if (f && descs.find(x => x.id === id2).type !== 'folder') f.children.push(id2)
+      return id2
     })
     rebuildAll(); select(copies); commit()
   }
   function removeSelected() {
     if (!selected.length) return
-    descs = descs.filter(d => !selected.includes(d.id))
+    const gone = new Set(selected)
+    for (const d of descs) if (d.type === 'folder' && gone.has(d.id)) for (const c of d.children) gone.add(c)   // a folder goes with its contents
+    for (const d of descs) if (d.type === 'folder') d.children = d.children.filter(c => !gone.has(c))
+    for (const id of gone) relief.forget(id)
+    descs = descs.filter(d => !gone.has(d.id))
     selected = []; rebuildAll(); commit()
   }
 
@@ -1105,7 +1242,7 @@ export function mount(ctx) {
 
   function setColor(css) {
     const ds = selected.map(id => descs.find(x => x.id === id)).filter(d => d && d.type !== 'light')
-    for (const d of ds) { d.material.color = css; rebuildOne(d.id) }
+    for (const d of ds) { d.material.color = css; rebuildOne(d.id) }   // (relief colours follow: the colour map is made from it)
     if (ds.length) commit()
     renderTools()
   }
@@ -1148,6 +1285,7 @@ export function mount(ctx) {
     if (mod && key === 'z') { ev.preventDefault(); ev.shiftKey ? redo() : undo(); return true }
     if (mod && key === 'y') { ev.preventDefault(); redo(); return true }
     if (mod && key === 'd') { ev.preventDefault(); duplicate(); return true }
+    if (mod && key === 'g') { ev.preventDefault(); groupSelected(); return true }
     if (mod && key === 't') { ev.preventDefault(); setTool('move'); return true }
     if (mod) return false
     if (ev.shiftKey && key === 'a') { ev.preventDefault(); toggleMenu(); return true }
@@ -1183,6 +1321,11 @@ export function mount(ctx) {
     select: ids => { selected = ids; refreshSelection() },
     frame: () => frame(),
     refresh: () => { renderOptions(); refreshPanels(); refreshSelection() },
+    refreshOptions: () => renderOptions(),
+    relief,
+    motifs: () => settings.motifs || [],
+    addMotif: m => { settings.motifs = [...(settings.motifs || []), m]; commit() },
+    pick2DStamp: () => ctx.pick2DStamp(),
     navigating: () => spaceHeld || ['orbit', 'pan', 'dolly'].includes(tool),
   })
 
@@ -1193,11 +1336,14 @@ export function mount(ctx) {
   } catch (_) { /* nothing saved, or storage blocked */ }
   rebuildAll()
   current = snapshot()
+  // Relief maps are kept in IndexedDB; draw again once they're back.
+  const kept = referencedKeys(current)
+  if (kept.size) restorePersisted(kept).then(() => { rebuildAll(); refreshPanels() })
 
   // For automated checks.
   window.drampt3d = { descs: () => descs, settings: () => settings, objects, select, setTool, setView, addPrimitive, addDressForm,
     addFromDrawing, addLight, addLoft, undo, redo, frame, toGlb, renderer, scene, camera: () => camera, gizmo,
-    edit: () => edit, exportFile, importFile }
+    edit: () => edit, exportFile, importFile, relief, groupSelected, rebuildAll, commit, isolate: id => isolate(descs.find(d => d.id === id)), moveToFolder }
 
   return { show, hide, resize, renderTools, renderOptions, keydown, keyup, setColor, pasteImage, toPngBlob, toSvg, toGlb, hasContent, placeFrame,
     exportFile, importPicker }

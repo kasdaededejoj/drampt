@@ -2,13 +2,15 @@
 //
 // Tabs (only those that suit the object): Curves (the 2D outline or profile it was
 // built from, edited on the object), Points (a cage of control points over a smooth
-// surface), Sculpt (brushes that push the surface under the cursor) and Deform
-// (sliders: taper, flare, bend, twist, pinch). The studio hands this module what it
+// surface), Sculpt (brushes that push the surface under the cursor), Deform
+// (sliders: taper, flare, bend, twist, pinch) and Relief (raised and chased ornament,
+// painted with stamp brushes; see relief3d.js). The studio hands this module what it
 // needs through `api`; this module never touches the scene list directly.
 
 import * as THREE from 'three'
 import { cageFor, subdivide, cageEdges, extrudeFaces, loopCut, deleteFaces, mergePoints, edgeKey,
   applyDeformers, sculptGeometry, packOffsets, unpackOffsets, samplePath, pathFromPoints, splitSegment } from './shape3d.js'
+import { MOTIFS, METALS, DETAILS, motif, motifSinks, motifPreview, motifFromCanvas, makeFrame } from './relief3d.js'
 
 const ACCENT = 0x3b8cf6, SHARP = 0xff8a1f
 const DEFORMERS = { taper: 'Taper', flare: 'Flare', bend: 'Bend', twist: 'Twist', pinch: 'Pinch / Bulge' }
@@ -19,11 +21,18 @@ const BRUSHES = [
 ]
 
 export function tabsFor(type) {
-  if (['box', 'sphere', 'cylinder', 'cone', 'torus', 'plane', 'capsule'].includes(type)) return ['points', 'sculpt', 'deform']
-  if (['extrude', 'inflate', 'revolve'].includes(type)) return ['curves', 'sculpt', 'deform']
-  return ['sculpt', 'deform']   // dress form, loft, imported
+  if (['box', 'sphere', 'cylinder', 'cone', 'torus', 'plane', 'capsule'].includes(type)) return ['points', 'sculpt', 'deform', 'relief']
+  if (['extrude', 'inflate', 'revolve'].includes(type)) return ['curves', 'sculpt', 'deform', 'relief']
+  return ['sculpt', 'deform', 'relief']   // dress form, loft, imported
 }
-const TAB_NAMES = { curves: 'Curves', points: 'Points', sculpt: 'Sculpt', deform: 'Deform' }
+const TAB_NAMES = { curves: 'Curves', points: 'Points', sculpt: 'Sculpt', deform: 'Deform', relief: 'Relief' }
+
+// Relief brushes: [id, name, default size (px), default spacing (% of the size)]
+const RELIEF_BRUSHES = [
+  ['stamp', 'Stamp', 40, 70], ['border', 'Border', 18, 100], ['engrave', 'Engrave', 5, 15],
+  ['emboss', 'Emboss', 50, 20], ['ground', 'Ground', 40, 50], ['smooth', 'Smooth', 40, 25], ['erase', 'Erase', 40, 25],
+]
+const RB = Object.fromEntries(RELIEF_BRUSHES.map(([id, name, size, spacing]) => [id, { name, size, spacing }]))
 
 export function createEditMode(api) {
   const { canvas } = api
@@ -44,6 +53,10 @@ export function createEditMode(api) {
     brush: 'grab', radius: 60, strength: 50, falloff: 'smooth', sculptSym: true, showMesh: false, session: null,
     // Curves
     curveSel: null,
+    // Relief
+    rbrush: 'stamp', rsize: Object.fromEntries(RELIEF_BRUSHES.map(([id, , size]) => [id, size])),
+    rspacing: Object.fromEntries(RELIEF_BRUSHES.map(([id, , , sp]) => [id, sp])),
+    rdepth: 60, rmotif: 'rosette', rsink: false, rfollow: true, rangle: 0, rsoft: 0, rsym: true, rgap: 110,
   }
   const dimmed = new Map()
 
@@ -82,14 +95,16 @@ export function createEditMode(api) {
   // ---- enter / leave
   function enter(id) {
     const d = api.descs().find(x => x.id === id)
-    if (!d || d.type === 'light' || d.locked) return
+    if (!d || d.type === 'light' || d.type === 'folder' || d.locked) return
     if (ed.active) leave(true)
-    Object.assign(ed, { active: true, id, tab: tabsFor(d.type)[0], sel: new Set(), session: null, curveSel: null, working: null })
+    const first = d.relief ? 'relief' : tabsFor(d.type)[0]
+    Object.assign(ed, { active: true, id, tab: first, sel: new Set(), session: null, curveSel: null, working: null })
     d.shape ??= {}
     api.select([id], true)
     dimOthers()
     api.frame()
-    enterTab(tabsFor(d.type)[0])
+    if (d.relief) api.rebuildOne(id, true)   // relief shows while its tab is open, and outside Edit mode
+    enterTab(first)
     api.say(`Editing ${d.name}. Double-click empty space, press Esc or click ✓ Done to finish.`)
   }
 
@@ -99,6 +114,7 @@ export function createEditMode(api) {
     ed.active = false
     overlay.clear(); ring.visible = false
     undim()
+    if (desc()?.relief) api.rebuildOne(ed.id, true)
     api.refresh()
     if (!quiet) api.say('Done editing.')
   }
@@ -106,7 +122,7 @@ export function createEditMode(api) {
   function dimOthers() {
     undim()
     for (const [id, o] of api.objects) {
-      if (id === ed.id) continue
+      if (id === ed.id || o.userData.folder) continue   // (a folder's objects are dimmed on their own)
       o.traverse(c => {
         if (!c.isMesh) return
         dimmed.set(c, { transparent: c.material.transparent, opacity: c.material.opacity, pick: c.raycast })
@@ -123,9 +139,12 @@ export function createEditMode(api) {
 
   function enterTab(tab) {
     endSculpt()
+    const was = ed.tab
     ed.tab = tab
     ed.sel = new Set()
-    if (tab === 'sculpt') startSculpt()
+    // Points, Curves and Sculpt work on the plain surface; the relief comes back with its tab.
+    if (desc()?.relief && (was === 'relief') !== (tab === 'relief')) api.rebuildOne(ed.id, true)
+    if (tab === 'sculpt' && !ed.session) startSculpt()   // (the rebuild may have started it)
     drawOverlay(); api.refresh()
   }
 
@@ -442,7 +461,7 @@ export function createEditMode(api) {
   }
 
   function surfaceHit(ev) {
-    const m = mesh(); if (!m || !ed.session) return null
+    const m = mesh(); if (!m || (!ed.session && ed.tab !== 'relief')) return null
     raycaster.setFromCamera(ndc(ev), api.camera())
     return raycaster.intersectObject(m, false)[0] || null
   }
@@ -459,10 +478,12 @@ export function createEditMode(api) {
     const n = hit.face.normal.clone().transformDirection(mesh().matrixWorld)
     ring.position.copy(hit.point).addScaledVector(n, 0.2)
     ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n)
-    ring.scale.setScalar(ed.radius * pxSize(hit.point))
+    ring.scale.setScalar(brushPx() * pxSize(hit.point))
     ring.material.opacity = drag ? 1 : 0.8
     ring.visible = true; api.invalidate()
   }
+
+  const brushPx = () => ed.tab === 'relief' ? ed.rsize[ed.rbrush] : ed.radius
 
   const fall = t => ed.falloff === 'linear' ? 1 - t : ed.falloff === 'sharp' ? (1 - t) ** 3 : (1 - t * t) ** 2
 
@@ -561,32 +582,180 @@ export function createEditMode(api) {
     api.commit({ keepGeometry: true })
   }
 
+  // ---- relief
+  // The object's relief record, made on the first stroke: the frame is the surface as it is now.
+  function ensureRelief() {
+    const d = desc()
+    if (d.relief) return d.relief
+    d.relief = { size: 2048, frame: makeFrame(mesh().geometry), patina: 60, active: 0,
+      layers: [{ id: `L${Date.now().toString(36)}`, name: 'Relief 1', data: null, opacity: 100, visible: true, sunk: false }] }
+    api.rebuildOne(d.id, true)
+    return d.relief
+  }
+
+  const customMotifs = () => api.motifs()
+
+  // What one dab of the current brush does (see relief3d.js stamp()).
+  function reliefBrush(stroke, dir) {
+    const r = stroke.rLocal, depth = (ed.rdepth / 100) * stroke.pressure, k = ed.rbrush
+    if (k === 'stamp' || k === 'border') {
+      return { kind: 'stamp', motif: motif(ed.rmotif, ed.rsoft, customMotifs()), radius: r, amount: depth * r * 0.35,
+        dir, fixedAngle: ed.rfollow && dir ? undefined : ed.rangle * Math.PI / 180, sink: ed.rsink !== stroke.alt }
+    }
+    if (k === 'engrave') return { kind: 'groove', radius: r, amount: depth * r * 0.6 }
+    if (k === 'emboss') return { kind: 'swell', radius: r, amount: depth * r * 0.35, sink: stroke.alt }
+    if (k === 'ground') return { kind: 'ground', radius: r, amount: depth * r * 0.12, strength: 0.6 }
+    return { kind: k, radius: r, strength: depth }
+  }
+
+  // One dab at a local point, and its mirror image with X symmetry.
+  function dab(stroke, p, n, dir) {
+    const b = reliefBrush(stroke, dir ? dir.toArray() : null)
+    api.relief.stamp(stroke.st, p, n, b)
+    if (ed.rsym && Math.abs(p.x) > 1e-3) {
+      const mb = { ...b, flip: true, dir: b.dir ? [-b.dir[0], b.dir[1], b.dir[2]] : null,
+        fixedAngle: b.fixedAngle === undefined ? undefined : Math.PI - b.fixedAngle }
+      api.relief.stamp(stroke.st, new THREE.Vector3(-p.x, p.y, p.z), new THREE.Vector3(-n.x, n.y, n.z), mb)
+    }
+  }
+
+  function localHit(hit, inv) {
+    const p = hit.point.clone().applyMatrix4(inv)
+    const n = hit.face.normal.clone()
+    return { p, n }
+  }
+
+  function reliefDown(ev) {
+    let hit = surfaceHit(ev); if (!hit) return
+    if (!desc().relief) { ensureRelief(); hit = surfaceHit(ev); if (!hit) return }
+    const m = mesh(), inv = m.matrixWorld.clone().invert()
+    const { p, n } = localHit(hit, inv)
+    const stroke = { kind: 'relief', inv, st: api.relief.beginStroke(desc()), moved: false, alt: ev.altKey,
+      rLocal: ed.rsize[ed.rbrush] * pxSize(hit.point) / (m.matrixWorld.getMaxScaleOnAxis() + 1e-9),
+      pressure: ev.pointerType === 'pen' ? Math.max(0.1, ev.pressure) : 1, last: p, pending: null }
+    drag = stroke
+    // Stamps that follow the stroke wait for its direction; a click alone stamps upright.
+    if ((ed.rbrush === 'stamp' || ed.rbrush === 'border') && ed.rfollow) stroke.pending = { p, n }
+    else dab(stroke, p, n, null)
+    api.relief.show(stroke.st); api.invalidate()
+  }
+
+  function reliefMove(ev) {
+    const hit = surfaceHit(ev); placeRing(hit)
+    if (!hit) return
+    const { p, n } = localHit(hit, drag.inv)
+    const step = Math.max(drag.rLocal * 2 * (ed.rspacing[ed.rbrush] / 100), drag.rLocal * 0.08)
+    const seg = p.clone().sub(drag.last), len = seg.length()
+    if (len < step) return
+    const dir = seg.clone().normalize()
+    if (drag.pending) { dab(drag, drag.pending.p, drag.pending.n, dir); drag.pending = null }
+    let at = drag.last.clone()
+    for (let t = step; t <= len + 1e-6; t += step) { at = drag.last.clone().addScaledVector(dir, t); dab(drag, at, n, dir) }
+    drag.last = at
+    drag.moved = true
+    api.relief.show(drag.st); api.invalidate()
+  }
+
+  function reliefUp(stroke) {
+    if (stroke.pending) dab(stroke, stroke.pending.p, stroke.pending.n, null)
+    if (api.relief.endStroke(stroke.st, desc())) api.commit()
+    api.invalidate()
+  }
+
+  function wrapPattern() {
+    const d = desc(); if (!d) return
+    ensureRelief()
+    const m = mesh(), box = new THREE.Box3().setFromObject(m), centre = box.getCenter(new THREE.Vector3())
+    const r = ed.rsize.stamp * pxSize(centre) / (m.matrixWorld.getMaxScaleOnAxis() + 1e-9)
+    api.relief.wrap(d, { kind: 'stamp', motif: motif(ed.rmotif, ed.rsoft, customMotifs()), radius: r, amount: (ed.rdepth / 100) * r * 0.35,
+      fixedAngle: ed.rangle * Math.PI / 180, sink: ed.rsink }, ed.rgap / 100)
+    api.commit(); api.invalidate()
+    api.say('Pattern wrapped over the whole object on this relief layer. Erase, or add a layer, to keep parts plain.')
+  }
+
+  async function useDrawingAsStamp() {
+    const picked = await api.pick2DStamp()
+    if (!picked) { api.say('Select a drawing in 2D first (Move tool, V), then come back and press Use 2D drawing.'); return }
+    const m = motifFromCanvas(picked.canvas, picked.name)
+    api.addMotif(m)
+    ed.rmotif = m.id; ed.rbrush = ed.rbrush === 'border' ? 'border' : 'stamp'
+    api.refresh(); api.say(`"${m.name}" is a stamp now: press it onto the surface.`)
+  }
+
+  // ---- brush size on the surface: Alt + right-drag (Sculpt and Relief), as in 2D
+  // Up and down: the radius; left and right: Strength (Sculpt) or Depth (Relief). Esc puts them back.
+  let resizing = null
+  function resizeStart(ev) {
+    const hit = surfaceHit(ev)
+    const isRelief = ed.tab === 'relief'
+    const start = isRelief ? { size: ed.rsize[ed.rbrush], side: ed.rdepth } : { size: ed.radius, side: ed.strength }
+    const hud = document.createElement('div'); hud.id = 'brushHud'
+    canvas.parentElement.appendChild(hud)
+    resizing = { from: [ev.clientX, ev.clientY], start, isRelief, hud, xy: evXY(ev) }
+    if (hit) placeRing(hit)
+    resizeShow()
+  }
+  function resizeMove(ev) {
+    const { from, start, isRelief } = resizing
+    const size = Math.max(isRelief ? 1 : 4, Math.min(400, Math.round(start.size * 2 ** ((from[1] - ev.clientY) / 150))))
+    const side = Math.max(1, Math.min(100, Math.round(start.side + (ev.clientX - from[0]) / 2)))
+    if (isRelief) { ed.rsize[ed.rbrush] = size; ed.rdepth = side } else { ed.radius = size; ed.strength = side }
+    resizeShow()
+  }
+  function resizeShow() {
+    const r = resizing, size = r.isRelief ? ed.rsize[ed.rbrush] : ed.radius
+    r.hud.textContent = r.isRelief ? `Size ${size} px · Depth ${ed.rdepth} %` : `Radius ${size} px · Strength ${ed.strength} %`
+    Object.assign(r.hud.style, { left: `${canvas.offsetLeft + r.xy.x + size + 12}px`, top: `${canvas.offsetTop + r.xy.y - 12}px` })
+    if (ring.visible) ring.scale.setScalar(size * pxSize(ring.position))
+    api.invalidate(); api.refreshOptions()
+  }
+  function resizeEnd(cancel) {
+    const r = resizing; if (!r) return
+    if (cancel) { if (r.isRelief) { ed.rsize[ed.rbrush] = r.start.size; ed.rdepth = r.start.side } else { ed.radius = r.start.size; ed.strength = r.start.side } }
+    r.hud.remove(); resizing = null
+    api.refresh(); api.say(cancel ? 'Brush size put back.' : 'Brush size set.')
+  }
+
   // ---- canvas events (only while editing; the studio's own handlers stand aside)
+  // Alt + right-drag is caught first, before the view's orbit (which also uses the right button).
+  canvas.addEventListener('pointerdown', ev => {
+    if (!ed.active || !(ed.tab === 'sculpt' || ed.tab === 'relief') || !ev.altKey) return
+    if (!(ev.button === 2 || (ev.buttons & 2) === 2 || ev.ctrlKey || ev.shiftKey)) return
+    ev.preventDefault(); ev.stopImmediatePropagation()
+    try { canvas.setPointerCapture(ev.pointerId) } catch (_) { /* fine */ }
+    resizeStart(ev)
+  }, { capture: true })
   canvas.addEventListener('pointerdown', ev => {
     if (!ed.active || ev.button !== 0 || api.navigating()) return
+    if (resizing) return
     if (ed.tab === 'points') pointsDown(ev)
     else if (ed.tab === 'curves') curvesDown(ev)
     else if (ed.tab === 'sculpt') sculptDown(ev)
-    if (drag || ed.tab === 'sculpt') { try { canvas.setPointerCapture(ev.pointerId) } catch (_) { /* fine */ } }
+    else if (ed.tab === 'relief') reliefDown(ev)
+    if (drag || ed.tab === 'sculpt' || ed.tab === 'relief') { try { canvas.setPointerCapture(ev.pointerId) } catch (_) { /* fine */ } }
   })
   canvas.addEventListener('pointermove', ev => {
     if (!ed.active) return
-    if (ed.tab === 'sculpt' && !drag) placeRing(surfaceHit(ev))
+    if (resizing) { resizeMove(ev); return }
+    if ((ed.tab === 'sculpt' || ed.tab === 'relief') && !drag) placeRing(surfaceHit(ev))
     if (!drag) return
     if (drag.kind === 'points') pointsMove(ev)
     else if (drag.kind === 'curve') curvesMove(ev)
     else if (drag.kind === 'sculpt') sculptMove(ev)
+    else if (drag.kind === 'relief') reliefMove(ev)
   })
-  const up = () => {
+  const up = ev => {
+    if (resizing) { resizeEnd(ev?.type === 'pointercancel'); return }
     if (!ed.active || !drag) return
     const d = drag; drag = null
     if (d.kind === 'points' && d.moved) commitCage(ed.working)
     if (d.kind === 'curve' && d.moved) applyCurve(true)
     if (d.kind === 'sculpt') sculptUp(d)
+    if (d.kind === 'relief') reliefUp(d)
   }
   canvas.addEventListener('pointerup', up)
   canvas.addEventListener('pointercancel', up)
-  canvas.addEventListener('pointerleave', () => { if (ed.active && ed.tab === 'sculpt' && !drag) placeRing(null) })
+  canvas.addEventListener('pointerleave', () => { if (ed.active && (ed.tab === 'sculpt' || ed.tab === 'relief') && !drag) placeRing(null) })
 
   // Double-click: an anchor toggles corner/smooth; empty space leaves Edit mode.
   function dblclick(ev) {
@@ -655,7 +824,12 @@ export function createEditMode(api) {
   function keydown(ev) {
     if (!ed.active) return false
     const key = ev.key, lower = key.toLowerCase(), mod = ev.metaKey || ev.ctrlKey
+    if (resizing) { ev.preventDefault(); if (key === 'Escape') resizeEnd(true); return true }
     if (key === 'Escape' || (key === 'Tab' && !mod)) { ev.preventDefault(); leave(); return true }
+    if (ed.tab === 'relief' && !mod && (key === '[' || key === ']')) {
+      ed.rsize[ed.rbrush] = Math.max(1, Math.min(400, Math.round(ed.rsize[ed.rbrush] * (key === ']' ? 1.2 : 1 / 1.2)) + (key === ']' ? 1 : 0)))
+      api.refresh(); return true
+    }
     if (ed.tab === 'points') {
       if (!mod && ['1', '2', '3'].includes(key)) { ops.setMode(['points', 'edges', 'faces'][Number(key) - 1]); return true }
       if (!mod && lower === 'e' && ev.shiftKey) { ops.crease(1); return true }
@@ -730,6 +904,28 @@ export function createEditMode(api) {
       btn('sculpt-xsym', '⟷ X symmetry', 'Sculpt both sides at once', () => { ed.sculptSym = !ed.sculptSym; api.refresh() }, ed.sculptSym)
       btn('sculpt-mesh', 'Show mesh', 'Show the surface wireframe', () => { ed.showMesh = !ed.showMesh; drawOverlay(); api.refresh() }, ed.showMesh)
     }
+    if (ed.tab === 'relief') {
+      const brushes = add('<div class="seg" role="group" aria-label="Relief brush"></div>')
+      for (const [b, label] of RELIEF_BRUSHES) {
+        const el = document.createElement('button'); el.id = `relief-${b}`; el.textContent = label
+        el.title = { stamp: 'Press a motif where you click or drag (repoussé punch)', border: 'Repeat a motif end to end along the stroke (beading, scroll bands)',
+          engrave: 'Cut a fine groove (chasing, liner)', emboss: 'Raise a soft area (Alt: lower it)', ground: 'Punch a fine matted texture (matting punch)',
+          smooth: 'Soften the relief', erase: 'Remove relief' }[b]
+        el.setAttribute('aria-pressed', String(ed.rbrush === b)); el.addEventListener('click', () => { ed.rbrush = b; api.refresh() }); brushes.appendChild(el)
+      }
+      const slider = (id, label, value, min, max, unit, fn) => {
+        const el = add(`<label for="${id}">${label} <input type="range" id="${id}" min="${min}" max="${max}" value="${value}"><span class="val">${value}${unit}</span></label>`)
+        const input = el.querySelector('input'), val = el.querySelector('.val')
+        input.addEventListener('input', () => { fn(Number(input.value)); val.textContent = `${input.value}${unit}` })
+      }
+      slider('relief-size', 'Size', ed.rsize[ed.rbrush], 1, 300, 'px', v => { ed.rsize[ed.rbrush] = v })
+      slider('relief-depth', ed.rbrush === 'smooth' || ed.rbrush === 'erase' ? 'Strength' : 'Depth', ed.rdepth, 1, 100, '%', v => { ed.rdepth = v })
+      slider('relief-spacing', 'Spacing', ed.rspacing[ed.rbrush], 5, 300, '%', v => { ed.rspacing[ed.rbrush] = v })
+      if (ed.rbrush === 'stamp' || ed.rbrush === 'border') {
+        btn('relief-sink', ed.rsink ? 'Sunk' : 'Raised', 'Raised (pushed out) or sunk (pressed in); Alt swaps while you paint', () => { ed.rsink = !ed.rsink; api.refresh() }, ed.rsink)
+      }
+      btn('relief-xsym', '⟷ X symmetry', 'Mirror every stamp across the centre', () => { ed.rsym = !ed.rsym; api.refresh() }, ed.rsym)
+    }
     if (ed.tab === 'curves') {
       btn('curve-corner', 'Corner ⇄ Smooth', 'Switch the selected point between a pointy corner and a smooth curve (or double-click it)',
         () => { if (ed.curveSel === null) { api.say('Click a point on the outline first.'); return } guardSculpt().then(ok => ok && toggleCorner(ed.curveSel)) })
@@ -744,7 +940,8 @@ export function createEditMode(api) {
 
   function hint() {
     if (ed.tab === 'points') return 'Drag points, edges or faces. Orange edges are sharp. Right-drag orbits.'
-    if (ed.tab === 'sculpt') return 'Drag on the surface. Alt reverses, Shift smooths, [ and ] resize. Stylus pressure sets strength.'
+    if (ed.tab === 'sculpt') return 'Drag on the surface. Alt reverses, Shift smooths, [ and ] resize; Alt + right-drag sizes the brush. Stylus pressure sets strength.'
+    if (ed.tab === 'relief') return 'Paint ornament on the surface. Pick a motif, finish and patina in Properties. Alt reverses; [ and ] or Alt + right-drag size the brush; stylus pressure sets depth.'
     if (ed.tab === 'curves') return 'Drag points and handles; Alt-drag a handle for a corner; double-click a point for corner ⇄ smooth; click the line to add a point; Delete removes one.'
     return 'Stack deformers; each bends the whole form. Changes apply live.'
   }
@@ -770,6 +967,7 @@ export function createEditMode(api) {
         delete d.shape.sculpt; ed.session = null; api.rebuildOne(d.id); api.commit(); enterTab('sculpt')
       })
     }
+    if (ed.tab === 'relief') renderReliefProperties(d, row)
     if (ed.tab === 'curves') {
       row(`<p class="note">${ensurePath().segments.length} points on the outline. ${ed.curveSel === null ? 'Click a point to select it.' : `Point ${ed.curveSel + 1} selected.`}</p>`)
     }
@@ -805,6 +1003,83 @@ export function createEditMode(api) {
     }
   }
 
+  // Relief in Properties: motif, the look (finish, patina, detail) and the relief layers.
+  function renderReliefProperties(d, row) {
+    const r = d.relief
+    const sub = t => row(`<h4>${t}</h4>`)
+    sub('Motif')
+    const grid = row('<div class="motifs" role="group" aria-label="Motif"></div>')
+    const all = [...MOTIFS, ...customMotifs().map(m => [m.id, m.name])]
+    for (const [id, name] of all) {
+      const b = document.createElement('button'); b.id = `motif-${id}`; b.title = name; b.setAttribute('aria-label', name)
+      b.setAttribute('aria-pressed', String(ed.rmotif === id))
+      b.innerHTML = `<img alt="" src="${motifPreview(motif(id, 0, customMotifs()))}"><span>${escapeHtml(name)}</span>`
+      b.addEventListener('click', () => { ed.rmotif = id; if (motifSinks(id) !== ed.rsink && MOTIFS.some(([m]) => m === id)) ed.rsink = motifSinks(id); if (!['stamp', 'border'].includes(ed.rbrush)) ed.rbrush = 'stamp'; api.refresh() })
+      grid.appendChild(b)
+    }
+    row('<button id="relief-use-drawing" class="text" title="Turn the drawing selected in 2D into a stamp">Use 2D drawing as stamp</button>').addEventListener('click', useDrawingAsStamp)
+    const follow = row(`<label class="prop" for="relief-follow"><span>Turn with the stroke</span><input type="checkbox" id="relief-follow" ${ed.rfollow ? 'checked' : ''}></label>`)
+    follow.querySelector('input').addEventListener('change', e => { ed.rfollow = e.target.checked; api.refresh() })
+    const range = (id, label, value, min, max, unit, fn) => {
+      const el = row(`<label class="prop" for="${id}"><span>${label}</span><input type="range" id="${id}" min="${min}" max="${max}" value="${value}"><span class="val">${value}${unit}</span></label>`)
+      const input = el.querySelector('input'), val = el.querySelector('.val')
+      input.addEventListener('input', () => { val.textContent = `${input.value}${unit}`; fn(Number(input.value), false) })
+      input.addEventListener('change', () => fn(Number(input.value), true))
+    }
+    if (!ed.rfollow) range('relief-angle', 'Angle', ed.rangle, -180, 180, '°', v => { ed.rangle = v })
+    range('relief-soft', 'Softness', ed.rsoft, 0, 100, '%', v => { ed.rsoft = v })
+    range('relief-gap', 'Pattern spacing', ed.rgap, 60, 300, '%', v => { ed.rgap = v })
+    row('<button id="relief-wrap" class="text" title="Tile the motif over the whole object, in brick rows">Wrap pattern</button>').addEventListener('click', wrapPattern)
+
+    sub('Look')
+    const fin = row(`<label class="prop" for="relief-finish"><span>Metal</span><select id="relief-finish"><option value="">Keep current finish</option>${Object.entries(METALS).map(([k, m]) => `<option value="${k}">${m.name}</option>`).join('')}</select></label>`)
+    const fs = fin.querySelector('select'); fs.value = METALS[d.material.finish] ? d.material.finish : ''
+    fs.addEventListener('change', () => { if (!fs.value) return; d.material.finish = fs.value; d.material.color = METALS[fs.value].color; api.rebuildOne(d.id, true); api.commit(); api.refresh() })
+    const setPatina = (v, done) => { ensureRelief().patina = v; if (done) { api.rebuildOne(d.id, true); api.commit() } }
+    range('relief-patina', 'Patina', r?.patina ?? 60, 0, 100, '%', setPatina)
+    const det = row(`<label class="prop" for="relief-detail"><span>Detail</span><select id="relief-detail">${DETAILS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`)
+    const ds = det.querySelector('select'); ds.value = String(r?.size ?? 2048)
+    ds.addEventListener('change', () => { ensureRelief().size = Number(ds.value); api.rebuildOne(d.id, true); api.commit(); api.refresh() })
+
+    sub('Relief layers')
+    if (!r) { row('<p class="note">Paint on the object to start its first relief layer.</p>'); return }
+    const list = row('<ul class="reliefLayers"></ul>')
+    r.layers.slice().reverse().forEach(layer => {
+      const i = r.layers.indexOf(layer)
+      const li = document.createElement('li'); li.className = i === r.active ? 'active' : ''
+      li.innerHTML = `<input type="checkbox" class="rl-vis" aria-label="Show" ${layer.visible !== false ? 'checked' : ''}><span class="name"></span>
+        <select class="rl-sign" aria-label="Raised or sunk"><option value="raised">Raised</option><option value="sunk">Sunk</option></select>
+        <input type="range" class="rl-opacity" min="0" max="100" value="${layer.opacity ?? 100}" aria-label="Opacity">
+        <button class="text rl-clear" title="Clear this layer">Clear</button>`
+      li.querySelector('.name').textContent = layer.name
+      li.querySelector('.rl-sign').value = layer.sunk ? 'sunk' : 'raised'
+      const change = () => { api.rebuildOne(d.id, true); api.commit(); api.refresh() }
+      li.addEventListener('click', ev => { if (ev.target.closest('input,select,button')) return; r.active = i; api.refresh() })
+      li.querySelector('.rl-vis').addEventListener('change', e => { layer.visible = e.target.checked; change() })
+      li.querySelector('.rl-sign').addEventListener('change', e => { layer.sunk = e.target.value === 'sunk'; change() })
+      li.querySelector('.rl-opacity').addEventListener('change', e => { layer.opacity = Number(e.target.value); change() })
+      li.querySelector('.rl-clear').addEventListener('click', () => { layer.data = null; change() })
+      li.querySelector('.name').addEventListener('dblclick', () => {
+        const input = document.createElement('input'); input.value = layer.name; input.setAttribute('aria-label', 'Relief layer name')
+        li.querySelector('.name').replaceWith(input); input.focus(); input.select()
+        input.addEventListener('blur', () => { const v = input.value.trim(); if (v) layer.name = v; api.commit(); api.refresh() })
+        input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur() })
+      })
+      list.appendChild(li)
+    })
+    const buttons = row('<div class="rowButtons"></div>')
+    const mk = (id, label, fn) => { const b = document.createElement('button'); b.id = id; b.className = 'text'; b.textContent = label; b.addEventListener('click', fn); buttons.appendChild(b) }
+    mk('relief-layer-add', '＋ Layer', () => {
+      r.layers.push({ id: `L${Date.now().toString(36)}`, name: `Relief ${r.layers.length + 1}`, data: null, opacity: 100, visible: true, sunk: false })
+      r.active = r.layers.length - 1; api.rebuildOne(d.id, true); api.commit(); api.refresh()
+    })
+    mk('relief-layer-delete', 'Delete layer', () => {
+      if (r.layers.length === 1) { r.layers[0].data = null } else { r.layers.splice(r.active, 1); r.active = Math.max(0, r.active - 1) }
+      api.rebuildOne(d.id, true); api.commit(); api.refresh()
+    })
+    row(`<p class="note">Painting goes on the highlighted layer. ${r.size}² map${api.relief.surface(d.id)?.missing ? ' · some layers are still loading' : ''}.</p>`)
+  }
+
   const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 
   // Keep the overlay on the mesh as the object moves, and refresh after rebuilds.
@@ -825,6 +1100,6 @@ export function createEditMode(api) {
 
   return {
     get active() { return ed.active }, get id() { return ed.id }, get tab() { return ed.tab }, state: ed,
-    enter, leave, enterTab, dblclick, keydown, renderOptions, renderProperties, beforeRender, afterRebuild, ops,
+    enter, leave, enterTab, dblclick, keydown, renderOptions, renderProperties, beforeRender, afterRebuild, ops, wrapPattern,
   }
 }
