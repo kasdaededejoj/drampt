@@ -114,6 +114,22 @@ claude plugin install drampt --marketplace kasdaededejoj/drampt
 
 In the Claude desktop app, where `/plugin` does not run: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `kasdaededejoj/drampt`, then **Add plugin**. A plugin installed from a terminal at user scope also loads in the desktop app's Code tab.
 
+If the repository is private, only people invited to it on GitHub can install drampt, and their computer needs a GitHub login for git (an SSH key, or `gh auth login` then `gh auth setup-git`): the install doesn't ask for one.
+
+### Updating
+
+When a new version is released, fetch the marketplace and update the plugin:
+
+```bash
+claude plugin marketplace update drampt
+```
+
+```bash
+claude plugin update drampt@drampt
+```
+
+Then run `/reload-plugins` in an open session, or start a new one.
+
 ### Requirements
 
 - Python 3 on your PATH (`python3`, `python` or `py`). It runs the small local server that receives your sheets. macOS with the Xcode command line tools, most Linux systems, and Windows with Python from python.org all have it.
