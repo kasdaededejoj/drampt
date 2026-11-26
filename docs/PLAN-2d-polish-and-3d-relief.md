@@ -1,6 +1,6 @@
 # Plan: 2D polish, and 3D relief detailing (keris-style ornament)
 
-Status: **proposed, waiting for the owner's approval** of the decisions marked ◆. Builds on 0.7.0. Written to be executed by a fresh Claude session (Opus) on branch `claude/determined-planck-u94w9l`, from this file and the code alone. Read `CLAUDE.md` first (screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small).
+Status: **proposed.** Decided by the owner: the always-working transform key is **T**; **X clears the scope in the Scope tool, and Shift+X clears it from any tool**. Still open: Bake to surface (phase 2). Builds on 0.7.0. Written to be executed by a fresh Claude session (Opus) on branch `claude/determined-planck-u94w9l`, from this file and the code alone. Read `CLAUDE.md` first (screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small).
 
 Ships as **0.8.0**. The mobile and tablet plan moves to **0.9.0**; update `CLAUDE.md` and that plan's header.
 
@@ -61,7 +61,7 @@ Today, editing one half of a mirrored pair already updates the other half, becau
 
 Ctrl/Cmd+T already opens Free Transform. But ordinary Chrome and Safari tabs keep it for "new tab" before the page ever sees it, which is the likely reason it seemed missing. Claude's built-in browser may pass it through; test it there.
 - **Keep Ctrl/Cmd+T** for where it works.
-- **◆ Add a second key that always works.** Recommendation: **T** on its own (Photoshop's T is the Type tool, which drampt doesn't have). Alternative: Ctrl/Cmd+Alt+T.
+- **Add T as a second key that always works** (owner's choice). Photoshop's T is the Type tool, which drampt doesn't have.
 - Show both in the Move and Direct Selection hints and the tooltip, and note it in the README.
 
 ### 4. Fewer points: edit a stroke by its core points
@@ -91,7 +91,7 @@ The Layers panel exists: add, delete, reorder, hide, lock, rename, opacity. Add:
 ### 6. X, and what "remove" means elsewhere ◆
 
 X today swaps black and white, as in Adobe apps. To keep that and also give "remove":
-- **◆ Recommendation: in the Scope tool, X (and Delete) clears the scope.** In every other 2D tool X keeps swapping colours. This follows the rule in Blender and Adobe that a removal key works on what the current tool owns.
+- **In the Scope tool, X (and Delete) clears the scope** (owner's choice). In every other 2D tool X keeps swapping colours, as in Adobe apps.
 - Extend the same rule:
 
 | Tool | X or Delete removes |
