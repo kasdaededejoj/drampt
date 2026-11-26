@@ -2,7 +2,7 @@
 
 Status: **proposed.** Decided by the owner: the always-working transform key is **T**; **X clears the scope in the Scope tool, and Shift+X clears it from any tool**. Still open: Bake to surface (phase 2). Builds on 0.7.0. Written to be executed by a fresh Claude session (Opus) on branch `claude/determined-planck-u94w9l`, from this file and the code alone. Read `CLAUDE.md` first (screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small).
 
-Ships as **0.8.0**. The mobile and tablet plan moves to **0.9.0**; update `CLAUDE.md` and that plan's header.
+Ships as **0.8.0**, after `PLAN-release-to-main.md` (0.7.0 on `main`), as its own pull request into `main` (Step 5 of that plan). The mobile and tablet plan follows as 0.9.0.
 
 ## The owner's asks
 
