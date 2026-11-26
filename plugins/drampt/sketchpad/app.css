@@ -93,7 +93,9 @@ input[type="range"] { accent-color: var(--accent); width: 96px; }
 .swatches button:hover { outline: 1px solid #fff; }
 .swatchLabel { color: var(--dim); font-size: 11px; }
 
+#layerOpacity { display: grid; gap: 4px; }
 #layerOpacity label { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+#layerOpacity select { flex: 1; min-width: 0; }
 #layerOpacity input[type="range"] { flex: 1; width: auto; min-width: 0; }
 #layerOpacity span { flex: 0 0 auto; }
 #layerList { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1 1 auto; min-height: 60px;
@@ -103,9 +105,24 @@ input[type="range"] { accent-color: var(--accent); width: 96px; }
 #layerList li button { padding: 2px 4px; width: 24px; display: grid; place-items: center; }
 #layerList li button svg { width: 15px; height: 15px; }
 #layerList li .off { opacity: .3; }
+#layerList li.inside { padding-left: 22px; }
+#layerList li.group { background: #1f1f1f; }
+#layerList li.group.active, #layerList li.active { background: #23395c; }
+#layerList li[data-drop="above"] { box-shadow: inset 0 2px 0 var(--accent); }
+#layerList li[data-drop="below"] { box-shadow: inset 0 -2px 0 var(--accent); }
+#layerList li[data-drop="into"] { box-shadow: inset 0 0 0 2px var(--accent); }
+#layerList li .twisty { width: 16px; padding: 2px 0; font-size: 10px; color: var(--dim); }
+#layerList li .thumb { width: 36px; height: 27px; flex: 0 0 auto; border: 1px solid #3a3a3a; border-radius: 2px; background: #fff; margin: 0 4px 0 2px; }
+#layerList li .folder { width: 36px; flex: 0 0 auto; display: grid; place-items: center; color: var(--dim); margin: 0 4px 0 2px; }
+#layerList li .folder svg { width: 18px; height: 18px; }
+#layerList li .tag { flex: 0 0 auto; font-size: 10px; color: var(--dim); border: 1px solid #3a3a3a; border-radius: 3px; padding: 0 4px; margin-right: 2px; }
+#layerButtons button:disabled { opacity: .35; }
+#brushHud { position: absolute; z-index: 5; pointer-events: none; background: rgba(20, 20, 20, .88); color: #fff;
+  font: 12px/1 var(--font); padding: 6px 8px; border-radius: 4px; white-space: nowrap; border: 1px solid var(--accent); }
 #layerList li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 2px; }
 #layerList li input { flex: 1; min-width: 0; }
-#layerButtons { display: flex; gap: 4px; justify-content: flex-end; }
+#layerButtons { display: flex; flex-wrap: wrap; gap: 3px; justify-content: flex-end; }
+#layerButtons button { padding: 4px 5px; }
 #layerButtons button svg { width: 15px; height: 15px; display: block; }
 
 /* status bar */

@@ -1,6 +1,6 @@
 // drampt PDF export: the 2D sheet as a vector PDF (Illustrator opens it as editable
-// paths). Paths, fills, strokes, dashes, opacity and the marker's multiply blend
-// are written as PDF drawing commands; pasted pictures as JPEG images.
+// paths). Paths, fills, strokes, dashes, opacity and blend modes (the
+// marker's multiply, and each layer's) are written as PDF drawing commands; pasted pictures as JPEG images.
 // 1 sheet pixel = 0.75 pt (96 px per inch).
 
 const K = 0.75
@@ -8,9 +8,11 @@ const num = v => (Math.round(v * 1000) / 1000).toString()
 
 export async function sheetToPdf(paper, layers, area, { transparent = false } = {}) {
   const ops = [], states = new Map(), images = []
-  const gs = (alpha, multiply) => {
-    const key = `${alpha.toFixed(3)}|${multiply}`
-    if (!states.has(key)) states.set(key, { name: `GS${states.size}`, alpha, multiply })
+  const BM = { multiply: 'Multiply', screen: 'Screen', overlay: 'Overlay', darken: 'Darken', lighten: 'Lighten' }
+  const gs = (alpha, blend) => {
+    const bm = BM[blend] || null
+    const key = `${alpha.toFixed(3)}|${bm}`
+    if (!states.has(key)) states.set(key, { name: `GS${states.size}`, alpha, bm })
     return states.get(key).name
   }
   ops.push(`${K} 0 0 ${-K} ${num(-area.x * K)} ${num((area.y + area.h) * K)} cm`)
@@ -29,28 +31,30 @@ export async function sheetToPdf(paper, layers, area, { transparent = false } = 
     if (path.closed) { curve(segs[segs.length - 1], segs[0]); ops.push('h') }
   }
 
-  async function draw(item, alpha) {
+  // A layer's blend mode applies to everything in it (a close match to a blended group).
+  async function draw(item, alpha, blend = 'normal') {
     if (!item.visible) return
     const a = alpha * (item.opacity ?? 1)
+    const b = item.blendMode && item.blendMode !== 'normal' ? item.blendMode : blend
     const m = item.matrix
     const pushed = m && !m.isIdentity()
     ops.push('q')
     if (pushed) ops.push(`${num(m.a)} ${num(m.b)} ${num(m.c)} ${num(m.d)} ${num(m.tx)} ${num(m.ty)} cm`)
     if (item instanceof paper.Group || item instanceof paper.Layer) {
-      for (const child of item.children) await draw(child, a)
+      for (const child of item.children) await draw(child, a, b)
     } else if (item instanceof paper.Raster) {
       const img = await jpegOf(item)
       if (img) {
         images.push(img)
         const w = item.width, h = item.height
-        ops.push(`/${gs(a, false)} gs`)
+        ops.push(`/${gs(a, b)} gs`)
         // Raster's own matrix already applied; its image is centred on its position.
         ops.push(`${w} 0 0 ${-h} ${num(-w / 2)} ${num(h / 2)} cm /${img.name} Do`)
       }
     } else if (item instanceof paper.PathItem) {
       const fill = item.fillColor, stroke = item.strokeColor && item.strokeWidth > 0 ? item.strokeColor : null
       if (fill || stroke) {
-        ops.push(`/${gs(a * (fill?.alpha ?? stroke?.alpha ?? 1), item.blendMode === 'multiply')} gs`)
+        ops.push(`/${gs(a * (fill?.alpha ?? stroke?.alpha ?? 1), b)} gs`)
         if (fill) ops.push(`${color(fill)} rg`)
         if (stroke) {
           ops.push(`${color(stroke)} RG ${num(item.strokeWidth)} w`)
@@ -95,7 +99,7 @@ export async function sheetToPdf(paper, layers, area, { transparent = false } = 
   obj(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Contents 4 0 R /Resources << /XObject << ${xobjects} >> /ExtGState << ${extg} >> >> >>`)
   obj(4, [`<< /Length ${content.length} >>\nstream\n`, content, '\nendstream'])
   images.forEach((im, i) => obj(firstImage + i, [`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.bytes.length} >>\nstream\n`, im.bytes, '\nendstream']))
-  stateList.forEach((s, i) => obj(firstState + i, `<< /Type /ExtGState /ca ${num(s.alpha)} /CA ${num(s.alpha)}${s.multiply ? ' /BM /Multiply' : ''} >>`))
+  stateList.forEach((s, i) => obj(firstState + i, `<< /Type /ExtGState /ca ${num(s.alpha)} /CA ${num(s.alpha)}${s.bm ? ` /BM /${s.bm}` : ''} >>`))
   const count = firstState + stateList.length
   const xref = length
   write(`xref\n0 ${count}\n0000000000 65535 f \n`)

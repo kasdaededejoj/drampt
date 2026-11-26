@@ -9,7 +9,8 @@
 // Runs entirely in the page. The only thing it talks to is the drampt server
 // (POST /send) when you press Send, or, in the test page, Claude.
 
-import { PRESETS, NIBS, FILLED_KINDS, presetSize, buildStroke, outlinePath, offsetPath, stitchAlong, speedPressure } from './brushes.js'
+import { PRESETS, NIBS, FILLED_KINDS, presetSize, buildStroke, outlinePath, offsetPath, stitchAlong, speedPressure,
+  spineOf, spinePath, spineFromPath, transformSpine, strokeFromSpine } from './brushes.js'
 import { sheetToPdf } from './pdf.js'
 
 const paper = window.paper
@@ -37,6 +38,7 @@ const state = {
   stitchPath: { distance: 6, side: 1 },
   pen: { width: 2, fill: false },
   symmetry: false,
+  simplify: 4,
 }
 
 // Canvas settings that undo and autosave cover: Sheet or Infinite, and the
@@ -51,6 +53,18 @@ paper.setup($('stage'))
 paper.settings.handleSize = 7
 paper.settings.hitTolerance = 4
 const project = paper.project
+
+// A brush stroke keeps its spine (the line you drew, see brushes.js) in data.spine.
+// Paper sends every move, scale, rotation and mirror through Item#transform, so the
+// spine follows its stroke from here. (Item data is copied shallowly on clone, so the
+// spine is always replaced, never changed in place.)
+const paperTransform = paper.Item.prototype.transform
+paper.Item.prototype.transform = function (matrix, ...rest) {
+  const out = paperTransform.call(this, matrix, ...rest)
+  const spine = this._data && this._data.spine
+  if (spine && matrix && !matrix.isIdentity()) this._data.spine = transformSpine(spine, matrix)
+  return out
+}
 const view = paper.view
 
 const boardLayer = new paper.Layer({ name: '__board' })
@@ -70,8 +84,17 @@ const rubber = new paper.Path({ strokeColor: ACCENT, strokeWidth: 1, strokeScali
 let uidCounter = 1
 const nextUid = () => `i${Date.now().toString(36)}${(uidCounter++).toString(36)}`
 
+// Layers: the top-level rows are layers and groups (a group is a Layer holding layers,
+// with data.layerGroup). Drawing always goes into a layer, never straight into a group.
 const contentLayers = () => project.layers.filter(l => l.data.content)
+const isGroup = l => !!(l && l.data && l.data.layerGroup)
+const subLayers = g => g.children.filter(c => c.data && c.data.content)
+const leafLayers = () => contentLayers().flatMap(l => isGroup(l) ? subLayers(l) : [l])
+const groupOf = l => isGroup(l && l.parent) ? l.parent : null
+const shown = l => l.visible && (groupOf(l)?.visible ?? true)
+const lockedNow = l => l.locked || !!groupOf(l)?.locked
 let activeLayer = null
+let activeGroup = null      // a group row picked in the Layers panel: its opacity and blend show
 
 function addLayer(name, above = activeLayer) {
   const layer = new paper.Layer({ name, insert: false })
@@ -83,7 +106,7 @@ function addLayer(name, above = activeLayer) {
 }
 
 function layerNameSuggestion(prefix) {
-  const taken = new Set(contentLayers().map(l => l.name))
+  const taken = new Set([...contentLayers(), ...leafLayers()].map(l => l.name))
   let n = 1
   while (taken.has(`${prefix} ${n}`)) n++
   return `${prefix} ${n}`
@@ -91,12 +114,12 @@ function layerNameSuggestion(prefix) {
 
 function editableLayer() {
   if (!activeLayer || !activeLayer.data.content) return null
-  if (activeLayer.locked) { say('This layer is locked. Unlock it in the Layers panel.'); return null }
-  if (!activeLayer.visible) { say('This layer is hidden. Show it in the Layers panel.'); return null }
+  if (lockedNow(activeLayer)) { say('This layer is locked. Unlock it in the Layers panel.'); return null }
+  if (!shown(activeLayer)) { say('This layer is hidden. Show it in the Layers panel.'); return null }
   return activeLayer
 }
 
-const hasContent = () => contentLayers().some(l => l.visible && l.children.length > 0)
+const hasContent = () => leafLayers().some(l => shown(l) && l.children.length > 0)
 
 // ---- symmetry ------------------------------------------------------------------
 function mirrored(item, axis) {
@@ -112,7 +135,7 @@ const findByUid = uid => uid ? project.getItem({ match: it => it.data && it.data
 // Makes `item` and a mirrored copy a linked pair; the copy goes in the same layer.
 function addTwin(item) {
   const twin = mirrored(item, axisOf(item))
-  twin.data = { ...item.data, uid: nextUid(), twin: item.data.uid }
+  twin.data = { ...twin.data, uid: nextUid(), twin: item.data.uid }
   item.data.twin = twin.data.uid
   twin.insertAbove(item)
   return twin
@@ -123,7 +146,7 @@ function syncTwin(item) {
   const twin = findByUid(item.data.twin)
   if (!twin) { delete item.data.twin; return }
   const fresh = mirrored(item, axisOf(item))
-  fresh.data = { ...twin.data }
+  fresh.data = { ...twin.data, spine: fresh.data.spine }
   fresh.selected = false
   twin.replaceWith(fresh)
 }
@@ -140,9 +163,8 @@ const undoStack = []
 const redoStack = []
 
 function snapshot() {
-  const layers = contentLayers()
-  return JSON.stringify({ layers: layers.map(l => l.exportJSON({ asString: false })),
-    active: layers.indexOf(activeLayer), mode: doc.mode, scope: doc.scope })
+  return JSON.stringify({ layers: contentLayers().map(l => l.exportJSON({ asString: false })),
+    active: leafLayers().indexOf(activeLayer), mode: doc.mode, scope: doc.scope })
 }
 
 function restore(text) {
@@ -157,8 +179,10 @@ function restore(text) {
   })
   let below = boardLayer
   for (const l of layers) { l.insertAbove(below); below = l }
-  if (layers.length === 0) layers = [addLayer('Layer 1', boardLayer)]
+  layers = leafLayers()
+  if (layers.length === 0) layers = [addLayer('Layer 1', contentLayers().at(-1) || boardLayer)]
   activeLayer = layers[Math.max(0, Math.min(data.active, layers.length - 1))] || layers[0]
+  activeGroup = null
   overlay.bringToFront()
   doc.mode = data.mode === 'infinite' ? 'infinite' : 'sheet'
   doc.scope = data.scope || null
@@ -192,12 +216,16 @@ function redo() {
 }
 
 let saveTimer = 0
+function saveNow() {
+  clearTimeout(saveTimer); saveTimer = 0
+  try { localStorage.setItem(STORE_KEY, current) } catch (_) { /* full or blocked: fine */ }
+}
 function autosave() {
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    try { localStorage.setItem(STORE_KEY, current) } catch (_) { /* full or blocked: fine */ }
-  }, 400)
+  saveTimer = setTimeout(saveNow, 400)
 }
+// Closing or reloading the page saves straight away, not 400 ms later.
+addEventListener('pagehide', () => { if (saveTimer) saveNow() })
 
 // ---- view: zoom and pan --------------------------------------------------------
 function zoomAt(factor, viewPoint = view.center.subtract(view.bounds.topLeft).multiply(view.zoom)) {
@@ -231,8 +259,8 @@ function actualSize() {
 // ---- canvas: Sheet or Infinite, and the scope ------------------------------------
 function contentBounds() {
   let bounds = null
-  for (const layer of contentLayers()) {
-    if (!layer.visible) continue
+  for (const layer of leafLayers()) {
+    if (!shown(layer)) continue
     for (const item of layer.children) bounds = bounds ? bounds.unite(item.bounds) : item.bounds.clone()
   }
   return bounds
@@ -297,6 +325,7 @@ let selection = []        // items selected by Move
 let directPath = null     // path being edited by Direct Select
 
 function clearSelection() {
+  endSpineEdit()
   for (const it of selection) it.bounds.selected = false
   selection = []
   if (directPath) directPath.selected = false
@@ -342,17 +371,19 @@ function strokeSession(layer, presetName, isPen) {
   let live = null, liveTwin = null
   function render(last) {
     live?.remove(); liveTwin?.remove(); live = liveTwin = null
-    const item = buildStroke(presetName, pts, settings,
-      { color: state.color, isPen, last, pressureOn: state.brush.pressure, seed })
+    const context = { color: state.color, isPen, last, pressureOn: state.brush.pressure, seed }
+    const item = buildStroke(presetName, pts, settings, context)
     if (!item) return
     item.data = { kind: PRESETS[presetName].kind, uid: nextUid(), axis: currentAxis(), seed }
+    if (last) { const spine = spineOf(presetName, pts, settings, context); if (spine) item.data.spine = spine }
     layer.addChild(item)
     live = item
     if (state.symmetry) liveTwin = addTwin(item)
   }
   return {
     get count() { return pts.length },
-    add(samples) { for (const p of samples) pts.push(p); render(false) },
+    get end() { const p = pts.at(-1); return p ? new paper.Point(p.x, p.y) : null },
+    add(samples) { if (!samples.length) return; for (const p of samples) pts.push(p); render(false) },
     finish() { render(true); return live !== null },
   }
 }
@@ -364,19 +395,66 @@ function strokeSession(layer, presetName, isPen) {
 
 const tools = {}
 
+// ---- straight lines with Shift (Brush, Hover Draw, Eraser), as in Photoshop ------------
+// Shift-click draws a straight line from where the last stroke ended. Shift-drag keeps
+// the stroke on 45° steps (level, upright or diagonal), set by its first 6 px.
+function lineSamples(from, to, pressure) {
+  const n = Math.max(1, Math.ceil(from.getDistance(to) / 4))
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const p = from.add(to.subtract(from).multiply(i / n))
+    return { x: p.x, y: p.y, pressure, altitude: Math.PI / 2, azimuth: null }
+  })
+}
+
+function axisLock(origin) {
+  let dir = null
+  return samples => {
+    if (!dir) {
+      const far = samples.find(s => Math.hypot(s.x - origin.x, s.y - origin.y) > 6)
+      if (!far) return []
+      const step = Math.PI / 4, a = Math.round(Math.atan2(far.y - origin.y, far.x - origin.x) / step) * step
+      dir = new paper.Point(Math.cos(a), Math.sin(a))
+    }
+    return samples.map(s => {
+      const t = (s.x - origin.x) * dir.x + (s.y - origin.y) * dir.y
+      return { ...s, x: origin.x + dir.x * t, y: origin.y + dir.y * t }
+    })
+  }
+}
+
+// A Shift press waits: a click joins the last stroke's end, a drag past 6 px locks the line.
+const SHIFT_DRAG = 6
+
 tools.brush = (() => {
-  let session = null
+  let session = null, lock = null, pending = null, lastEnd = null
   return {
     cursor: 'none',
+    get lastEnd() { return lastEnd },
     down(e) {
       const layer = editableLayer(); if (!layer) return
+      if (e.shift) { pending = e; return }
       session = strokeSession(layer, state.brush.preset, e.isPen)
       session.add(e.samples)
     },
-    drag(e) { session?.add(e.samples) },
+    drag(e) {
+      if (pending) {
+        if (pending.point.getDistance(e.point) <= SHIFT_DRAG) return
+        lock = axisLock(pending.point)
+        session = strokeSession(activeLayer, state.brush.preset, pending.isPen)
+        session.add(pending.samples.slice(0, 1)); pending = null
+      }
+      session?.add(lock ? lock(e.samples) : e.samples)
+    },
     up() {
+      if (pending) {
+        const p = pending; pending = null
+        session = strokeSession(activeLayer, state.brush.preset, p.isPen)
+        session.add(lastEnd ? lineSamples(lastEnd, p.point, p.pressure) : p.samples)
+      }
       if (!session) return
-      session.finish(); session = null
+      const end = session.end
+      if (session.finish()) lastEnd = end
+      session = null; lock = null
       commit()
     },
   }
@@ -385,11 +463,21 @@ tools.brush = (() => {
 // Hover Draw: ink follows the pointer with no button held (touchpad, mouse).
 // Click to start or stop; hold D to lift the pen, release D to put it down.
 tools.hover = (() => {
-  let inking = false, lifted = false, session = null
+  let inking = false, lifted = false, session = null, lastEnd = null
   function end() {
     if (!session) return
-    if (session.finish()) commit()
+    const at = session.end
+    if (session.finish()) { lastEnd = at; commit() }
     session = null
+  }
+  // Shift-click: a straight line from where the ink last stopped (hold D, move, Shift-click).
+  function straight(e) {
+    const layer = editableLayer(); if (!layer) return
+    end()
+    const line = strokeSession(layer, state.hover.preset, e.isPen)
+    line.add(lineSamples(lastEnd, e.point, e.isPen ? e.pressure : 0.5))
+    if (line.finish()) commit()
+    lastEnd = e.point
   }
   function show() { renderOptions(); refreshRing() }
   function move(e) {
@@ -407,7 +495,8 @@ tools.hover = (() => {
     cursor: 'none',
     get inking() { return inking && !lifted },
     get status() { return !inking ? 'idle' : lifted ? 'lifted' : 'inking' },
-    down() {
+    down(e) {
+      if (e.shift && lastEnd) { straight(e); show(); return }
       if (inking) { end(); inking = false; lifted = false; say('Stopped. Click to draw again.') }
       else if (editableLayer()) { inking = true; lifted = false; say('Inking: move to draw. Hold D to lift the pen.') }
       show()
@@ -426,6 +515,7 @@ tools.hover = (() => {
 
 tools.eraser = (() => {
   let points = null, preview = null, layer = null, isPen = false, target = null
+  let pending = null, lock = null, lastEnd = null
   function shapeFor(last) {
     const pts = state.eraser.pressure && !isPen ? speedPressure(points) : points
     return outlinePath(pts, eraserOptions(last))
@@ -459,6 +549,7 @@ tools.eraser = (() => {
   function eraseOne(item, shape) {
     if (!item.bounds.intersects(shape.bounds)) return
     unlinkTwin(topItem(item))
+    delete topItem(item).data.spine   // a cut stroke is no longer the line it was drawn as
     if (item.fillColor && item.closed !== false) {
       const result = item.subtract(shape, { insert: false })
       if (!result || Math.abs(result.area) < 0.5) item.remove()
@@ -508,11 +599,25 @@ tools.eraser = (() => {
         target = pathTarget(e.point)
         if (!target) { say('Start on a line to erase part of it.'); layer = null; return }
       }
+      if (e.shift) { pending = e; return }
       points = e.samples.slice(); showPreview()
     },
-    drag(e) { if (!points) return; points.push(...e.samples); showPreview() },
-    up() {
+    drag(e) {
+      if (pending) {
+        if (pending.point.getDistance(e.point) <= SHIFT_DRAG) return
+        lock = axisLock(pending.point); points = pending.samples.slice(0, 1); pending = null
+      }
       if (!points) return
+      points.push(...(lock ? lock(e.samples) : e.samples)); showPreview()
+    },
+    up() {
+      if (pending) {
+        const p = pending; pending = null
+        points = lastEnd ? lineSamples(lastEnd, p.point, p.pressure) : p.samples.slice()
+      }
+      lock = null
+      if (!points) return
+      lastEnd = new paper.Point(points.at(-1).x, points.at(-1).y)
       preview?.remove(); preview = null
       const shape = shapeFor(true)
       skippedPicture = false
@@ -564,6 +669,15 @@ tools.pen = (() => {
   return {
     cursor: 'crosshair',
     finish,
+    get drawing() { return !!path },
+    // Backspace while drawing: take back the last point placed, as in Illustrator.
+    undoPoint() {
+      if (!path) return false
+      if (path.segments.length <= 1) { path.remove(); path = null; dragging = null; updateRubber(null); updateTwin(); say('Path removed.'); return true }
+      path.lastSegment.remove()
+      updateRubber(null); updateTwin()
+      return true
+    },
     down(e) {
       if (!path) {
         layer = editableLayer(); if (!layer) return
@@ -599,44 +713,146 @@ tools.pen = (() => {
 })()
 function finishPen() { tools.pen.finish() }
 
+// ---- Direct Selection --------------------------------------------------------------------
+// Drag points and handles. A brush stroke shows its spine (its few core points) instead
+// of its outline's hundreds; dragging them draws the outline again in the same brush.
+// With Symmetry on, a path that crosses the centre line keeps its two halves mirrored.
+let spineEdit = null      // { item, proxy }: the brush stroke whose spine is showing
+
+function endSpineEdit() { spineEdit?.proxy.remove(); spineEdit = null }
+
+function showSpine(item) {
+  endSpineEdit()
+  const proxy = spinePath(item.data.spine)
+  Object.assign(proxy, { strokeColor: ACCENT, strokeWidth: 1, strokeScaling: false })
+  overlay.addChild(proxy)
+  proxy.selected = true
+  spineEdit = { item, proxy }
+}
+
+const colorOf = item => (item.fillColor || item.strokeColor)?.toCSS(true) || state.color
+
+// Draws a stroke's outline again from a changed spine; returns the new item.
+function rebuildStroke(item, spine) {
+  const fresh = strokeFromSpine(spine, colorOf(item))
+  if (!fresh) return item
+  fresh.data = { ...item.data, spine }
+  item.replaceWith(fresh)
+  if (fresh.data.twin) syncTwin(fresh)
+  return fresh
+}
+
+const pathPoints = item => item instanceof paper.Path ? item.segments.length
+  : (item.getItems?.({ class: paper.Path }) || []).reduce((n, p) => n + p.segments.length, 0)
+
 tools.direct = (() => {
   let target = null, kind = null, segment = null, last = null, moved = false
+  let partner = null      // { seg, flip, self }: the mirror point in the same path (Symmetry)
+  let picked = null       // the point last clicked: Delete removes just it
+  const mv = v => new paper.Point(-v.x, v.y)
+
+  // The point closest to `seg`'s reflection in the same path, within 4 px. A point on
+  // the axis is its own partner (it stays on the axis).
+  function findPartner(path, seg, axis) {
+    if (Math.abs(seg.point.x - axis) <= 1) return { seg, self: true }
+    const want = new paper.Point(2 * axis - seg.point.x, seg.point.y)
+    let best = null, bestD = Math.max(4, 4 / view.zoom)
+    for (const sg of path.segments) { const d = sg.point.getDistance(want); if (d <= bestD) { best = sg; bestD = d } }
+    if (!best) return null
+    // Traced the other way round, the partner's handle-in mirrors this point's handle-out.
+    const flipped = best.handleIn.getDistance(mv(seg.handleOut)) + best.handleOut.getDistance(mv(seg.handleIn))
+    const same = best.handleIn.getDistance(mv(seg.handleIn)) + best.handleOut.getDistance(mv(seg.handleOut))
+    return { seg: best, flip: flipped <= same }
+  }
+
+  function mirrorPartner(own) {
+    const axis = currentAxis(), s = segment, { seg: p, flip, self } = partner
+    if (self) {
+      s.point = new paper.Point(axis, s.point.y)
+      if (own === 'handleOut') s.handleIn = mv(s.handleOut)
+      if (own === 'handleIn') s.handleOut = mv(s.handleIn)
+      return
+    }
+    p.point = new paper.Point(2 * axis - s.point.x, s.point.y)
+    p.handleIn = mv(flip ? s.handleOut : s.handleIn)
+    p.handleOut = mv(flip ? s.handleIn : s.handleOut)
+  }
+
+  // Starts a drag on `path` (a content path, or a stroke's spine) from a hit test result.
+  function pick(path, hit, e) {
+    target = path; last = e.point
+    kind = hit.type === 'segment' ? 'point' : hit.type === 'handle-in' || hit.type === 'handle-out' ? hit.type : 'path'
+    const owner = spineEdit && path === spineEdit.proxy ? spineEdit.item : topItem(path)
+    if (kind === 'path') {
+      picked = null
+      if (spineEdit && path === spineEdit.proxy) target = spineEdit.item   // drag the line: move the stroke
+      else path.selected = true
+      return
+    }
+    segment = picked = hit.segment
+    if (!spineEdit || path !== spineEdit.proxy) path.selected = false
+    for (const sg of path.segments) sg.selected = false
+    segment.selected = true
+    if (spineEdit && path === spineEdit.proxy) path.selected = true
+    partner = state.symmetry && !owner.data.twin ? findPartner(path, segment, currentAxis()) : null
+    if (state.symmetry && !owner.data.twin && !partner) say('Symmetry: this point has no mirror partner in its path, so only it moves.')
+  }
+
   return {
     cursor: 'default',
     down(e) {
+      target = null; segment = null; kind = null; moved = false; partner = null
+      if (spineEdit) {
+        const hit = spineEdit.proxy.hitTest(e.point, { segments: true, handles: true, stroke: true, tolerance: 6 / view.zoom })
+        if (hit) { pick(spineEdit.proxy, hit, e); renderOptions(); return }
+      }
       const hit = hitItem(e.point, { segments: true, handles: true })
       if (directPath) directPath.selected = false
-      target = null; segment = null; kind = null; moved = false
+      picked = null
+      const owner = hit && topItem(hit.item)
+      if (owner?.data?.spine) {           // a brush stroke: show its core points; a drag moves it
+        showSpine(owner); directPath = owner; target = owner; kind = 'path'; last = e.point
+        renderOptions(); return
+      }
+      endSpineEdit()
       if (!hit || !(hit.item instanceof paper.Path)) { directPath = null; renderOptions(); return }
-      target = hit.item; directPath = target; last = e.point
+      directPath = hit.item
+      pick(hit.item, hit, e)
       renderOptions()
-      if (hit.type === 'segment') { kind = 'point'; segment = hit.segment; target.selected = false; segment.selected = true }
-      else if (hit.type === 'handle-in' || hit.type === 'handle-out') {
-        kind = hit.type; segment = hit.segment; target.selected = false; segment.selected = true
-      } else { kind = 'path'; target.selected = true }
     },
     drag(e) {
       if (!target) return
       const delta = e.point.subtract(last); last = e.point; moved = true
-      if (kind === 'point') segment.point = segment.point.add(delta)
-      else if (kind === 'path') target.position = target.position.add(delta)
+      let own = null
+      if (kind === 'path') {
+        target.position = target.position.add(delta)
+        if (spineEdit && target === spineEdit.item) spineEdit.proxy.position = spineEdit.proxy.position.add(delta)
+      } else if (kind === 'point') segment.point = segment.point.add(delta)
       else {
-        const own = kind === 'handle-in' ? 'handleIn' : 'handleOut'
+        own = kind === 'handle-in' ? 'handleIn' : 'handleOut'
         const other = kind === 'handle-in' ? 'handleOut' : 'handleIn'
         segment[own] = segment[own].add(delta)
         if (!e.alt && !segment[other].isZero()) {
           segment[other] = segment[own].normalize(-segment[other].length)
         }
       }
-      const owner = topItem(target)
-      if (owner.data.twin) syncTwin(owner)
+      if (partner && kind !== 'path') mirrorPartner(own)
+      if (spineEdit && target === spineEdit.proxy) {
+        spineEdit.item = rebuildStroke(spineEdit.item, spineFromPath(spineEdit.item.data.spine, spineEdit.proxy))
+        directPath = spineEdit.item
+      } else {
+        const owner = topItem(target)
+        if (owner.data.twin) syncTwin(owner)
+      }
     },
     up() { if (target && moved) commit(); target = null },
     // Topstitch beside the selected path, `distance` away on one side.
     stitchAlongPath() {
       if (!directPath) return
+      const base0 = spineEdit && spineEdit.item === directPath ? spineEdit.proxy : directPath
+      if (!(base0 instanceof paper.Path)) { say('Pick a single line or a pen path to stitch along.'); return }
       const s = state.presets.stitch, sp = state.stitchPath
-      const base = sp.distance > 0 ? offsetPath(directPath, sp.side * sp.distance) : directPath.clone({ insert: false })
+      const base = sp.distance > 0 ? offsetPath(base0, sp.side * sp.distance) : base0.clone({ insert: false })
       const item = stitchAlong(base, s, state.color)
       if (!item) return
       item.data = { kind: 'stitch', uid: nextUid(), axis: currentAxis() }
@@ -645,10 +861,47 @@ tools.direct = (() => {
       commit()
       say('Topstitch added along the path. Change stitch settings under Brush → Topstitch.')
     },
+    // Delete with a point picked: remove just that point (a path keeps at least 2, closed 3).
+    removePoint() {
+      const path = picked?.path
+      if (!path || !(path === directPath || (spineEdit && path === spineEdit.proxy))) return false
+      if (path.segments.length <= (path.closed ? 3 : 2)) return false
+      const index = picked.index
+      picked.remove(); picked = null
+      if (spineEdit && path === spineEdit.proxy) {
+        const spine = spineEdit.item.data.spine
+        spineEdit.item = rebuildStroke(spineEdit.item, spineFromPath(spine, path, spine.w.filter((_, j) => j !== index)))
+        directPath = spineEdit.item
+      } else {
+        const owner = topItem(path); if (owner.data.twin) syncTwin(owner)
+      }
+      commit(); renderOptions(); say('Point removed.')
+      return true
+    },
     remove() {
       if (!directPath) return false
       const owner = topItem(directPath)
+      endSpineEdit()
       unlinkTwin(owner); owner.remove(); directPath = null; commit(); return true
+    },
+    // Fewer points on any path (pen paths, pasted SVG, strokes from before spines).
+    simplify(tolerance) {
+      if (!directPath) return
+      const owner = topItem(directPath)
+      const paths = owner instanceof paper.Path ? [owner]
+        : owner instanceof paper.CompoundPath || owner instanceof paper.Group ? owner.getItems({ class: paper.Path }) : []
+      const before = pathPoints(owner)
+      for (const p of paths) if (p.segments.length > 3) p.simplify(tolerance)
+      if (owner.data.twin) syncTwin(owner)
+      commit(); renderOptions()
+      say(`Simplified: ${before} points → ${pathPoints(owner)}.`)
+    },
+    // Stroke Width for a brush stroke: scales its whole width profile.
+    setWidth(k, done) {
+      if (!spineEdit) return
+      spineEdit.item = rebuildStroke(spineEdit.item, { ...spineEdit.item.data.spine, k })
+      directPath = spineEdit.item
+      if (done) commit()
     },
   }
 })()
@@ -757,15 +1010,15 @@ tools.zoom = {
 }
 
 const TOOL_LIST = [
-  { id: 'move', key: 'v', name: 'Move', hint: 'Click to select, Shift-click to add, drag to move. Arrows nudge, Delete removes. Ctrl/Cmd+T: Free Transform.' },
-  { id: 'direct', key: 'a', name: 'Direct Selection', hint: 'Drag points or curve handles. Alt-drag a handle to make a corner. Delete removes the path.' },
-  { id: 'pen', key: 'p', name: 'Pen', hint: 'Click for corners, drag for curves (Alt for a one-sided handle). Click the first point to close; Enter or Esc to finish.' },
-  { id: 'brush', key: 'b', name: 'Brush', hint: '[ and ] change the size. Pressure and tilt work with a stylus; with a mouse, speed stands in for pressure.' },
-  { id: 'hover', key: 'n', name: 'Hover Draw', hint: 'Click to start inking, then just move: no button held. Hold D to lift the pen, release to keep drawing. Esc or click stops.' },
-  { id: 'eraser', key: 'e', name: 'Eraser', hint: 'Area cuts strokes and shapes (size follows pressure); Path erases only the line you start on; Object removes whatever you touch.' },
+  { id: 'move', key: 'v', name: 'Move', hint: 'Click to select, Shift-click to add, drag to move. Arrows nudge, Delete removes. T (or Ctrl/Cmd+T): Free Transform.' },
+  { id: 'direct', key: 'a', name: 'Direct Selection', hint: 'Drag points or curve handles; a brush stroke shows its core points. Alt-drag a handle for a corner. Delete removes the point (or the path). T: Free Transform.' },
+  { id: 'pen', key: 'p', name: 'Pen', hint: 'Click for corners, drag for curves (Alt for a one-sided handle). Click the first point to close; Backspace takes back a point; Enter or Esc to finish.' },
+  { id: 'brush', key: 'b', name: 'Brush', hint: 'Shift-click: a straight line from the last stroke. Shift-drag: straight. Alt + right-drag: size (up/down), opacity (left/right). [ and ] also size.' },
+  { id: 'hover', key: 'n', name: 'Hover Draw', hint: 'Click to start inking, then just move: no button held. Hold D to lift the pen; Shift-click draws straight from where the ink stopped. Esc or click stops.' },
+  { id: 'eraser', key: 'e', name: 'Eraser', hint: 'Area cuts strokes and shapes; Path erases only the line you start on; Object removes whatever you touch. Shift: straight. Alt + right-drag: size.' },
   { id: 'eyedropper', key: 'i', name: 'Eyedropper', hint: 'Click a line, shape or picture to take its colour.' },
   { id: 'hand', key: 'h', name: 'Hand', hint: 'Drag to pan. Hold Space with any tool to pan.' },
-  { id: 'scope', key: 's', name: 'Scope', hint: 'Drag to frame an area: the view focuses on it, and Copy, Copy SVG and Send take only what is inside. Drag inside the frame to move it.' },
+  { id: 'scope', key: 's', name: 'Scope', hint: 'Drag to frame an area: Copy, Copy SVG and Send take only what is inside. Drag inside to move it. X or Delete clears it; Shift+X clears it from any tool.' },
   { id: 'zoom', key: 'z', name: 'Zoom', hint: 'Click to zoom in, Alt-click to zoom out. Ctrl/Cmd + scroll or pinch also zooms.' },
 ]
 
@@ -774,6 +1027,7 @@ function setTool(id) {
   if (state.tool === 'pen' && id !== 'pen') finishPen()
   if (state.tool === 'hover' && id !== 'hover') tools.hover.stop()
   if (id !== 'move' && id !== 'direct') clearSelection()
+  if (id !== 'direct') endSpineEdit()
   state.tool = id
   rubber.removeSegments()
   refreshCursor()
@@ -814,7 +1068,85 @@ function toEvent(ev, samples) {
 // While Free Transform is on, the pointer works its box whatever the tool.
 const activeTool = () => ft.active ? ftTool : tools[state.tool]
 
+// ---- brush size on the canvas: Alt + right-drag, as in Photoshop --------------------------
+// Alt + right button or the pen's side button (Ctrl+Option-drag on a Mac, Alt+Shift-drag on a
+// trackpad): up and down change the size, left and right the opacity (Fineliner: the nib).
+// Nothing is drawn; Esc puts the old values back.
+const sizeDrag = { on: false }
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+const SIZE_LIMITS = { round: [1, 300], pencil: [1, 40], marker: [2, 80] }
+
+const sizeDragWanted = ev => ['brush', 'hover', 'eraser'].includes(state.tool) && !ft.active && ev.altKey &&
+  (ev.button === 2 || (ev.buttons & 2) === 2 || ev.ctrlKey || ev.shiftKey)
+
+function sizeKnob() {
+  const eraser = state.tool === 'eraser'
+  const name = eraser ? 'eraser' : state.tool === 'hover' ? state.hover.preset : state.brush.preset
+  const s = eraser ? state.eraser : state.presets[name], start = { ...s }
+  return {
+    apply(dx, dy) {                       // dy > 0: the pointer went up
+      if (name === 'fineliner') {
+        const i = NIBS.findIndex(([n]) => n === start.nib)
+        s.nib = NIBS[clamp(i + Math.round(dy / 40), 0, NIBS.length - 1)][0]
+      } else if (name === 'stitch') {
+        s.weight = clamp(Math.round(start.weight * 2 ** (dy / 150) * 10) / 10, 0.5, 4)
+      } else {
+        const [lo, hi] = SIZE_LIMITS[name] || [1, 300]
+        s.size = clamp(Math.round(start.size * 2 ** (dy / 150)), lo, hi)
+        if (!eraser) s.opacity = clamp(Math.round(start.opacity + dx / 2), name === 'marker' ? 10 : 5, 100)
+      }
+    },
+    restore() { Object.assign(s, start) },
+    label() {
+      if (name === 'fineliner') return `Nib ${s.nib} mm`
+      if (name === 'stitch') return `Weight ${s.weight} px`
+      return eraser ? `Size ${s.size} px` : `Size ${s.size} px · Opacity ${s.opacity} %`
+    },
+  }
+}
+
+function sizeDragStart(ev) {
+  const at = view.viewToProject(new paper.Point(ev.offsetX, ev.offsetY))
+  const hud = document.createElement('div')
+  hud.id = 'brushHud'
+  wrap.appendChild(hud)
+  if (state.tool === 'hover') tools.hover.lift()
+  Object.assign(sizeDrag, { on: true, knob: sizeKnob(), at, from: [ev.clientX, ev.clientY], ring: null, hud, frame: 0 })
+  cursorRing.visible = cursorRing2.visible = false
+  sizeDragShow()
+}
+
+function sizeDragShow() {
+  const d = sizeDrag
+  d.ring?.remove()
+  const r = Math.max(ringSize() / 2, 2 / view.zoom)
+  d.ring = new paper.Path.Circle({ center: d.at, radius: r, strokeColor: ACCENT, strokeWidth: 1.5, strokeScaling: false,
+    fillColor: new paper.Color(0.23, 0.55, 0.96, 0.18), insert: false })
+  overlay.addChild(d.ring)
+  d.hud.textContent = d.knob.label()
+  const v = view.projectToView(d.at)
+  d.hud.style.left = `${stage.offsetLeft + v.x + r * view.zoom + 12}px`
+  d.hud.style.top = `${stage.offsetTop + v.y - 12}px`
+  cancelAnimationFrame(d.frame)
+  d.frame = requestAnimationFrame(renderOptions)   // the sliders follow
+}
+
+function sizeDragEnd(cancel) {
+  const d = sizeDrag
+  if (!d.on) return
+  if (cancel) d.knob.restore()
+  d.ring?.remove(); d.hud.remove()
+  d.on = false
+  if (state.tool === 'hover') tools.hover.drop()
+  renderOptions()
+  say(cancel ? 'Brush size put back.' : `Brush: ${d.knob.label()}.`)
+}
+
+stage.addEventListener('contextmenu', ev => ev.preventDefault())
+
 stage.addEventListener('pointerdown', ev => {
+  if (sizeDrag.on) return
+  if (sizeDragWanted(ev)) { ev.preventDefault(); capture(ev); sizeDragStart(ev); return }
   if (ev.button === 1 || spacePan) {               // middle button or Space: pan
     panFrom = new paper.Point(ev.offsetX, ev.offsetY); capture(ev); return
   }
@@ -827,6 +1159,7 @@ stage.addEventListener('pointerdown', ev => {
 stage.addEventListener('pointermove', ev => {
   const e = toEvent(ev, ev.getCoalescedEvents ? ev.getCoalescedEvents() : null)
   $('cursorLabel').textContent = `X ${Math.round(e.point.x)}  Y ${Math.round(e.point.y)}`
+  if (sizeDrag.on) { sizeDrag.knob.apply(ev.clientX - sizeDrag.from[0], sizeDrag.from[1] - ev.clientY); sizeDragShow(); return }
   if (panFrom) {
     view.center = view.center.subtract(e.viewPoint.subtract(panFrom).divide(view.zoom)); panFrom = e.viewPoint; return
   }
@@ -836,6 +1169,7 @@ stage.addEventListener('pointermove', ev => {
 })
 
 function endPointer(ev) {
+  if (sizeDrag.on) { sizeDragEnd(ev.type === 'pointercancel'); return }
   if (panFrom) { panFrom = null; return }
   if (!pointerDown) return
   pointerDown = false
@@ -865,7 +1199,7 @@ function ringSize() {
 }
 
 function placeRing(point) {
-  const show = ['brush', 'hover', 'eraser'].includes(state.tool) && !spacePan && !ft.active
+  const show = ['brush', 'hover', 'eraser'].includes(state.tool) && !spacePan && !ft.active && !sizeDrag.on
   cursorRing.visible = cursorRing2.visible = show
   if (!show) return
   const r = Math.max(ringSize() / 2, 3 / view.zoom)
@@ -905,8 +1239,10 @@ document.addEventListener('keydown', ev => {
     return
   }
 
+  if (sizeDrag.on) { ev.preventDefault(); if (ev.key === 'Escape') sizeDragEnd(true); return }
   if (key === ' ' && !spacePan) { spacePan = true; refreshCursor(); ev.preventDefault(); return }
-  if (mod && key === 't') { ev.preventDefault(); ft.active ? ftCommit() : ftStart(); return }
+  // Free Transform: T always (browser tabs keep Ctrl/Cmd+T for a new tab), Ctrl/Cmd+T where it reaches the page.
+  if ((mod && key === 't') || (key === 't' && !mod && !ev.altKey && !ev.shiftKey)) { ev.preventDefault(); ft.active ? ftCommit() : ftStart(); return }
   if (ft.active && ev.key === 'Enter') { ev.preventDefault(); ftCommit(); return }
   if (ft.active && ev.key === 'Escape') { ev.preventDefault(); ftCancel(); return }
   if (mod && key === 'z') { ev.preventDefault(); if (ft.active) ftCancel(); ev.shiftKey ? redo() : undo(); return }
@@ -931,7 +1267,12 @@ document.addEventListener('keydown', ev => {
   }
   if (ev.key === 'Delete' || ev.key === 'Backspace') {
     ev.preventDefault()
-    if (!tools.move.remove()) tools.direct.remove()
+    if (ft.active) return
+    if (state.tool === 'scope') { clearScope(); renderOptions(); return }
+    if (state.tool === 'pen' && tools.pen.drawing) { tools.pen.undoPoint(); return }
+    if (tools.move.remove()) return
+    if (state.tool === 'direct' && tools.direct.removePoint()) return
+    tools.direct.remove()
     return
   }
   const arrows = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }
@@ -941,6 +1282,12 @@ document.addEventListener('keydown', ev => {
     return
   }
   if (key === '[' || key === ']') { resize(key === ']' ? 1 : -1); renderOptions(); return }
+  // X: in the Scope tool it clears the scope; elsewhere it swaps black and white, as in Adobe apps.
+  // Shift+X clears the scope from any tool.
+  if (key === 'x' && (ev.shiftKey || state.tool === 'scope')) {
+    if (doc.scope) { clearScope(); renderOptions() } else say('No scope to clear.')
+    return
+  }
   if (key === 'x') { setColor(state.color.toLowerCase() === '#ffffff' ? '#000000' : '#ffffff'); return }
   if (key === 'd') { setColor('#000000'); return }
   const tool = TOOL_LIST.find(t => t.key === key)
@@ -1064,13 +1411,20 @@ wrap.addEventListener('drop', ev => {
 // ---- export: SVG and PNG ----------------------------------------------------------------
 function toSvg({ transparent = false } = {}) {
   const area = exportArea(), box = new paper.Rectangle(area.x, area.y, area.w, area.h)
+  // Only what reaches into the area travels; the viewBox crops the rest. Groups become nested <g>.
+  const exportLayer = layer => {
+    const copy = layer.clone({ insert: false, deep: false })
+    for (const item of layer.children) {
+      if (item.data?.content) { if (item.visible) { const sub = exportLayer(item); if (sub) copy.addChild(sub) } }
+      else if (item.bounds.intersects(box)) copy.addChild(item.clone({ insert: false }))
+    }
+    return copy.children.length ? copy : null
+  }
   const parts = []
   for (const layer of contentLayers()) {
     if (!layer.visible) continue
-    // Only what reaches into the area travels; the viewBox crops the rest.
-    const copy = layer.clone({ insert: false, deep: false })
-    for (const item of layer.children) if (item.bounds.intersects(box)) copy.addChild(item.clone({ insert: false }))
-    if (copy.children.length) parts.push(copy.exportSVG({ asString: true, precision: 2 }))
+    const copy = exportLayer(layer)
+    if (copy) parts.push(copy.exportSVG({ asString: true, precision: 2 }))
   }
   // Drop Paper.js bookkeeping so the file opens cleanly in Illustrator and Figma.
   const body = parts.join('')
@@ -1175,6 +1529,8 @@ function ftParams(m) {
 function ftStart() {
   if (ft.active) return
   finishPen()
+  if (state.tool === 'hover') tools.hover.stop()
+  endSpineEdit()
   let items = selection.slice(), fromSelection = items.length > 0
   if (!items.length && directPath) items = [topItem(directPath)]
   if (!items.length) {
@@ -1344,6 +1700,9 @@ const ICONS = {
   plus: '<path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5"/>',
   trash: '<path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.7 9h5.6l.7-9" fill="none" stroke="currentColor" stroke-width="1.3"/>',
   up: '<path d="M8 3l-4.5 5h3V13h3V8h3z" fill="currentColor"/>',
+  duplicate: '<rect x="2.5" y="5" width="8" height="8.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 5V2.5h8v8.5H10.5" fill="none" stroke="currentColor" stroke-width="1.3"/>',
+  folder: '<path d="M1.5 4.5a1 1 0 011-1h3.5l1.5 1.5h6a1 1 0 011 1v6.5a1 1 0 01-1 1h-11a1 1 0 01-1-1z" fill="none" stroke="currentColor" stroke-width="1.3"/>',
+  merge: '<path d="M4 2.5v3.5l4 3 4-3V2.5M8 9v4.5M5.5 11.5L8 14l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>',
   down: '<path d="M8 13l-4.5-5h3V3h3v5h3z" fill="currentColor"/>',
 }
 const icon = (name, box = 24) => `<svg viewBox="0 0 ${box} ${box}" aria-hidden="true">${ICONS[name]}</svg>`
@@ -1444,6 +1803,18 @@ function renderOptions() {
   }
   if (t.id === 'pen') slider('Stroke', 'opt-stroke', state.pen.width, 0.5, 40, 'px', v => { state.pen.width = v })
   if (t.id === 'direct' && directPath) {
+    const owner = topItem(directPath), spine = owner.data.spine
+    if (spine && spineEdit) {
+      add(`<span class="readout" id="opt-points">${spine.segs.length} core points</span>`)
+      slider('Stroke width', 'opt-width', Math.round(spine.k * 100), 20, 300, '%', v => tools.direct.setWidth(v / 100, false))
+      bar.querySelector('#opt-width').addEventListener('change', () => commit())
+    } else {
+      add(`<span class="readout" id="opt-points">${pathPoints(owner)} points</span>`)
+      slider('Simplify', 'opt-simplify-amount', state.simplify, 1, 20, 'px', v => { state.simplify = v })
+      add('<button id="opt-simplify" class="text" title="Fewer points, the same shape (within the amount)">Simplify</button>')
+        .addEventListener('click', () => tools.direct.simplify(state.simplify))
+    }
+    add('<span class="sep"></span>')
     const sp = state.stitchPath
     add('<button id="opt-stitch-along" class="text" title="Add a topstitch beside this path, with the Topstitch brush settings">Stitch along path</button>')
       .addEventListener('click', () => tools.direct.stitchAlongPath())
@@ -1451,23 +1822,25 @@ function renderOptions() {
     select('Side', 'opt-side', sp.side, [[1, 'Left'], [-1, 'Right']], v => { sp.side = Number(v) })
   }
   if (t.id === 'move' || t.id === 'direct') {
-    add('<button id="opt-transform" class="text" title="Free Transform: move, scale, rotate (Ctrl/Cmd+T)">Free Transform</button>')
+    add('<button id="opt-transform" class="text" title="Free Transform: move, scale, rotate (T, or Ctrl/Cmd+T)">Free Transform</button>')
       .addEventListener('click', ftStart)
   }
   if (t.id === 'pen') {
     const b = add(`<button id="opt-fill" class="text" aria-pressed="${state.pen.fill}" title="Fill closed shapes with the current colour">Fill</button>`)
     b.addEventListener('click', () => { state.pen.fill = !state.pen.fill; renderOptions() })
   }
-  if (['brush', 'hover', 'eraser', 'pen'].includes(t.id)) {
+  if (['brush', 'hover', 'eraser', 'pen', 'direct'].includes(t.id)) {
     add('<span class="sep"></span>')
-    const b = add(`<button id="opt-symmetry" class="text" aria-pressed="${state.symmetry}" title="Butterfly symmetry: mirror across the vertical centre line">⟷ Symmetry</button>`)
+    const title = t.id === 'direct' ? 'Symmetry: a point moves its mirror partner in the same path (a path crossing the centre line)'
+      : 'Butterfly symmetry: mirror across the vertical centre line'
+    const b = add(`<button id="opt-symmetry" class="text" aria-pressed="${state.symmetry}" title="${title}">⟷ Symmetry</button>`)
     b.addEventListener('click', () => { state.symmetry = !state.symmetry; refreshCursor(); renderOptions() })
   }
   if (t.id === 'scope') {
     add(`<span class="readout">${doc.scope ? `${doc.scope.w} × ${doc.scope.h} px` : 'No scope set'}</span>`)
     const fit = add('<button id="opt-scope-fit" class="text" title="Fit the view to the scope (Ctrl/Cmd+0)">Fit view</button>')
     fit.disabled = !doc.scope; fit.addEventListener('click', fitView)
-    const clear = add('<button id="opt-scope-clear" class="text" title="Remove the scope">Clear scope</button>')
+    const clear = add('<button id="opt-scope-clear" class="text" title="Remove the scope (X, or Shift+X from any tool)">Clear scope</button>')
     clear.disabled = !doc.scope; clear.addEventListener('click', () => { clearScope(); renderOptions() })
   }
   if (t.id === 'hand' || t.id === 'zoom') {
@@ -1525,68 +1898,240 @@ function renderColor() {
 }
 
 // ---- UI: layers panel ------------------------------------------------------------------------
+// Rows top to bottom are layers top to bottom. A group (folder) holds layers; its eye, lock,
+// opacity and blend apply to everything inside. Drag rows to reorder or to drop into a group;
+// Alt-click a row to select its contents with Move.
+const BLENDS = [['normal', 'Normal'], ['multiply', 'Multiply'], ['screen', 'Screen'], ['overlay', 'Overlay'], ['darken', 'Darken'], ['lighten', 'Lighten']]
+const rowTarget = () => activeGroup || activeLayer
+let dragRow = null
+
+function layerRow(layer, depth) {
+  const li = document.createElement('li')
+  const group = isGroup(layer)
+  li.className = [layer === rowTarget() ? 'active' : '', group ? 'group' : '', depth ? 'inside' : ''].join(' ').trim()
+  li.draggable = true
+  li.dataset.uid = layer.data.uid
+  const blend = layer.blendMode && layer.blendMode !== 'normal' ? BLENDS.find(([v]) => v === layer.blendMode)?.[1] : ''
+  li.innerHTML = `
+    ${group ? `<button class="twisty" title="${layer.data.collapsed ? 'Open' : 'Close'} group" aria-label="Open or close group">${layer.data.collapsed ? '▸' : '▾'}</button>` : ''}
+    <button class="vis ${layer.visible ? '' : 'off'}" title="${layer.visible ? 'Hide' : 'Show'} ${group ? 'group' : 'layer'}" aria-label="Toggle visibility">${icon('eye', 16)}</button>
+    <button class="lock ${layer.locked ? '' : 'off'}" title="${layer.locked ? 'Unlock' : 'Lock'} ${group ? 'group' : 'layer'}" aria-label="Toggle lock">${icon('lock', 16)}</button>
+    ${group ? `<span class="folder">${icon('folder', 16)}</span>` : '<canvas class="thumb" width="72" height="54" aria-hidden="true"></canvas>'}
+    <span class="name"></span>${blend ? `<span class="tag">${blend}</span>` : ''}`
+  li.querySelector('.name').textContent = layer.name
+  li.querySelector('.twisty')?.addEventListener('click', ev => { ev.stopPropagation(); layer.data.collapsed = !layer.data.collapsed; refresh() })
+  li.querySelector('.vis').addEventListener('click', ev => { ev.stopPropagation(); layer.visible = !layer.visible; commit() })
+  li.querySelector('.lock').addEventListener('click', ev => { ev.stopPropagation(); layer.locked = !layer.locked; commit() })
+  li.addEventListener('click', ev => {
+    if (group) {
+      activeGroup = layer
+      if (groupOf(activeLayer) !== layer && subLayers(layer).length) activeLayer = subLayers(layer).at(-1)
+    } else { activeGroup = null; activeLayer = layer }
+    clearSelection()
+    if (ev.altKey) selectLayerContents(layer)
+    refresh()
+  })
+  li.querySelector('.name').addEventListener('dblclick', () => {
+    const input = document.createElement('input')
+    input.value = layer.name; input.setAttribute('aria-label', `${group ? 'Group' : 'Layer'} name`)
+    li.querySelector('.name').replaceWith(input); input.focus(); input.select()
+    const done = () => { const v = input.value.trim(); if (v && v !== layer.name) { layer.name = v; commit() } else refresh() }
+    input.addEventListener('blur', done)
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { input.value = layer.name; input.blur() } })
+  })
+  // drag to reorder: the top third drops above, the bottom third below, the middle of a group into it
+  const where = ev => {
+    const r = li.getBoundingClientRect(), f = (ev.clientY - r.top) / r.height
+    if (group && !isGroup(dragRow) && f > 0.3 && f < 0.7) return 'into'
+    return f < 0.5 ? 'above' : 'below'
+  }
+  li.addEventListener('dragstart', ev => { dragRow = layer; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', layer.name) })
+  li.addEventListener('dragend', () => { dragRow = null })
+  li.addEventListener('dragover', ev => { if (!dragRow || dragRow === layer) return; ev.preventDefault(); li.dataset.drop = where(ev) })
+  li.addEventListener('dragleave', () => { delete li.dataset.drop })
+  li.addEventListener('drop', ev => {
+    ev.preventDefault(); delete li.dataset.drop
+    if (dragRow) moveLayerTo(dragRow, layer, where(ev))
+    dragRow = null
+  })
+  return li
+}
+
 function renderLayers() {
   const list = $('layerList')
   list.innerHTML = ''
-  for (const layer of contentLayers().slice().reverse()) {
-    const li = document.createElement('li')
-    li.className = layer === activeLayer ? 'active' : ''
-    li.innerHTML = `
-      <button class="vis ${layer.visible ? '' : 'off'}" title="${layer.visible ? 'Hide' : 'Show'} layer" aria-label="Toggle visibility">${icon('eye', 16)}</button>
-      <button class="lock ${layer.locked ? '' : 'off'}" title="${layer.locked ? 'Unlock' : 'Lock'} layer" aria-label="Toggle lock">${icon('lock', 16)}</button>
-      <span class="name"></span>`
-    li.querySelector('.name').textContent = layer.name
-    li.querySelector('.vis').addEventListener('click', ev => { ev.stopPropagation(); layer.visible = !layer.visible; commit() })
-    li.querySelector('.lock').addEventListener('click', ev => { ev.stopPropagation(); layer.locked = !layer.locked; commit() })
-    li.addEventListener('click', () => { activeLayer = layer; clearSelection(); refresh() })
-    li.querySelector('.name').addEventListener('dblclick', () => {
-      const input = document.createElement('input')
-      input.value = layer.name; input.setAttribute('aria-label', 'Layer name')
-      li.querySelector('.name').replaceWith(input); input.focus(); input.select()
-      const done = () => { const v = input.value.trim(); if (v && v !== layer.name) { layer.name = v; commit() } else refresh() }
-      input.addEventListener('blur', done)
-      input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { input.value = layer.name; input.blur() } })
-    })
-    list.appendChild(li)
+  for (const top of contentLayers().slice().reverse()) {
+    list.appendChild(layerRow(top, 0))
+    if (isGroup(top) && !top.data.collapsed) for (const sub of subLayers(top).reverse()) list.appendChild(layerRow(sub, 1))
   }
+  scheduleThumbs()
 
+  const target = rowTarget()
   const op = $('layerOpacity')
-  const pct = Math.round((activeLayer?.opacity ?? 1) * 100)
-  op.innerHTML = `<label for="layerOpacityInput">Opacity <input type="range" id="layerOpacityInput" min="0" max="100" value="${pct}"><span>${pct}%</span></label>`
+  const pct = Math.round((target?.opacity ?? 1) * 100)
+  op.innerHTML = `<label for="layerOpacityInput">Opacity <input type="range" id="layerOpacityInput" min="0" max="100" value="${pct}"><span>${pct}%</span></label>
+    <label for="layerBlend">Blend <select id="layerBlend">${BLENDS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`
   const input = op.querySelector('input'), label = op.querySelector('span')
-  input.addEventListener('input', () => { if (activeLayer) activeLayer.opacity = input.value / 100; label.textContent = `${input.value}%` })
+  input.addEventListener('input', () => { if (target) target.opacity = input.value / 100; label.textContent = `${input.value}%` })
   input.addEventListener('change', commit)
+  const blend = $('layerBlend')
+  blend.value = target?.blendMode || 'normal'
+  blend.addEventListener('change', () => { if (target) { target.blendMode = blend.value; commit() } blend.blur() })
 
   const buttons = $('layerButtons')
   if (!buttons.childElementCount) {
-    const make = (name, title, fn) => {
-      const b = document.createElement('button'); b.innerHTML = icon(name, 16); b.title = title
+    const make = (id, name, title, fn) => {
+      const b = document.createElement('button'); b.id = id; b.innerHTML = icon(name, 16); b.title = title
       b.setAttribute('aria-label', title); b.addEventListener('click', fn); buttons.appendChild(b)
     }
-    make('plus', 'New layer', () => { addLayer(layerNameSuggestion('Layer')); commit() })
-    make('up', 'Move layer up', () => moveLayer(1))
-    make('down', 'Move layer down', () => moveLayer(-1))
-    make('trash', 'Delete layer', deleteLayer)
+    make('layerNew', 'plus', 'New layer', () => { activeGroup = null; addLayer(layerNameSuggestion('Layer')); commit() })
+    make('layerDuplicate', 'duplicate', 'Duplicate layer', duplicateLayer)
+    make('layerGroup', 'folder', 'Group layer (or ungroup a group)', groupLayer)
+    make('layerMerge', 'merge', 'Merge down', mergeDown)
+    make('layerUp', 'up', 'Move layer up', () => moveLayer(1))
+    make('layerDown', 'down', 'Move layer down', () => moveLayer(-1))
+    make('layerDelete', 'trash', 'Delete layer', deleteLayer)
   }
+  $('layerGroup').title = activeGroup ? 'Ungroup' : 'Group layer'
+  $('layerMerge').disabled = !!activeGroup || !layerBelow(activeLayer)
+}
+
+// The layer directly below in the same group (or at the top level), if it is a layer.
+function layerBelow(layer) {
+  if (!layer) return null
+  const below = layer.previousSibling
+  return below && below.data?.content && !isGroup(below) ? below : null
+}
+
+function selectLayerContents(layer) {
+  const items = (isGroup(layer) ? subLayers(layer) : [layer]).filter(l => shown(l) && !lockedNow(l)).flatMap(l => l.children)
+  if (state.tool !== 'move') setTool('move')
+  select(items)
+  say(items.length ? `Selected ${items.length} item${items.length === 1 ? '' : 's'} on ${layer.name}. Drag to move, T to transform.` : `${layer.name} is empty.`)
+}
+
+function moveLayerTo(layer, target, where) {
+  if (layer === target || groupOf(target) === layer && isGroup(layer)) return
+  if (isGroup(layer) && groupOf(target)) target = groupOf(target)        // groups don't go in groups
+  if (layer === target) return
+  if (where === 'into') target.addChild(layer)
+  else if (where === 'above') layer.insertAbove(target)
+  else layer.insertBelow(target)
+  overlay.bringToFront()
+  if (!isGroup(layer)) { activeLayer = layer; activeGroup = null } else activeGroup = layer
+  commit()
 }
 
 function moveLayer(dir) {
-  const layers = contentLayers(), i = layers.indexOf(activeLayer), j = i + dir
-  if (i < 0 || j < 0 || j >= layers.length) return
-  if (dir > 0) activeLayer.insertAbove(layers[j]); else activeLayer.insertBelow(layers[j])
+  const row = rowTarget(); if (!row) return
+  const siblings = row.parent.children.filter(c => c.data?.content)
+  const j = siblings.indexOf(row) + dir
+  if (j < 0 || j >= siblings.length) return
+  if (dir > 0) row.insertAbove(siblings[j]); else row.insertBelow(siblings[j])
   commit()
 }
 
 function deleteLayer() {
-  const layers = contentLayers()
-  if (!activeLayer) return
-  const i = layers.indexOf(activeLayer)
-  for (const it of activeLayer.getItems({ match: () => true })) if (it.data?.twin) unlinkTwin(it)
-  activeLayer.remove()
-  const left = contentLayers()
-  activeLayer = left[Math.max(0, i - 1)] || addLayer('Layer 1', boardLayer)
+  const row = rowTarget(); if (!row) return
+  const below = row.previousSibling?.data?.content ? row.previousSibling : null
+  for (const it of row.getItems({ match: () => true })) if (it.data?.twin) unlinkTwin(it)
+  row.remove()
+  activeGroup = null
+  const left = leafLayers()
+  activeLayer = (below && (isGroup(below) ? subLayers(below).at(-1) : below)) || left.at(-1) ||
+    addLayer('Layer 1', contentLayers().at(-1) || boardLayer)
   clearSelection()
   commit()
+}
+
+// A copy of the layer (or group) just above it. Mirrored pairs stay paired within the copy.
+function duplicateLayer() {
+  const row = rowTarget(); if (!row) return
+  const copy = row.clone()
+  copy.name = `${row.name} copy`
+  const items = [copy, ...copy.getItems({ match: () => true })]
+  const fresh = new Map(items.filter(it => it.data?.uid).map(it => [it.data.uid, nextUid()]))
+  for (const it of items) {
+    if (!it.data?.uid) continue
+    it.data = { ...it.data, uid: fresh.get(it.data.uid) }
+    if (it.data.twin) { if (fresh.has(it.data.twin)) it.data.twin = fresh.get(it.data.twin); else delete it.data.twin }
+  }
+  if (isGroup(copy)) activeGroup = copy; else { activeLayer = copy; activeGroup = null }
+  overlay.bringToFront()
+  commit()
+  say(`Duplicated ${row.name}.`)
+}
+
+// Moves the layer's items into the layer below, keeping each item's look (the layer's
+// opacity and blend mode move onto the items).
+function mergeDown() {
+  const layer = activeLayer, below = layerBelow(layer)
+  if (activeGroup || !below) { say('Merge down needs a layer directly below, in the same group.'); return }
+  for (const it of layer.children.slice()) {
+    it.opacity *= layer.opacity
+    if (layer.blendMode !== 'normal' && it.blendMode === 'normal') it.blendMode = layer.blendMode
+    if (!layer.visible) it.visible = false
+    below.addChild(it)
+  }
+  layer.remove()
+  activeLayer = below
+  clearSelection()
+  commit()
+  say(`Merged ${layer.name} into ${below.name}.`)
+}
+
+// Group: put the active layer in a new group. With a group picked: ungroup it.
+function groupLayer() {
+  if (activeGroup) {
+    const g = activeGroup
+    for (const sub of subLayers(g)) {
+      sub.opacity *= g.opacity
+      if (!g.visible) sub.visible = false
+      if (g.locked) sub.locked = true
+      if (g.blendMode !== 'normal' && sub.blendMode === 'normal') sub.blendMode = g.blendMode
+      sub.insertBelow(g)
+    }
+    g.remove(); activeGroup = null
+    commit(); say('Ungrouped.')
+    return
+  }
+  const layer = activeLayer; if (!layer) return
+  if (groupOf(layer)) { say('This layer is already in a group. Drag it out first, or pick the group to ungroup it.'); return }
+  const g = new paper.Layer({ name: layerNameSuggestion('Group'), insert: false })
+  g.data = { content: true, layerGroup: true, uid: nextUid() }
+  g.insertAbove(layer)
+  g.addChild(layer)
+  activeGroup = g
+  overlay.bringToFront()
+  commit()
+  say(`${layer.name} is in ${g.name}. Drag more layers onto the group to add them.`)
+}
+
+// Thumbnails: a small picture of each layer, at most every 300 ms.
+let thumbTimer = 0
+function scheduleThumbs() {
+  if (thumbTimer) return
+  thumbTimer = setTimeout(() => { thumbTimer = 0; drawThumbs() }, 300)
+}
+
+function drawThumbs() {
+  const a = exportArea()
+  for (const canvas of document.querySelectorAll('#layerList canvas.thumb')) {
+    const layer = leafLayers().find(l => l.data.uid === canvas.closest('li').dataset.uid)
+    const g = canvas.getContext('2d')
+    g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height)
+    if (!layer || !layer.children.length) continue
+    const k = Math.min(canvas.width / a.w, canvas.height / a.h)
+    const ox = (canvas.width - a.w * k) / 2, oy = (canvas.height - a.h * k) / 2
+    const was = [layer.visible, layer.opacity]
+    layer.visible = true; layer.opacity = 1          // a hidden layer still shows what it holds
+    try {
+      const raster = layer.rasterize({ resolution: 72 * k * 2, insert: false })
+      const b = layer.strokeBounds
+      if (raster.canvas && raster.width > 0) g.drawImage(raster.canvas, ox + (b.x - a.x) * k, oy + (b.y - a.y) * k, b.width * k, b.height * k)
+    } catch (_) { /* an empty or huge layer: leave the thumbnail blank */ }
+    [layer.visible, layer.opacity] = was
+  }
 }
 
 // ---- refresh ------------------------------------------------------------------------------------
@@ -1777,7 +2322,7 @@ $('modeInfinite').addEventListener('click', () => setMode('infinite'))
 $('newSheet').addEventListener('click', () => {
   finishPen(); clearSelection()
   for (const l of contentLayers()) l.remove()
-  activeLayer = null
+  activeLayer = null; activeGroup = null
   addLayer('Layer 1', boardLayer)
   doc.scope = null
   refreshCanvas()
@@ -1817,6 +2362,11 @@ function start() {
 
 // For the test page and for automated checks.
 window.drampt = { exportAs, sheetToPdf: () => sheetToPdf(paper, contentLayers(), exportArea()), toSvg, toPngBlob, hasContent, setTool, state, doc, project, say, commit, undo, redo, exportArea,
-  layer: () => activeLayer, set3D, is3d: () => is3d, select: items => select(items) }
+  layer: () => activeLayer, set3D, is3d: () => is3d, select: items => select(items),
+  spineInfo: () => spineEdit && { points: spineEdit.proxy.segments.length, anchors: spineEdit.proxy.segments.map(sg => [sg.point.x, sg.point.y]) },
+  pointsOfSelected: () => directPath ? pathPoints(topItem(directPath)) : 0,
+  allItems: () => leafLayers().reduce((n, l) => n + l.children.length, 0),
+  visibleItems: () => leafLayers().filter(shown).reduce((n, l) => n + l.children.length, 0),
+  selectionCount: () => selection.length }
 
 start()

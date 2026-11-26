@@ -64,11 +64,13 @@ export function outlinePath(points, options) {
 
 // ---- presets ----------------------------------------------------------------------
 // Each: (points, settings, context) → a detached Paper item, or null.
-// context: { color, isPen, last, pressureOn, seed }
+// context: { color, isPen, last, pressureOn, seed, given, scale }
+//   given: the points already carry the pressure to draw (a stroke rebuilt from its spine)
+//   scale: multiplies the preset's width (Stroke Width in Direct Selection)
 
 function round(pts, s, c) {
-  const input = c.pressureOn && !c.isPen ? speedPressure(pts) : pts
-  const item = outlinePath(input, { size: s.size, thinning: c.pressureOn ? 0.6 : 0, smoothing: 0.5,
+  const input = c.pressureOn && !c.isPen && !c.given ? speedPressure(pts) : pts
+  const item = outlinePath(input, { size: s.size * (c.scale ?? 1), thinning: c.pressureOn ? 0.6 : 0, smoothing: 0.5,
     streamline: streamline(s.smoothing), simulatePressure: false, last: c.last })
   if (!item) return null
   item.fillColor = c.color
@@ -78,7 +80,7 @@ function round(pts, s, c) {
 
 // A technical pen: an even line with flat ends. A stylus moves it at most ±15 %.
 function fineliner(pts, s, c) {
-  const item = outlinePath(pts, { size: nibPx(s.nib), thinning: c.isPen ? 0.15 : 0, smoothing: 0.6,
+  const item = outlinePath(pts, { size: nibPx(s.nib) * (c.scale ?? 1), thinning: c.isPen ? 0.15 : 0, smoothing: 0.6,
     streamline: streamline(s.smoothing), simulatePressure: false, last: c.last,
     start: { taper: 0, cap: true }, end: { taper: 0, cap: true } })
   if (!item) return null
@@ -109,10 +111,10 @@ function pencil(pts, s, c) {
   const avgAlt = tilted.length ? tilted.reduce((n, p) => n + p.altitude, 0) / tilted.length : Math.PI / 2
   const tiltT = clamp((0.9 - avgAlt) / 0.9, 0, 1)
   const t = c.isPen && tiltT > 0 ? tiltT : s.shade / 100
-  const size = s.size * (1 + 2 * t), opacity = (s.opacity / 100) * (1 - 0.5 * t)
+  const size = s.size * (c.scale ?? 1) * (1 + 2 * t), opacity = (s.opacity / 100) * (1 - 0.5 * t)
   const opts = extra => ({ thinning: 0.7, smoothing: 0.5, streamline: streamline(s.smoothing),
     simulatePressure: false, last: c.last, ...extra })
-  if (!c.isPen) pts = speedPressure(pts)
+  if (!c.isPen && !c.given) pts = speedPressure(pts)
   const main = outlinePath(pts, opts({ size }))
   if (!main) return null
   main.opacity = opacity * 0.75
@@ -139,8 +141,8 @@ function marker(pts, s, c) {
   const speeds = speedPressure(sm)
   const nib = sm.map((p, i) => {
     let pr = 1
-    if (c.pressureOn) pr = c.isPen ? p.pressure : speeds[i].pressure
-    const w = s.size * (0.6 + 0.4 * pr)
+    if (c.pressureOn) pr = c.isPen || c.given ? p.pressure : speeds[i].pressure
+    const w = s.size * (c.scale ?? 1) * (0.6 + 0.4 * pr)
     const tilted = c.isPen && p.azimuth != null && p.altitude < Math.PI / 2 - 0.02
     const theta = tilted ? p.azimuth + Math.PI / 2 : (s.angle * Math.PI) / 180
     return new paper.Point(Math.cos(theta) * w / 2, Math.sin(theta) * w / 2)
@@ -209,8 +211,8 @@ export function stitchAlong(path, s, color) {
 
 function stitch(pts, s, c) {
   const path = new paper.Path({ segments: pts.map(p => [p.x, p.y]), insert: false })
-  if (pts.length > 2) path.simplify(2.5)
-  return stitchAlong(path, s, c.color)
+  if (pts.length > 2 && !c.given) path.simplify(2.5)
+  return stitchAlong(path, { ...s, weight: s.weight * (c.scale ?? 1) }, c.color)
 }
 
 const BUILDERS = { round, fineliner, pencil, marker, stitch }
@@ -218,4 +220,84 @@ const BUILDERS = { round, fineliner, pencil, marker, stitch }
 export function buildStroke(name, pts, settings, context) {
   if (!pts.length) return null
   return BUILDERS[name](pts, settings, context)
+}
+
+// ---- spines: a stroke's core points ----------------------------------------------------
+// A brush stroke is stored as its outline, hundreds of points down both sides. Its spine
+// is the line you drew, simplified to a few Bézier anchors, plus the pressure at each
+// anchor. Direct Selection edits the spine; strokeFromSpine draws the outline again with
+// the same preset, settings and seed.
+//   spine: { preset, settings, isPen, pressureOn, seed, closed, k, segs: [[x, y, inX, inY, outX, outY]], w: [pressure] }
+
+const r2 = v => Math.round(v * 100) / 100
+
+// The pressure each input point was drawn with (mice: from speed, as the presets do).
+function drawnPressures(name, pts, c) {
+  const fromSpeed = !c.isPen && (name === 'pencil' || (c.pressureOn && (name === 'round' || name === 'marker')))
+  return fromSpeed ? speedPressure(pts).map(p => p.pressure) : pts.map(p => c.isPen ? p.pressure : 0.5)
+}
+
+export function spineOf(name, pts, settings, c) {
+  if (pts.length < 2) return null
+  const path = new paper.Path({ segments: pts.map(p => [p.x, p.y]), insert: false })
+  path.simplify(2.5)
+  const pressures = drawnPressures(name, pts, c)
+  const w = path.segments.map(seg => {
+    let best = 0, bestD = Infinity
+    pts.forEach((p, i) => { const d = (p.x - seg.point.x) ** 2 + (p.y - seg.point.y) ** 2; if (d < bestD) { bestD = d; best = i } })
+    // a short average, so one jittery sample doesn't set the width
+    const from = Math.max(0, best - 2), to = Math.min(pts.length, best + 3)
+    let sum = 0; for (let i = from; i < to; i++) sum += pressures[i]
+    return r2(sum / (to - from))
+  })
+  return { preset: name, settings: { ...settings }, isPen: c.isPen, pressureOn: c.pressureOn, seed: c.seed, closed: false, k: 1,
+    segs: path.segments.map(s => [s.point.x, s.point.y, s.handleIn.x, s.handleIn.y, s.handleOut.x, s.handleOut.y].map(r2)), w }
+}
+
+export function spinePath(spine) {
+  const path = new paper.Path({ insert: false, closed: !!spine.closed,
+    segments: spine.segs.map(([x, y, ix, iy, ox, oy]) => new paper.Segment(new paper.Point(x, y), new paper.Point(ix, iy), new paper.Point(ox, oy))) })
+  return path
+}
+
+// The spine with a path's current anchors (after an edit), keeping the widths matched by index.
+export function spineFromPath(spine, path, widths = spine.w) {
+  return { ...spine, closed: path.closed, w: widths.slice(),
+    segs: path.segments.map(s => [s.point.x, s.point.y, s.handleIn.x, s.handleIn.y, s.handleOut.x, s.handleOut.y].map(r2)) }
+}
+
+// The spine moved, scaled, rotated or mirrored with its stroke.
+export function transformSpine(spine, m) {
+  const k = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1
+  return { ...spine, k: r2(spine.k * k),
+    segs: spine.segs.map(([x, y, ix, iy, ox, oy]) => {
+      const p = m.transform(new paper.Point(x, y))
+      const hi = m.transform(new paper.Point(x + ix, y + iy)).subtract(p)
+      const ho = m.transform(new paper.Point(x + ox, y + oy)).subtract(p)
+      return [p.x, p.y, hi.x, hi.y, ho.x, ho.y].map(r2)
+    }) }
+}
+
+export function strokeFromSpine(spine, color) {
+  const path = spinePath(spine)
+  const length = path.length
+  if (!(length > 0)) return null
+  const offsets = path.segments.map(s => s.location.offset)
+  if (path.closed) offsets.push(length)
+  const widths = path.closed ? [...spine.w, spine.w[0]] : spine.w
+  const widthAt = o => {
+    let i = 1
+    while (i < offsets.length - 1 && offsets[i] < o) i++
+    const a = offsets[i - 1], b = offsets[i], t = b > a ? (o - a) / (b - a) : 0
+    return widths[i - 1] + (widths[i] - widths[i - 1]) * Math.min(1, Math.max(0, t))
+  }
+  const n = Math.max(2, Math.ceil(length / 2.5)), pts = []
+  for (let i = 0; i <= n; i++) {
+    const o = Math.min(length, (length * i) / n), p = path.getPointAt(o)
+    pts.push({ x: p.x, y: p.y, pressure: widthAt(o), altitude: Math.PI / 2, azimuth: null })
+  }
+  // The spine is already smooth: don't smooth it again (that would shorten the ends).
+  const settings = { ...spine.settings, smoothing: 0 }
+  return buildStroke(spine.preset, pts, settings,
+    { color, isPen: spine.isPen, last: true, pressureOn: spine.pressureOn, seed: spine.seed, given: true, scale: spine.k })
 }
