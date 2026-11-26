@@ -17,6 +17,12 @@ app = app.replace(imported.group(0), "")
 brushes = re.sub(r"^import \{ getStroke \} from '[^']+'\n", "", brushes, flags=re.M)
 brushes = re.sub(r"^export (const|function) ", r"\1 ", brushes, flags=re.M)
 pf_code += f"const {{ {', '.join(names)} }} = (() => {{\n{brushes}\nreturn {{ {', '.join(names)} }};\n}})();\n"
+# pdf.js the same way.
+pdf_import = re.search(r"^import \{([^}]*)\} from './pdf.js'\n", app, flags=re.M)
+pdf_names = [n.strip() for n in pdf_import.group(1).split(",")]
+app = app.replace(pdf_import.group(0), "")
+pdf = re.sub(r"^export (const|function|async function) ", r"\1 ", read("pdf.js"), flags=re.M)
+pf_code += f"const {{ {', '.join(pdf_names)} }} = (() => {{\n{pdf}\nreturn {{ {', '.join(pdf_names)} }};\n}})();\n"
 assert not re.search(r"^import ", app, flags=re.M), "app.js still imports something"
 
 body = read("index.html").split("<body", 1)[1].split(">", 1)[1].split("<script", 1)[0]
@@ -44,6 +50,13 @@ send_js = r"""
   let sample = null, downloads = null
   const reply = () => document.getElementById('reply'), text = () => document.getElementById('replyText')
   const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '').replace(/^(\d{8})/, '$1-')
+  window.dramptSave = async (name, blob) => {
+    if (!downloads) { window.drampt?.say('Saving files isn\'t available in this view.'); return }
+    // The test page may only save some file types: OBJ is text, so it goes as .obj.txt;
+    // GLB, STL and USDZ need the plugin.
+    if (/\.(glb|stl|usdz)$/.test(name)) { window.drampt?.say('GLB, STL and USDZ files save from the drampt plugin. Here you can save PNG, SVG, PDF, JPEG and OBJ (as .obj.txt).'); return }
+    await downloads.save({ filename: name.replace(/\.obj$/, '.obj.txt'), data: blob })
+  }
   window.dramptSend = async ({ toPngBlob, note, say }) => {
     if (!sample) { say("Claude isn't reachable from this view. Use Copy or Save."); return }
     reply().hidden = false; text().textContent = 'Thinking…'
@@ -112,19 +125,27 @@ def link(name, code, specifiers):
     out = re.sub(r"^export\s*\{" + SPEC + r"\};?", local, out, flags=re.M)
     def decl(m):
         entries.append(f"{m.group(2)}: {m.group(2)}"); return f"{m.group(1)} {m.group(2)}"
-    out = re.sub(r"^export\s+(function|class|const|let)\s+(\w+)", decl, out, flags=re.M)
+    out = re.sub(r"^export\s+(async\s+function|function|class|const|let|var)\s+(\w+)", decl, out, flags=re.M)
     left = re.search(r"^\s*(import|export)\b[^(]", out, flags=re.M)
     if left: raise SystemExit(f"{name}: cannot link {out[left.start():left.start() + 80]!r}")
     return f"__m[{name!r}] = (() => {{ 'use strict';\n{out}\nreturn {{ {', '.join(entries)} }};\n}})();\n"
 
 three = f"{src}/vendor/three-0.186.1"
-addons = ["controls/OrbitControls.js", "controls/TransformControls.js", "exporters/GLTFExporter.js", "environments/RoomEnvironment.js"]
-to_three = {"three": "three"}
+# In dependency order: helpers first, then the add-ons that import them.
+addons = ["libs/fflate.module.js", "utils/BufferGeometryUtils.js", "utils/SkeletonUtils.js",
+          "controls/OrbitControls.js", "controls/TransformControls.js", "exporters/GLTFExporter.js", "environments/RoomEnvironment.js",
+          "exporters/OBJExporter.js", "exporters/STLExporter.js", "exporters/USDZExporter.js",
+          "loaders/OBJLoader.js", "loaders/STLLoader.js", "loaders/GLTFLoader.js"]
+to_three = {"three": "three", "../libs/fflate.module.js": "libs/fflate.module.js",
+            "../utils/BufferGeometryUtils.js": "utils/BufferGeometryUtils.js", "../utils/SkeletonUtils.js": "utils/SkeletonUtils.js"}
 parts = [link("core", read("vendor/three-0.186.1/three.core.js"), {}),
          link("three", read("vendor/three-0.186.1/three.module.js"), {"./three.core.js": "core"})]
 for a in addons:
     parts.append(link(a, read(f"vendor/three-0.186.1/addons/{a}"), to_three))
-parts.append(link("studio3d", read("studio3d.js"), {**to_three, **{f"three/addons/{a}": a for a in addons}}))
+local = {"./shape3d.js": "shape3d", "./editmode3d.js": "editmode3d"}
+parts.append(link("shape3d", read("shape3d.js"), to_three))
+parts.append(link("editmode3d", read("editmode3d.js"), {**to_three, **local}))
+parts.append(link("studio3d", read("studio3d.js"), {**to_three, **local, **{f"three/addons/{a}": a for a in addons}}))
 studio3d_bundle = "window.drampt3dModule = (() => {\nconst __m = {};\n" + "".join(parts) + "return __m['studio3d'];\n})();"
 # A literal </script> inside the code would end the inline script early.
 studio3d_bundle = studio3d_bundle.replace("</script", "<\\/script")

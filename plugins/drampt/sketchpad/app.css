@@ -154,3 +154,16 @@ input[type="range"] { accent-color: var(--accent); width: 96px; }
 .menu button { text-align: left; padding: 6px 10px; border-radius: 4px; }
 .menu .menuhead { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding: 8px 10px 3px; }
 #app.is3d #canvasMode, #app.is3d #newSheet { display: none; }
+
+/* menus, questions and deformer cards */
+.menu .menucheck { display: flex; gap: 8px; align-items: center; padding: 8px 10px; color: var(--text); }
+.menu .menunote { color: var(--dim); font-size: 11px; line-height: 1.4; padding: 8px 10px 4px; max-width: 280px; }
+.ask { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); z-index: 30; max-width: min(460px, calc(100% - 32px));
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; box-shadow: 0 14px 40px rgba(0,0,0,.6); }
+.ask p { margin: 0 0 12px; line-height: 1.45; }
+.ask-buttons { display: flex; gap: 8px; justify-content: flex-end; }
+#properties .deformer { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; display: grid; gap: 4px; }
+#properties .deformer-head { display: flex; align-items: center; gap: 6px; }
+#properties .deformer input[type="range"] { width: 96px; }
+#properties .deformer .val { min-width: 4ch; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+#options .seg button[role="tab"][aria-pressed="true"] { color: var(--text); }

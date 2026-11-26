@@ -1,6 +1,13 @@
 # Plan: shaping 3D forms (Edit mode, sculpting, cage, deformers) and file formats
 
-Status: **proposed, waiting for the owner's approval.** Builds on 0.6.0's 3D studio (`sketchpad/studio3d.js`). Written to be executed by a fresh Claude session (Opus) on branch `claude/determined-planck-u94w9l`, from this file and the code alone. Read `CLAUDE.md` first (screenshots of every changed screen, validate and test before each commit, vendor everything).
+Status: **done in 0.7.0.** Deviations:
+- **No three-mesh-bvh.** Plain ray casting on a ~70 000-point sculpt mesh was fast enough in testing, and it's one less library.
+- **No jsPDF or svg2pdf.** PDF is written by `pdf.js` straight from the sheet's paths, still vector, with no new library.
+- **Points is for primitives only.** Forms made from a drawing have Curves; loft, dress form and imported models have Sculpt and Deform.
+- **Extrude edges have a Bevel (cm) setting,** not a per-corner fillet radius. Smooth or corner points shape the outline instead.
+- **Loft sections aren't editable as curves yet.**
+- **Undo is one step per change** inside Edit mode; leaving Edit mode doesn't fold a session into one step.
+- **The test page saves only some file types.** OBJ saves as `.obj.txt`; GLB, STL and USDZ save from the plugin. Builds on 0.6.0's 3D studio (`sketchpad/studio3d.js`). Written to be executed by a fresh Claude session (Opus) on branch `claude/determined-planck-u94w9l`, from this file and the code alone. Read `CLAUDE.md` first (screenshots of every changed screen, validate and test before each commit, vendor everything).
 
 ## What the owner asked for
 

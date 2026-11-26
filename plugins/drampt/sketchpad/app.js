@@ -10,6 +10,7 @@
 // (POST /send) when you press Send, or, in the test page, Claude.
 
 import { PRESETS, NIBS, FILLED_KINDS, presetSize, buildStroke, outlinePath, offsetPath, stitchAlong, speedPressure } from './brushes.js'
+import { sheetToPdf } from './pdf.js'
 
 const paper = window.paper
 const $ = id => document.getElementById(id)
@@ -1061,7 +1062,7 @@ wrap.addEventListener('drop', ev => {
 })
 
 // ---- export: SVG and PNG ----------------------------------------------------------------
-function toSvg() {
+function toSvg({ transparent = false } = {}) {
   const area = exportArea(), box = new paper.Rectangle(area.x, area.y, area.w, area.h)
   const parts = []
   for (const layer of contentLayers()) {
@@ -1078,18 +1079,18 @@ function toSvg() {
     .replace(/ stroke-width="none"/g, '')
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ` +
     `width="${area.w}" height="${area.h}" viewBox="${area.x} ${area.y} ${area.w} ${area.h}">` +
-    `<rect x="${area.x}" y="${area.y}" width="${area.w}" height="${area.h}" fill="#ffffff"/>${body}</svg>`
+    `${transparent ? '' : `<rect x="${area.x}" y="${area.y}" width="${area.w}" height="${area.h}" fill="#ffffff"/>`}${body}</svg>`
 }
 
-async function toPngCanvas() {
+async function toPngCanvas({ transparent = false } = {}) {
   const area = exportArea()
   const scale = Math.min(2, 8000 / Math.max(area.w, area.h))   // 2×, capped at 8000 px a side
-  const svg = toSvg()
+  const svg = toSvg({ transparent })
   const img = await loadImage('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg))
   const c = document.createElement('canvas')
   c.width = Math.round(area.w * scale); c.height = Math.round(area.h * scale)
   const g = c.getContext('2d')
-  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height)
+  if (!transparent) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height) }
   g.drawImage(img, 0, 0, c.width, c.height)
   return c
 }
@@ -1608,6 +1609,79 @@ function refresh() {
   for (const id of ['copyPng', 'copySvg', 'send']) $(id).disabled = !any
 }
 
+// ---- Export ▾ (save as a file) -------------------------------------------------------------------
+// Copy stays PNG and SVG (what browsers can put on the clipboard); everything else is saved.
+let exportTransparent = false
+
+async function saveFile(name, blob) {
+  if (window.dramptSave) return window.dramptSave(name, blob)   // the test page
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a'); a.href = url; a.download = name
+  document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 5000)
+}
+
+const stampNow = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '').replace(/^(\d{8})/, '$1-')
+
+async function exportAs(format) {
+  closeExportMenu()
+  const src = exportSource()
+  if (!src.has()) { say('Nothing to export yet.'); return }
+  say('Exporting…')
+  try {
+    let blob, ext = format
+    if (is3d) {
+      const out = await studio.exportFile(format)
+      if (!out) { say('Nothing to export yet.'); return }
+      blob = out.blob; ext = out.ext
+    } else if (format === 'png') blob = await new Promise(async r => (await toPngCanvas({ transparent: exportTransparent })).toBlob(r, 'image/png'))
+    else if (format === 'jpeg') { blob = await new Promise(async r => (await toPngCanvas()).toBlob(r, 'image/jpeg', 0.92)); ext = 'jpg' }
+    else if (format === 'svg') blob = new Blob([toSvg({ transparent: exportTransparent })], { type: 'image/svg+xml' })
+    else if (format === 'pdf') blob = await sheetToPdf(paper, contentLayers(), exportArea(), { transparent: exportTransparent })
+    await saveFile(`${is3d ? 'drampt-3d' : 'drampt'}-${stampNow()}.${ext}`, blob)
+    say(`Exported ${src.name} as ${ext.toUpperCase()}.`)
+  } catch (err) {
+    console.error(err)
+    say(err && err.code === 'declined' ? '' : `Couldn't export as ${format.toUpperCase()}.`)
+  }
+}
+
+function closeExportMenu() { $('exportMenu')?.remove() }
+function openExportMenu() {
+  if ($('exportMenu')) { closeExportMenu(); return }
+  const r = $('exportBtn').getBoundingClientRect()
+  const menu = document.createElement('div')
+  menu.id = 'exportMenu'; menu.className = 'menu'; menu.setAttribute('role', 'menu')
+  Object.assign(menu.style, { left: `${r.left}px`, top: `${r.bottom + 4}px` })
+  const head = t => menu.insertAdjacentHTML('beforeend', `<span class="menuhead">${t}</span>`)
+  const item = (id, label, fn) => { const b = document.createElement('button'); b.id = id; b.textContent = label; b.setAttribute('role', 'menuitem'); b.addEventListener('click', fn); menu.appendChild(b) }
+  if (is3d) {
+    head('3D model')
+    item('export-glb', 'GLB: Blender, web, AR', () => exportAs('glb'))
+    item('export-obj', 'OBJ: CLO3D, Marvelous, Blender, ZBrush', () => exportAs('obj'))
+    item('export-stl', 'STL: 3D printing', () => exportAs('stl'))
+    item('export-usdz', 'USDZ: Apple AR (iPhone, iPad)', () => exportAs('usdz'))
+    head('Render')
+    item('export-png', 'PNG image of this view', () => exportAs('png'))
+    head('Bring in')
+    item('import-model', 'Import OBJ, GLB or STL…', () => { closeExportMenu(); studio.importPicker() })
+  } else {
+    head(`${areaName()[0].toUpperCase()}${areaName().slice(1)}`)
+    item('export-png', 'PNG', () => exportAs('png'))
+    item('export-svg', 'SVG: Illustrator, Figma, Affinity', () => exportAs('svg'))
+    item('export-pdf', 'PDF (vector): Illustrator, print, tech packs', () => exportAs('pdf'))
+    item('export-jpeg', 'JPEG', () => exportAs('jpeg'))
+    const t = document.createElement('label'); t.className = 'menucheck'
+    t.innerHTML = `<input type="checkbox" id="export-transparent" ${exportTransparent ? 'checked' : ''}> Transparent background (PNG, SVG, PDF)`
+    t.querySelector('input').addEventListener('change', e => { exportTransparent = e.target.checked })
+    menu.appendChild(t)
+  }
+  menu.insertAdjacentHTML('beforeend', '<span class="menunote">Copy puts PNG or SVG on the clipboard; browsers can\'t copy 3D models, so those are saved as files.</span>')
+  document.body.appendChild(menu)
+}
+$('exportBtn').addEventListener('click', openExportMenu)
+document.addEventListener('pointerdown', ev => { if (!ev.target.closest('#exportMenu') && !ev.target.closest('#exportBtn')) closeExportMenu() })
+
 // ---- 2D / 3D ----------------------------------------------------------------------------------------
 // The 3D studio (studio3d.js and three.js) loads the first time you switch to it.
 let studio = null
@@ -1643,6 +1717,11 @@ const studio3dContext = () => ({
     return { uid: item.data.uid, points }
   },
   find2DShape(uid) { const item = findByUid(uid); return item ? shapePointsOf(item) : null },
+  // Every selected 2D item that has a closed outline, in the order selected (for Loft).
+  pick2DShapes() {
+    return selection.map(item => ({ item, points: shapePointsOf(item) })).filter(s => s.points)
+      .map(({ item, points }) => { if (!item.data.uid) item.data.uid = nextUid(); return { uid: item.data.uid, points } })
+  },
   async placeImageIn2D(blob) {
     await set3D(false)
     await placeRaster(blob, true)
@@ -1737,7 +1816,7 @@ function start() {
 }
 
 // For the test page and for automated checks.
-window.drampt = { toSvg, toPngBlob, hasContent, setTool, state, doc, project, say, commit, undo, redo, exportArea,
+window.drampt = { exportAs, sheetToPdf: () => sheetToPdf(paper, contentLayers(), exportArea()), toSvg, toPngBlob, hasContent, setTool, state, doc, project, say, commit, undo, redo, exportArea,
   layer: () => activeLayer, set3D, is3d: () => is3d, select: items => select(items) }
 
 start()

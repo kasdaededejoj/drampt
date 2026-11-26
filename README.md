@@ -53,7 +53,36 @@ Switch to **3D** in the top bar (or Ctrl/Cmd+Alt+3) for a design and lighting st
 - **Lighting**: Studio, Sun (angle and height), Runway and Flat, plus your own sun, spot and point lights with shadows and softness. Background colour and ground can be changed.
 - **Send** saves the render as PNG and SVG, **plus the model as `.glb`** beside them. **Send to 2D** puts the current view on a new layer in the sheet, to draw the garment over the form. When the sheet has a scope, 3D shows a matching frame so the render lines up.
 
-What 3D isn't: there's no cloth simulation or draping, no sculpting or point-by-point mesh editing (Blender, CLO3D and Marvelous Designer do those), and no import of other 3D files yet.
+### Shaping in 3D: double-click to edit
+
+**Double-click an object** (or select it and press Tab, or **✎ Edit shape** in Properties) to enter **Edit mode**. Other objects fade back, the options bar shows the shaping tools for that object, and its points or curves appear on it. Double-click empty space, press Esc or click **✓ Done** to finish.
+
+| Tab | What you do | Points shown on the object? |
+| --- | --- | --- |
+| **Curves** (forms made from your drawing) | Drag the outline's points and handles; Alt-drag a handle for a corner; double-click a point to switch corner ⇄ smooth; click the line to add a point; Delete removes one | Yes: anchors, handles and the outline |
+| **Points** (box, sphere, cylinder, cone, torus, plane, capsule) | A cage of control points over a smooth surface: drag points, edges (2) or faces (3); **Extrude** (E), **Loop cut** (Ctrl/Cmd+R), **Sharp** / **Smooth** edges (Shift+E), Merge (M), Delete (X); **X symmetry** and **Proportional** editing (O) | Yes: white dots and lines; selected blue; sharp edges orange |
+| **Sculpt** (every form) | Brushes that push the surface under the cursor: **Grab** (G), **Inflate** (I), **Smooth** (S), **Pinch** (P), **Flatten** (Shift+T), **Draw** (X). [ and ] resize, Alt reverses, Shift smooths, stylus pressure sets strength, X symmetry on by default | No: a brush ring sits on the surface; **Show mesh** overlays the wireframe |
+| **Deform** (every form) | Stackable sliders: **Taper**, **Flare**, **Bend**, **Twist**, **Pinch / Bulge**, each with an axis and a range | No |
+
+Changing curves or points after sculpting would remove the sculpting, so drampt asks first. Deformers can be changed at any time.
+
+**Loft** (Add → From your drawing): select 2–5 closed shapes in 2D, bottom section first, and drampt skins a smooth form between them, for bodices, sleeves, bags and heels.
+
+**Keys**: drampt uses W / E / R for move, rotate and scale. Choose **Blender** under Keys in Properties for G / R / S, Tab for Edit mode, X to delete and numpad 1 / 3 / 7 for views.
+
+What 3D isn't: there's no cloth simulation or draping, no automatic remeshing while sculpting, and no booleans or UV unwrapping (Blender, CLO3D and Marvelous Designer do those).
+
+## File formats
+
+**Copy** puts PNG (Ctrl/Cmd+C) or SVG (Ctrl/Cmd+Shift+C) on the clipboard: that's what browsers can copy. Everything else is saved from **Export ▾**:
+
+| | Formats | For |
+| --- | --- | --- |
+| 2D | PNG (optionally transparent), SVG, **PDF** (vector), JPEG | Illustrator and Figma (SVG, PDF), print and tech packs (PDF), anything (PNG, JPEG) |
+| 3D | **GLB**, **OBJ**, **STL**, **USDZ**, PNG render | Blender and the web (GLB), CLO3D, Marvelous Designer, ZBrush (OBJ), 3D printing (STL), Apple AR on iPhone and iPad (USDZ) |
+| 3D import | OBJ, GLB / glTF, STL | Bring in a mannequin, a scan or a CLO3D export to sculpt and deform |
+
+Illustrator's AI and EPS aren't writable outside Adobe's apps; Illustrator opens drampt's PDF and SVG as editable paths. FBX and CLO3D's or Marvelous Designer's own project files aren't available; use OBJ.
 
 ## Copy and paste, PNG and SVG
 
@@ -103,10 +132,10 @@ Add `drampt-sketches/` to your project's `.gitignore` if you don't want sheets c
 Mods run unsandboxed, so here is the whole list. All the code is in [`plugins/drampt/`](plugins/drampt).
 
 - **`hooks/register.tsx`**: adds the `/drampt` command and the pane. It starts `sketchpad/server.py` with your Python, reads the SVG files that script saved so the pane can preview them, and submits one message to the conversation per sheet. It reads no other files and makes no network requests.
-- **`sketchpad/server.py`**: Python standard library only, about 125 lines. It listens on `127.0.0.1` (your computer only, never the network), serves a fixed list of files from its own folder, and writes the PNG, SVG and (from 3D) `.glb` you send into `./drampt-sketches/`. It only accepts sheets from its own page: other websites open in your browser cannot post to it. It stops when the Claude Code session ends.
+- **`sketchpad/server.py`**: Python standard library only, about 135 lines. It listens on `127.0.0.1` (your computer only, never the network), serves a fixed list of files from its own folder, and writes the PNG, SVG and (from 3D) `.glb` you send into `./drampt-sketches/`. It only accepts sheets from its own page: other websites open in your browser cannot post to it. It stops when the Claude Code session ends.
 - **`sketchpad/app.js`, `brushes.js`, `app.css`, `index.html`**: the drawing studio. It runs inside the browser, which keeps it away from your files; the only request it makes is Send to the server above.
-- **`sketchpad/studio3d.js`**: the 3D studio, loaded only when you switch to 3D. Like the drawing studio it runs inside the browser.
-- **`sketchpad/vendor/`**: three open-source libraries, bundled so nothing is loaded from the internet: [Paper.js](https://github.com/paperjs/paper.js) 0.12.18 (vector drawing), [perfect-freehand](https://github.com/steveruizok/perfect-freehand) 1.2.2 (pressure-sensitive strokes) and [three.js](https://github.com/mrdoob/three.js) 0.186.1 (3D, with four of its add-ons), all MIT. Their licences are in `vendor/LICENSES.txt`.
+- **`sketchpad/studio3d.js`, `editmode3d.js`, `shape3d.js`**: the 3D studio and its shaping tools, loaded only when you switch to 3D. **`pdf.js`** writes the PDF export. Like the drawing studio they run inside the browser.
+- **`sketchpad/vendor/`**: three open-source libraries, bundled so nothing is loaded from the internet: [Paper.js](https://github.com/paperjs/paper.js) 0.12.18 (vector drawing), [perfect-freehand](https://github.com/steveruizok/perfect-freehand) 1.2.2 (pressure-sensitive strokes) and [three.js](https://github.com/mrdoob/three.js) 0.186.1 (3D, with its controls, exporters, loaders and the fflate compression library it ships), all MIT. Their licences are in `vendor/LICENSES.txt`.
 
 ## Why a browser page and not a panel
 

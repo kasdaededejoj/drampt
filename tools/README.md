@@ -28,6 +28,10 @@ node tools/e2e/brushes.js /path/to/out
 node tools/e2e/3d.js /path/to/out
 ```
 
+```bash
+node tools/e2e/3d-shape.js /path/to/out
+```
+
 Run the tests from the folder the server saves into (the 3D test checks the saved `.glb`).
 
 Build the one-file test page (the artifact) from the plugin's sketchpad. Standard library only: it links three.js into the page itself, with no bundler download:

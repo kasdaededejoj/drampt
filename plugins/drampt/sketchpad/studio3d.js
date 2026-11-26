@@ -13,6 +13,14 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { TransformControls } from 'three/addons/controls/TransformControls.js'
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { OBJExporter } from 'three/addons/exporters/OBJExporter.js'
+import { STLExporter } from 'three/addons/exporters/STLExporter.js'
+import { USDZExporter } from 'three/addons/exporters/USDZExporter.js'
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'
+import { STLLoader } from 'three/addons/loaders/STLLoader.js'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { subdivide, applyDeformers, sculptGeometry, unpackOffsets, loftGeometry, mergeByPosition } from './shape3d.js'
+import { createEditMode } from './editmode3d.js'
 
 const STORE_KEY = 'drampt.scene.v1'
 const HISTORY_LIMIT = 50
@@ -102,15 +110,15 @@ function dressFormParts(p, material) {
 function shapePoints(src) {
   const f = src.scale / 100
   const xs = src.points.map(p => p[0]), ys = src.points.map(p => p[1])
-  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2
+  const [cx, cy] = src.center || [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]
   return { pts: src.points.map(([x, y]) => new THREE.Vector2((x - cx) * f, -(y - cy) * f)), cx, cy, f }
 }
 
 function extrudeGeometry(src) {
   const { pts } = shapePoints(src)
+  const bevel = Math.min(src.bevel ?? 0.6, src.depth / 2.5)
   const geo = new THREE.ExtrudeGeometry(new THREE.Shape(pts), {
-    depth: src.depth, bevelEnabled: true, bevelThickness: Math.min(0.6, src.depth / 4),
-    bevelSize: Math.min(0.6, src.depth / 4), bevelSegments: 3, curveSegments: 8,
+    depth: src.depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 8,
   })
   geo.translate(0, 0, -src.depth / 2)
   return geo
@@ -196,6 +204,29 @@ function revolveGeometry(src) {
   const profile = half.filter((p, i) => i === 0 || Math.abs(p.y - half[i - 1].y) > 0.05)
   if (profile.length < 2) return new THREE.SphereGeometry(5)
   return new THREE.LatheGeometry(profile, 64)
+}
+
+// A mesh stored inside its description (imported models): base64 positions and indices.
+const b64 = buf => { const bytes = new Uint8Array(buf.buffer || buf); let t = ''; for (let i = 0; i < bytes.length; i += 0x8000) t += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(t) }
+const unb64 = (text, Type) => { const bin = atob(text), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return new Type(bytes.buffer) }
+function storedMesh(m) {
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(unb64(m.pos, Float32Array), 3))
+  geo.setIndex(new THREE.BufferAttribute(unb64(m.idx, Uint32Array), 1))
+  geo.computeVertexNormals()
+  return geo
+}
+
+// The shape stack on top of a base geometry: cage (replaces it), deformers, sculpt.
+function shaped(desc, base) {
+  const sh = desc.shape || {}
+  let geo = sh.cage ? subdivide(sh.cage) : base
+  if (sh.deform?.length) geo = applyDeformers(geo === base ? base.clone() : geo, sh.deform)
+  if (sh.sculpt) {
+    const dense = sculptGeometry(geo), pos = dense.attributes.position.array, off = unpackOffsets(sh.sculpt.offsets)
+    if (off.length === pos.length) { for (let i = 0; i < pos.length; i++) pos[i] += off[i]; dense.computeVertexNormals(); geo = dense }
+  }
+  return geo
 }
 
 // ---- materials --------------------------------------------------------------------------
@@ -337,14 +368,19 @@ export function mount(ctx) {
       const material = makeMaterial(desc.material)
       obj = new THREE.Group()
       let parts
-      if (desc.type === 'dressform') parts = dressFormParts(desc.params, material)
-      else {
+      if (desc.type === 'dressform') {
+        parts = dressFormParts(desc.params, material)
+        parts[0].geometry = shaped(desc, parts[0].geometry)
+      } else {
         let geo
         if (desc.type === 'extrude') geo = extrudeGeometry(desc.source)
         else if (desc.type === 'inflate') geo = inflateGeometry(desc.source)
         else if (desc.type === 'revolve') geo = revolveGeometry(desc.source)
+        else if (desc.type === 'loft') geo = loftGeometry(desc.sections, desc.scaleCm, desc.gap)
+        else if (desc.type === 'imported') geo = storedMesh(desc.mesh)
         else geo = primitiveGeometry(desc.type)
-        if (desc.type === 'plane' || desc.type === 'extrude' || desc.type === 'inflate') material.side = THREE.DoubleSide
+        geo = shaped(desc, geo)
+        if (['plane', 'extrude', 'inflate', 'imported'].includes(desc.type) || desc.shape?.cage) material.side = THREE.DoubleSide
         const mesh = new THREE.Mesh(geo, material)
         mesh.castShadow = mesh.receiveShadow = true
         parts = [mesh]
@@ -376,20 +412,31 @@ export function mount(ctx) {
       }
     }
     selected = selected.filter(id => objects.has(id))
+    for (const id of mirrors.keys()) syncMirror(id)
     applyLighting()
     refreshSelection()
+    edit?.afterRebuild()
     invalidate()
   }
 
-  function rebuildOne(id) {
+  // `quiet`: while a slider or handle is being dragged, leave the panels alone.
+  function rebuildOne(id, quiet = false) {
     const d = descs.find(x => x.id === id); if (!d) return
     const old = objects.get(id)
     if (old?.userData.light?.target) scene.remove(old.userData.light.target)
     if (old) world.remove(old)
     const m = mirrors.get(id); if (m) { world.remove(m); mirrors.delete(id) }
     const o = build(d); world.add(o); objects.set(id, o)
-    if (d.mirror && d.type !== 'light') { const mm = build(d); mm.matrixAutoUpdate = false; world.add(mm); mirrors.set(id, mm) }
-    refreshSelection()
+    if (d.mirror && d.type !== 'light') { const mm = build(d); mm.matrixAutoUpdate = false; world.add(mm); mirrors.set(id, mm); syncMirror(id) }
+    if (quiet) { for (const [bid, h] of boxes) { const ob = objects.get(bid); if (ob) h.setFromObject(ob) } } else refreshSelection()
+    edit?.afterRebuild(id)
+    invalidate()
+  }
+
+  // The Mirror X twin shares the original's geometry, so live edits show on both sides.
+  function syncMirror(id) {
+    const o = objects.get(id), m = mirrors.get(id); if (!o || !m) return
+    o.children.forEach((c, i) => { if (c.isMesh && m.children[i]?.isMesh) m.children[i].geometry = c.geometry })
     invalidate()
   }
 
@@ -510,6 +557,103 @@ export function mount(ctx) {
     ctx.say(`${label}d your 2D shape. Change its depth and scale in Properties; Rebuild picks up later changes to the drawing.`)
   }
 
+  function addLoft() {
+    const shapes = ctx.pick2DShapes()
+    if (shapes.length < 2) { ctx.say('Select 2 to 5 closed shapes in 2D (Move tool, Shift-click), bottom section first, then Loft.'); return }
+    addDesc({ id: uid(), name: nameFor('Loft'), type: 'loft', sections: shapes.slice(0, 5).map(s => s.points), scaleCm: 10, gap: 20,
+      position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], material: neutral(), mirror: false, hidden: false, locked: false })
+    ctx.say('Lofted your shapes, bottom to top in the order you selected them. Change the spacing in Properties.')
+  }
+
+  // ---- import (OBJ, GLB/glTF, STL): one mesh, stored in the scene so undo and autosave keep it
+  function importPicker() {
+    const input = document.createElement('input')
+    input.type = 'file'; input.accept = '.obj,.glb,.gltf,.stl'
+    input.addEventListener('change', () => { if (input.files[0]) importFile(input.files[0]) })
+    input.click()
+  }
+  async function importFile(file) {
+    const ext = file.name.split('.').pop().toLowerCase()
+    ctx.say(`Importing ${file.name}…`)
+    try {
+      let root
+      if (ext === 'obj') root = new OBJLoader().parse(await file.text())
+      else if (ext === 'stl') root = new THREE.Mesh(new STLLoader().parse(await file.arrayBuffer()))
+      else if (ext === 'glb' || ext === 'gltf') root = (await new GLTFLoader().parseAsync(ext === 'glb' ? await file.arrayBuffer() : await file.text(), '')).scene
+      else throw new Error('format')
+      root.updateMatrixWorld(true)
+      const pieces = []
+      root.traverse(o => {
+        if (!o.isMesh) return
+        const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry).clone().applyMatrix4(o.matrixWorld)
+        pieces.push(g.attributes.position.array)
+      })
+      const total = pieces.reduce((n, a) => n + a.length, 0)
+      if (!total) throw new Error('empty')
+      const soup = new Float32Array(total)   // joined without spreading (big models have millions of numbers)
+      let at = 0; for (const a of pieces) { soup.set(a, at); at += a.length }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(soup, 3))
+      geo.computeBoundingBox()
+      const size = geo.boundingBox.getSize(new THREE.Vector3()), centre = geo.boundingBox.getCenter(new THREE.Vector3())
+      geo.translate(-centre.x, -geo.boundingBox.min.y, -centre.z)
+      const big = Math.max(size.x, size.y, size.z)
+      if (big > 200) geo.scale(100 / big, 100 / big, 100 / big)
+      else if (big < 1) geo.scale(100, 100, 100)   // likely in metres
+      const { pos, idx } = mergeByPosition(geo)
+      addDesc({ id: uid(), name: nameFor(file.name.replace(/\.[^.]+$/, '')), type: 'imported',
+        mesh: { pos: b64(new Float32Array(pos)), idx: b64(new Uint32Array(idx)) },
+        position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], material: neutral(), mirror: false, hidden: false, locked: false })
+      ctx.say(`Imported ${file.name}: ${(pos.length / 3).toLocaleString()} points. Double-click it to sculpt or deform.`)
+    } catch (err) {
+      ctx.say(`${file.name} couldn't be read as an OBJ, GLB or STL model.`)
+      console.error(err)
+    }
+  }
+
+  // ---- export: OBJ, STL, USDZ, GLB, PNG
+  function exportGroup() {
+    updateMirrors()
+    const g = new THREE.Group()
+    for (const d of descs) {
+      if (d.hidden || d.type === 'light') continue
+      const o = objects.get(d.id); o.updateMatrixWorld(true)
+      const c = o.clone(); c.matrixAutoUpdate = false; c.matrix.copy(o.matrixWorld); g.add(c)
+      const m = mirrors.get(d.id)
+      if (m) { const mc = m.clone(); mc.matrixAutoUpdate = false; mc.matrix.copy(m.matrix); g.add(mc) }
+    }
+    g.updateMatrixWorld(true)
+    return g
+  }
+  async function exportFile(format) {
+    if (!hasContent()) return null
+    if (format === 'png') return { blob: await toPngBlob(), ext: 'png' }
+    if (format === 'glb') return { blob: new Blob([await toGlb()], { type: 'model/gltf-binary' }), ext: 'glb' }
+    const g = exportGroup()
+    if (format === 'obj') return { blob: new Blob([new OBJExporter().parse(g)], { type: 'text/plain' }), ext: 'obj' }
+    if (format === 'stl') return { blob: new Blob([new STLExporter().parse(g, { binary: true })], { type: 'model/stl' }), ext: 'stl' }
+    if (format === 'usdz') {
+      // USDZ keeps each object's own transform; bake world matrices into plain clones.
+      const flat = new THREE.Group()
+      g.traverse(o => { if (o.isMesh) { const m = new THREE.Mesh(o.geometry.clone().applyMatrix4(o.matrixWorld), o.material); flat.add(m) } })
+      return { blob: new Blob([await new USDZExporter().parseAsync(flat)], { type: 'model/vnd.usdz+zip' }), ext: 'usdz' }
+    }
+    return null
+  }
+
+  // A small in-page question (the test page can't show browser dialogs).
+  function ask(message, okLabel) {
+    return new Promise(resolve => {
+      const el = document.createElement('div')
+      el.id = 'ask3d'; el.className = 'ask'; el.setAttribute('role', 'alertdialog')
+      el.innerHTML = `<p></p><div class="ask-buttons"><button class="text" id="ask-cancel">Cancel</button><button class="primary" id="ask-ok"></button></div>`
+      el.querySelector('p').textContent = message; el.querySelector('#ask-ok').textContent = okLabel
+      const done = v => { el.remove(); resolve(v) }
+      el.querySelector('#ask-ok').addEventListener('click', () => done(true))
+      el.querySelector('#ask-cancel').addEventListener('click', () => done(false))
+      wrap.appendChild(el); el.querySelector('#ask-ok').focus()
+    })
+  }
+
   function addLight(kind) {
     addDesc({ id: uid(), name: nameFor({ sun: 'Sun', spot: 'Spot', point: 'Point light' }[kind]), type: 'light', kind,
       color: '#ffffff', intensity: kind === 'sun' ? 1.5 : 1, castShadow: true, softness: 4, angle: 30, penumbra: 0.4,
@@ -521,6 +665,7 @@ export function mount(ctx) {
   function refreshSelection() {
     invalidate()
     helpers.clear(); boxes.clear()
+    if (edit?.active) { gizmo.detach(); refreshPanels(); return }
     for (const id of selected) {
       const o = objects.get(id); if (!o) continue
       const h = new THREE.BoxHelper(o, ACCENT); helpers.add(h); boxes.set(id, h)
@@ -548,10 +693,27 @@ export function mount(ctx) {
   const raycaster = new THREE.Raycaster()
   let downAt = null
   canvas.addEventListener('pointerdown', ev => {
-    downAt = ev.button === 0 && !gizmo.dragging && gizmo.axis === null ? { x: ev.clientX, y: ev.clientY } : null
+    downAt = ev.button === 0 && !gizmo.dragging && gizmo.axis === null && !edit?.active ? { x: ev.clientX, y: ev.clientY } : null
   })
+  // Double-click an object to shape it (Edit mode); inside Edit mode the editor decides.
+  canvas.addEventListener('dblclick', ev => {
+    if (edit.dblclick(ev)) return
+    if (['orbit', 'pan', 'dolly'].includes(tool)) return
+    const id = pickAt(ev)
+    if (id) edit.enter(id)
+  })
+  function pickAt(ev) {
+    const r = canvas.getBoundingClientRect()
+    raycaster.setFromCamera(new THREE.Vector2((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1), camera)
+    for (const h of raycaster.intersectObjects([...objects.values()], true)) {
+      let o = h.object; while (o && !o.userData.id) o = o.parent
+      const d = o && descs.find(x => x.id === o.userData.id)
+      if (d && !d.locked && o.visible && d.type !== 'light') return d.id
+    }
+    return null
+  }
   canvas.addEventListener('pointerup', ev => {
-    if (!downAt || !['select', 'move', 'rotate', 'scale'].includes(tool) || spaceHeld) return
+    if (edit?.active || !downAt || !['select', 'move', 'rotate', 'scale'].includes(tool) || spaceHeld) return
     if (Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 4) return
     const r = canvas.getBoundingClientRect()
     raycaster.setFromCamera(new THREE.Vector2((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1), camera)
@@ -654,6 +816,7 @@ export function mount(ctx) {
     const moving = controls.update()   // true while the camera eases to a stop
     if (!dirty && !moving && !gizmo.dragging) return
     dirty = false
+    edit?.beforeRender()
     updateMirrors()
     for (const [id, h] of boxes) { const o = objects.get(id); if (o) h.setFromObject(o) }
     renderer.render(scene, camera)
@@ -721,6 +884,7 @@ export function mount(ctx) {
   let menuOpen = false
   function renderOptions() {
     const bar = $('options'); bar.innerHTML = ''
+    if (edit?.active) { edit.renderOptions(bar); return }
     const add = html => { bar.insertAdjacentHTML('beforeend', html); return bar.lastElementChild }
     const t = TOOLS.find(x => x.id === tool)
     add(`<span class="toolname">${t.name}</span>`)
@@ -767,6 +931,9 @@ export function mount(ctx) {
     item('Extrude: flat panel with thickness', () => addFromDrawing('extrude'), 'add-extrude')
     item('Inflate: puffy padded form', () => addFromDrawing('inflate'), 'add-inflate')
     item('Revolve: spin into a round form', () => addFromDrawing('revolve'), 'add-revolve')
+    item('Loft: skin 2–5 selected shapes, stacked', addLoft, 'add-loft')
+    heading('From a file')
+    item('Import OBJ, GLB or STL…', () => importPicker(), 'add-import')
     heading('Lights')
     item('Sun', () => addLight('sun'), 'add-sun'); item('Spot', () => addLight('spot'), 'add-spot'); item('Point', () => addLight('point'), 'add-point')
     document.body.appendChild(menu)
@@ -816,6 +983,7 @@ export function mount(ctx) {
   // Properties: the selected object, light, or (nothing selected) the scene.
   function renderProperties() {
     const box = $('properties'); box.innerHTML = ''
+    if (edit?.active) { edit.renderProperties(box); return }
     const row = html => { box.insertAdjacentHTML('beforeend', html); return box.lastElementChild }
     const num = (label, id, value, step, onChange) => {
       const el = row(`<label class="prop" for="${id}"><span>${label}</span><input type="number" id="${id}" step="${step}" value="${value}"></label>`)
@@ -847,12 +1015,18 @@ export function mount(ctx) {
       const bg = row(`<label class="prop" for="prop-bg"><span>Background</span><input type="color" id="prop-bg" value="${settings.background}"></label>`)
       bg.querySelector('input').addEventListener('change', e => { settings.background = e.target.value; applyLighting(); commit() })
       check('Ground and grid', 'prop-ground', settings.ground, v => { settings.ground = v; applyLighting(); commit() })
+      choice('Keys', 'prop-keymap', settings.keymap || 'drampt', [['drampt', 'drampt (W/E/R)'], ['blender', 'Blender (G/R/S, Tab)']],
+        v => { settings.keymap = v; commit(); renderTools(); ctx.say(v === 'blender' ? 'Blender keys: G move, R rotate, S scale, Tab edit, X delete, numpad 1/3/7 views.' : 'drampt keys: W move, E rotate, R scale.') })
       row('<p class="note">Select an object to change its position, finish and colour. Paste an image while an object is selected to use it as fabric.</p>')
       return
     }
     const d = descs.find(x => x.id === selected[0])
     const o = objects.get(d.id)
     row(`<h3>${selected.length > 1 ? `${selected.length} selected: ` : ''}${escapeHtml(d.name)}</h3>`)
+    if (d.type !== 'light') {
+      row('<button id="prop-edit-shape" class="text" title="Shape this object (double-click it, or Tab)">✎ Edit shape</button>')
+        .addEventListener('click', () => edit.enter(d.id))
+    }
     const writeBack = () => { o.position.fromArray(d.position); o.rotation.set(...d.rotation.map(r => r * DEG)); o.scale.fromArray(d.scale); commit() }
     triple('Position cm', 'prop-pos', d.position, 1, (i, v) => { d.position[i] = v; writeBack() })
     if (d.type !== 'light') {
@@ -887,10 +1061,12 @@ export function mount(ctx) {
       num(d.type === 'inflate' ? 'Puff cm' : d.type === 'extrude' ? 'Depth cm' : 'Unused', 'prop-depth', d.source.depth, 0.5,
         v => { d.source.depth = Math.max(0.2, v); rebuildOne(d.id); commit() })
       num('Scale cm / 100 px', 'prop-srcscale', d.source.scale, 1, v => { d.source.scale = Math.max(0.5, v); rebuildOne(d.id); commit() })
+      if (d.type === 'extrude') num('Bevel cm', 'prop-bevel', d.source.bevel ?? 0.6, 0.1, v => { d.source.bevel = Math.max(0, Math.min(2, v)); rebuildOne(d.id); commit() })
       row('<button id="prop-rebuild" class="text" title="Rebuild from the 2D shape as it is now">Rebuild from drawing</button>').addEventListener('click', () => {
         const pts = ctx.find2DShape(d.source.uid)
         if (!pts) { ctx.say('The 2D shape this came from is gone, so this form keeps its last shape.'); return }
-        d.source.points = pts; rebuildOne(d.id); commit(); ctx.say('Rebuilt from the drawing.')
+        d.source.points = pts; delete d.source.path; delete d.source.center; delete d.shape?.sculpt
+        rebuildOne(d.id); commit(); ctx.say('Rebuilt from the drawing.')
       })
     }
   }
@@ -955,7 +1131,18 @@ export function mount(ctx) {
 
   // ---- keyboard (app.js passes keys here while 3D is on)
   function keydown(ev) {
+    if (edit.keydown(ev)) return true
     const mod = ev.metaKey || ev.ctrlKey, key = ev.key.toLowerCase()
+    if (ev.key === 'Tab' && !mod) { ev.preventDefault(); if (selected.length) edit.enter(selected[0]); else ctx.say('Select an object, then Tab (or double-click it) to shape it.'); return true }
+    if (settings.keymap === 'blender' && !mod) {
+      const views = { Numpad1: 'front', Numpad3: 'right', Numpad7: 'top', Numpad5: 'persp' }
+      if (views[ev.code]) { setView(ev.code === 'Numpad1' && ev.ctrlKey ? 'back' : views[ev.code]); return true }
+      if (key === 'g') { setTool('move'); return true }
+      if (key === 'r') { setTool('rotate'); return true }
+      if (key === 's') { setTool('scale'); return true }
+      if (key === 'x') { removeSelected(); return true }
+      if (key === 'w' || key === 'e') return true
+    }
     if (ev.key === 'Control' || ev.key === 'Meta') { gizmo.setTranslationSnap(1); gizmo.setRotationSnap(15 * DEG); gizmo.setScaleSnap(0.1); return true }
     if (key === ' ') { if (!spaceHeld) { spaceHeld = true; refreshNavigation() } ev.preventDefault(); return true }
     if (mod && key === 'z') { ev.preventDefault(); ev.shiftKey ? redo() : undo(); return true }
@@ -985,7 +1172,19 @@ export function mount(ctx) {
     resize(); renderTools(); renderOptions(); refreshPanels(); refreshNavigation(); placeFrame()
     loop()
   }
-  function hide() { visible = false; toggleMenu(false); placeFrame() }
+  function hide() { edit.leave(true); visible = false; toggleMenu(false); placeFrame() }
+
+  // ---- Edit mode (double-click an object)
+  const edit = createEditMode({
+    canvas, scene, objects, invalidate, say: ctx.say, ask,
+    camera: () => camera,
+    descs: () => descs,
+    rebuildOne, syncMirror, commit,
+    select: ids => { selected = ids; refreshSelection() },
+    frame: () => frame(),
+    refresh: () => { renderOptions(); refreshPanels(); refreshSelection() },
+    navigating: () => spaceHeld || ['orbit', 'pan', 'dolly'].includes(tool),
+  })
 
   // ---- start
   try {
@@ -997,7 +1196,9 @@ export function mount(ctx) {
 
   // For automated checks.
   window.drampt3d = { descs: () => descs, settings: () => settings, objects, select, setTool, setView, addPrimitive, addDressForm,
-    addFromDrawing, addLight, undo, redo, frame, toGlb, renderer, scene, camera: () => camera, gizmo }
+    addFromDrawing, addLight, addLoft, undo, redo, frame, toGlb, renderer, scene, camera: () => camera, gizmo,
+    edit: () => edit, exportFile, importFile }
 
-  return { show, hide, resize, renderTools, renderOptions, keydown, keyup, setColor, pasteImage, toPngBlob, toSvg, toGlb, hasContent, placeFrame }
+  return { show, hide, resize, renderTools, renderOptions, keydown, keyup, setColor, pasteImage, toPngBlob, toSvg, toGlb, hasContent, placeFrame,
+    exportFile, importPicker }
 }
