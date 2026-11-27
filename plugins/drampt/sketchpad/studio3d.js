@@ -56,7 +56,7 @@ const TOOLS = [
   { id: 'scale', key: 'r', name: 'Scale', hint: 'Drag a handle to scale; the centre cube scales evenly. Hold Ctrl to snap to 10 %.' },
   { id: 'orbit', key: 'o', name: 'Orbit', hint: 'Drag to orbit around the scene (good on a touchpad).' },
   { id: 'pan', key: null, name: 'Pan', hint: 'Drag to pan. Hold Space with any tool to pan.' },
-  { id: 'dolly', key: 'z', name: 'Zoom', hint: 'Drag up or down to zoom. Scroll or pinch also zooms.' },
+  { id: 'dolly', key: 'z', name: 'Zoom', hint: 'Drag up or down to zoom. With any tool, hold Z and move up or down. Scroll or pinch also zooms.' },
 ]
 
 const ICONS = {
@@ -807,6 +807,31 @@ export function mount(ctx) {
     controls.update(); invalidate()
   }, { passive: false, capture: true })
 
+  // Hold Z with any tool and move up (closer) or down (further), no button needed; a tap picks Zoom.
+  let zoomHold = null, lastPointerY = null
+  canvas.addEventListener('pointermove', ev => { lastPointerY = ev.clientY })
+  addEventListener('pointermove', ev => {   // the whole window, so a long move keeps zooming
+    if (!zoomHold || ev.buttons || !visible) return
+    if (zoomHold.y === null) { zoomHold.y = ev.clientY; return }
+    const dy = ev.clientY - zoomHold.y
+    if (Math.abs(dy) > 3) zoomHold.moved = true
+    if (!zoomHold.moved) return
+    const k = 2 ** (dy / 150)
+    if (camera.isOrthographicCamera) { camera.zoom = Math.min(50, Math.max(0.05, zoomHold.zoom / k)); camera.updateProjectionMatrix() }
+    else camera.position.copy(controls.target).add(zoomHold.offset.clone().multiplyScalar(Math.min(20, Math.max(0.02, k))))
+    controls.update(); invalidate()
+  })
+  function zoomHoldStart() {
+    zoomHold = { y: lastPointerY, moved: false, zoom: camera.zoom, offset: camera.position.clone().sub(controls.target) }
+    canvas.style.cursor = 'zoom-in'
+  }
+  function zoomHoldEnd() {
+    const z = zoomHold; if (!z) return
+    zoomHold = null; refreshNavigation()
+    if (!z.moved) setTool('dolly')
+  }
+  addEventListener('blur', () => { if (zoomHold) { zoomHold.moved = true; zoomHoldEnd() } })
+
   function setView(name) {
     viewName = name
     if (name === 'persp') camera = persp
@@ -1294,11 +1319,13 @@ export function mount(ctx) {
     if (key === 'f') { frame(); return true }
     if (key === 'h' && ev.altKey) { for (const d of descs) d.hidden = false; rebuildAll(); commit(); return true }
     if (key === 'h') { for (const id of selected) { const d = descs.find(x => x.id === id); d.hidden = true } rebuildAll(); select([]); commit(); return true }
+    if (key === 'z' && !ev.shiftKey && !ev.altKey) { if (!ev.repeat && !zoomHold) zoomHoldStart(); return true }
     const t = TOOLS.find(x => x.key === key)
     if (t) { setTool(t.id); return true }
     return false
   }
   function keyup(ev) {
+    if (ev.key.toLowerCase() === 'z') zoomHoldEnd()
     if (ev.key === 'Control' || ev.key === 'Meta') { gizmo.setTranslationSnap(null); gizmo.setRotationSnap(null); gizmo.setScaleSnap(null) }
     if (ev.key === ' ') { spaceHeld = false; refreshNavigation() }
   }

@@ -1004,10 +1004,58 @@ tools.scope = (() => {
   }
 })()
 
-tools.zoom = {
-  cursor: 'zoom-in',
-  down(e) { zoomAt(e.alt ? 0.5 : 2, e.viewPoint) },
+// ---- zoom by moving up and down -------------------------------------------------------------
+// Hold Z with any tool and move the pointer up (in) or down (out), no button needed; release Z
+// to carry on. A quick tap of Z picks the Zoom tool, which zooms the same way when you drag.
+// The spot under the pointer when you start stays put.
+const scrubZoom = (from, dy) => zoomAt(from.zoom * 2 ** (-dy / 150) / view.zoom, from.at)
+
+tools.zoom = (() => {
+  let from = null, moved = false
+  return {
+    cursor: 'zoom-in',
+    down(e) { from = { y: e.viewPoint.y, at: e.viewPoint, zoom: view.zoom, alt: e.alt }; moved = false },
+    drag(e) {
+      if (!from) return
+      const dy = e.viewPoint.y - from.y
+      if (Math.abs(dy) > 3) moved = true
+      if (moved) scrubZoom(from, dy)
+    },
+    up() { if (from && !moved) zoomAt(from.alt ? 0.5 : 2, from.at); from = null },
+  }
+})()
+
+let zoomHold = null           // { at, y (screen), zoom, moved } while Z is held
+let lastViewPoint = null      // where the pointer last was over the canvas
+let lastClientY = null
+
+function zoomHoldStart() {
+  const at = lastViewPoint || new paper.Point(stage.clientWidth / 2, stage.clientHeight / 2)
+  zoomHold = { at, y: lastViewPoint ? lastClientY : null, zoom: view.zoom, moved: false }
+  if (state.tool === 'hover') tools.hover.lift()
+  cursorRing.visible = cursorRing2.visible = false
+  stage.style.cursor = 'zoom-in'
 }
+
+// Followed across the whole window, so a long move keeps zooming past the canvas's edge.
+function zoomHoldMove(clientY) {
+  const z = zoomHold
+  if (z.y === null) { z.y = clientY; return }
+  const dy = clientY - z.y
+  if (Math.abs(dy) > 3) z.moved = true
+  if (z.moved) scrubZoom(z, dy)
+}
+
+function zoomHoldEnd() {
+  const z = zoomHold; if (!z) return
+  zoomHold = null
+  if (state.tool === 'hover') tools.hover.drop()
+  refreshCursor()
+  if (!z.moved) setTool('zoom')             // a tap: the Zoom tool, as before
+  else say(`Zoom ${Math.round(view.zoom * 100)}%. Hold Z and move up or down to zoom again.`)
+}
+addEventListener('blur', () => { if (zoomHold) { zoomHold.moved = true; zoomHoldEnd() } })
+addEventListener('pointermove', ev => { if (zoomHold && !pointerDown && !is3d) zoomHoldMove(ev.clientY) })
 
 const TOOL_LIST = [
   { id: 'move', key: 'v', name: 'Move', hint: 'Click to select, Shift-click to add, drag to move. Arrows nudge, Delete removes. T (or Ctrl/Cmd+T): Free Transform.' },
@@ -1019,7 +1067,7 @@ const TOOL_LIST = [
   { id: 'eyedropper', key: 'i', name: 'Eyedropper', hint: 'Click a line, shape or picture to take its colour.' },
   { id: 'hand', key: 'h', name: 'Hand', hint: 'Drag to pan. Hold Space with any tool to pan.' },
   { id: 'scope', key: 's', name: 'Scope', hint: 'Drag to frame an area: Copy, Copy SVG and Send take only what is inside. Drag inside to move it. X or Delete clears it; Shift+X clears it from any tool.' },
-  { id: 'zoom', key: 'z', name: 'Zoom', hint: 'Click to zoom in, Alt-click to zoom out. Ctrl/Cmd + scroll or pinch also zooms.' },
+  { id: 'zoom', key: 'z', name: 'Zoom', hint: 'Click to zoom in, Alt-click to zoom out, or drag up or down. With any tool, hold Z and move up or down. Ctrl/Cmd + scroll or pinch also zooms.' },
 ]
 
 function setTool(id) {
@@ -1159,6 +1207,8 @@ stage.addEventListener('pointerdown', ev => {
 stage.addEventListener('pointermove', ev => {
   const e = toEvent(ev, ev.getCoalescedEvents ? ev.getCoalescedEvents() : null)
   $('cursorLabel').textContent = `X ${Math.round(e.point.x)}  Y ${Math.round(e.point.y)}`
+  lastViewPoint = e.viewPoint; lastClientY = ev.clientY
+  if (zoomHold && !pointerDown) return          // (zooming: see zoomHoldMove)
   if (sizeDrag.on) { sizeDrag.knob.apply(ev.clientX - sizeDrag.from[0], sizeDrag.from[1] - ev.clientY); sizeDragShow(); return }
   if (panFrom) {
     view.center = view.center.subtract(e.viewPoint.subtract(panFrom).divide(view.zoom)); panFrom = e.viewPoint; return
@@ -1289,6 +1339,11 @@ document.addEventListener('keydown', ev => {
     return
   }
   if (key === 'x') { setColor(state.color.toLowerCase() === '#ffffff' ? '#000000' : '#ffffff'); return }
+  if (key === 'z' && !ev.shiftKey && !ev.altKey) {     // hold Z: zoom by moving; tap: the Zoom tool
+    ev.preventDefault()
+    if (!ev.repeat && !zoomHold && !pointerDown) zoomHoldStart()
+    return
+  }
   if (key === 'd') { setColor('#000000'); return }
   const tool = TOOL_LIST.find(t => t.key === key)
   if (tool) setTool(tool.id)
@@ -1298,6 +1353,7 @@ document.addEventListener('keyup', ev => {
   if (is3d) { studio.keyup(ev); return }
   if (ev.key === ' ') { spacePan = false; panFrom = null; refreshCursor() }
   if (ev.key.toLowerCase() === 'd' && state.tool === 'hover') tools.hover.drop()
+  if (ev.key.toLowerCase() === 'z') zoomHoldEnd()
 })
 
 // [ and ]: the current tool's size, or the fineliner's next nib.

@@ -17,7 +17,7 @@ Draw beside the chat in Claude Code and send your work to Claude as visual refer
 | Eyedropper | I | Takes the colour of a line, shape or picture |
 | Hand | H, or hold Space | Pan |
 | Scope | S | Drag a frame around an area: the view focuses on it, and Copy, Copy SVG and Send take only what's inside. Drag inside the frame to move it. **X** or Delete clears it; **Shift+X** clears it from any tool |
-| Zoom | Z | Click to zoom in, Alt-click to zoom out |
+| Zoom | Z | Click to zoom in, Alt-click to zoom out, or drag up or down. With any tool, **hold Z and move the pointer up or down** (no click) to zoom in or out around where it was; release Z to carry on |
 
 **Brush presets** (Brush and Hover Draw):
 
@@ -35,7 +35,7 @@ Draw beside the chat in Claude Code and send your work to Claude as visual refer
 
 **Butterfly symmetry** (in the options bar for Brush, Eraser, Pen and Direct Selection) mirrors what you draw across the sheet's vertical centre line, the way flats are drawn: one half, and the other matches. A mirrored pair stays linked: edit or move one side and the other follows.
 
-**Shortcuts** match Adobe's: T or Ctrl/Cmd+T Free Transform, Ctrl/Cmd+C copy PNG, Ctrl/Cmd+Shift+C copy SVG, Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo, [ and ] brush size (next nib for the Fineliner), D black (in Hover Draw, D lifts the pen), X swap black and white (in the Scope tool, X clears the scope; Shift+X clears it anywhere), Ctrl/Cmd+0 fit, Ctrl/Cmd+1 actual size, Ctrl/Cmd +/− zoom, Ctrl/Cmd+scroll or pinch to zoom.
+**Shortcuts** match Adobe's: T or Ctrl/Cmd+T Free Transform, Ctrl/Cmd+C copy PNG, Ctrl/Cmd+Shift+C copy SVG, Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo, [ and ] brush size (next nib for the Fineliner), D black (in Hover Draw, D lifts the pen), X swap black and white (in the Scope tool, X clears the scope; Shift+X clears it anywhere), Ctrl/Cmd+0 fit, Ctrl/Cmd+1 actual size, Ctrl/Cmd +/− zoom, Ctrl/Cmd+scroll or pinch to zoom, hold Z and move up or down to zoom.
 
 **Layers**, as in Photoshop: each row has a **thumbnail**; **drag rows** to reorder them; **Duplicate**, **Merge down**, a **blend mode** per layer (Normal, Multiply, Screen, Overlay, Darken, Lighten; kept in SVG and PDF), and **groups** (the folder button puts the layer in a group; drag layers onto a group to add them; a group's eye, lock, opacity and blend apply to everything inside; with a group picked, the same button ungroups). **Alt-click** a row to select everything on it with Move. Also add, delete, hide, lock, rename (double-click) and opacity. Selecting a colour recolours what's selected.
 
@@ -50,7 +50,7 @@ Switch to **3D** in the top bar (or Ctrl/Cmd+Alt+3) for a design and lighting st
 - **Add** (Shift+A): box, sphere, cylinder, cone, torus, plane, capsule, and a **dress form** set by bust, waist and hip (cm).
 - **From your drawing**: select a closed shape in 2D, then in 3D choose **Extrude** (a flat panel with thickness: collars, pattern pieces, hardware), **Inflate** (a puffy padded form: puffer and quilted panels) or **Revolve** (spun round: skirts, sleeves, hat crowns). **Rebuild from drawing** picks up later changes to the 2D shape.
 - **Mirror X** gives an object a live mirrored twin, like the 2D butterfly symmetry.
-- **Tools**: Select (V), Move (W), Rotate (E), Scale (R) with on-screen handles (hold Ctrl to snap: 1 cm, 15°, 10 %); Orbit (O), Pan (hold Space) and Zoom (Z) for a touchpad. Right-drag orbits, scroll pans, pinch or Ctrl+scroll zooms, **F** frames. Views: Perspective, Front, Back, Left, Right, Top. Ctrl/Cmd+D duplicates, H hides, Alt+H shows all, Ctrl/Cmd+Z undoes.
+- **Tools**: Select (V), Move (W), Rotate (E), Scale (R) with on-screen handles (hold Ctrl to snap: 1 cm, 15°, 10 %); Orbit (O), Pan (hold Space) and Zoom (Z) for a touchpad; hold Z and move up or down to zoom with any tool. Right-drag orbits, scroll pans, pinch or Ctrl+scroll zooms, **F** frames. Views: Perspective, Front, Back, Left, Right, Top. Ctrl/Cmd+D duplicates, H hides, Alt+H shows all, Ctrl/Cmd+Z undoes.
 - **Finishes**: matte cotton, satin, leather, denim, rubber, metal hardware, sheer, and the metal relief finishes: polished silver, oxidised silver, brass, gold, gunmetal. The colour panel recolours the selection. **Paste an image** onto a selected object to use it as fabric, with a repeat setting.
 - **Folders** in the Outliner, like Blender's collections: select objects and press **Ctrl/Cmd+G** (or **Folder**); drag objects onto a folder to add them, onto anything else to take them out. Moving, hiding or locking a folder does it to everything inside; **Isolate** shows the folder alone; **Ungroup** takes everything out.
 - **Lighting**: Studio, Sun (angle and height), Runway and Flat, plus your own sun, spot and point lights with shadows and softness. Background colour and ground can be changed.

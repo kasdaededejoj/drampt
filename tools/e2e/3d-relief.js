@@ -201,6 +201,16 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
   }, [box, form, sheath]); await p.waitForTimeout(800)
   await p.screenshot({ path: out + '/relief-4-sheath.png' })
 
+  // Hold Z and move up or down zooms the 3D view; a tap picks the Zoom tool
+  { const r = await canvasBox(); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
+    const dist = () => p.evaluate(() => { const c = drampt3d.camera(); return c.position.length() })
+    const d0 = await dist()
+    await p.keyboard.down('z'); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2 - 150, { steps: 8 }); await p.keyboard.up('z')
+    const d1 = await dist()
+    check('3D: hold Z and move up brings the view closer', d1 < d0 * 0.8, `${d0.toFixed(0)} → ${d1.toFixed(0)}`)
+    await p.keyboard.press('z')
+    check('3D: a tap of Z picks the Zoom tool', await p.evaluate(() => document.getElementById('tool3d-dolly').getAttribute('aria-pressed') === 'true')) }
+
   check('no page errors', errors.length === 0, errors.join(' | '))
   await b.close()
   const failed = results.filter(r => !r).length

@@ -218,6 +218,26 @@ const check = (name, ok, detail = '') => { checks.push([ok, name, detail]); cons
   const n5 = await p.evaluate(() => [...document.querySelectorAll('#layerList li')].map(li => li.className))
   check('groups survive a reload', n5.some(c => c.includes('group')), JSON.stringify(n5))
 
+  // ---- Hold Z and move up or down to zoom (any tool); a tap picks the Zoom tool
+  await p.keyboard.press('b')
+  const zoom = () => p.evaluate(() => drampt.project.view.zoom)
+  await move(600, 800)
+  const z0 = await zoom(), countZ = (await items()).length
+  await p.keyboard.down('z')
+  { const [x, y] = await toPage(600, 800); await p.mouse.move(x, y - 160, { steps: 8 }) }
+  const z1 = await zoom()
+  await p.keyboard.up('z')
+  check('hold Z and move up zooms in, with no stroke drawn', z1 > z0 * 1.8 && (await items()).length === countZ, `${z0.toFixed(2)} → ${z1.toFixed(2)}`)
+  check('…and the tool stays the Brush', (await p.evaluate(() => drampt.state.tool)) === 'brush')
+  await p.keyboard.down('z')
+  { const box0 = await box(); await p.mouse.move(box0.x + 500, box0.y + 300); await p.mouse.move(box0.x + 500, box0.y + 500, { steps: 8 }) }
+  await p.keyboard.up('z')
+  check('…and moving down zooms out', (await zoom()) < z1 * 0.6, `${z1.toFixed(2)} → ${(await zoom()).toFixed(2)}`)
+  await p.keyboard.press('z')
+  check('a tap of Z picks the Zoom tool', (await p.evaluate(() => drampt.state.tool)) === 'zoom')
+  { const box0 = await box(); const z2 = await zoom(); await p.mouse.move(box0.x + 500, box0.y + 400); await p.mouse.down(); await p.mouse.move(box0.x + 500, box0.y + 250, { steps: 6 }); await p.mouse.up()
+    check('the Zoom tool zooms smoothly on a drag up', (await zoom()) > z2 * 1.5, `${z2.toFixed(2)} → ${(await zoom()).toFixed(2)}`) }
+
   check('no page errors', errors.length === 0, errors.join(' | '))
   await b.close()
   const failed = checks.filter(c => !c[0]).length
