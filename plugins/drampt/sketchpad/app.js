@@ -12,6 +12,7 @@
 import { PRESETS, NIBS, FILLED_KINDS, presetSize, buildStroke, outlinePath, offsetPath, stitchAlong, speedPressure,
   spineOf, spinePath, spineFromPath, transformSpine, strokeFromSpine } from './brushes.js'
 import { sheetToPdf } from './pdf.js'
+import { createVideoWriter, recordLive } from './mp4.js'
 
 const paper = window.paper
 const $ = id => document.getElementById(id)
@@ -1465,14 +1466,15 @@ wrap.addEventListener('drop', ev => {
 })
 
 // ---- export: SVG and PNG ----------------------------------------------------------------
-function toSvg({ transparent = false } = {}) {
+// `pick(item)`: what to draw for an item (a clone, a part-drawn stroke, or null): the timelapse uses it.
+function toSvg({ transparent = false, pick = item => item.clone({ insert: false }) } = {}) {
   const area = exportArea(), box = new paper.Rectangle(area.x, area.y, area.w, area.h)
   // Only what reaches into the area travels; the viewBox crops the rest. Groups become nested <g>.
   const exportLayer = layer => {
     const copy = layer.clone({ insert: false, deep: false })
     for (const item of layer.children) {
       if (item.data?.content) { if (item.visible) { const sub = exportLayer(item); if (sub) copy.addChild(sub) } }
-      else if (item.bounds.intersects(box)) copy.addChild(item.clone({ insert: false }))
+      else if (item.bounds.intersects(box)) { const it = pick(item); if (it) copy.addChild(it) }
     }
     return copy.children.length ? copy : null
   }
@@ -2274,6 +2276,7 @@ function openExportMenu() {
     item('export-svg', 'SVG: Illustrator, Figma, Affinity', () => exportAs('svg'))
     item('export-pdf', 'PDF (vector): Illustrator, print, tech packs', () => exportAs('pdf'))
     item('export-jpeg', 'JPEG', () => exportAs('jpeg'))
+    item('export-timelapse', 'Timelapse video: the sheet drawing itself', () => { closeExportMenu(); openTimelapse() })
     const t = document.createElement('label'); t.className = 'menucheck'
     t.innerHTML = `<input type="checkbox" id="export-transparent" ${exportTransparent ? 'checked' : ''}> Transparent background (PNG, SVG, PDF)`
     t.querySelector('input').addEventListener('change', e => { exportTransparent = e.target.checked })
@@ -2284,6 +2287,157 @@ function openExportMenu() {
 }
 $('exportBtn').addEventListener('click', openExportMenu)
 document.addEventListener('pointerdown', ev => { if (!ev.target.closest('#exportMenu') && !ev.target.closest('#exportBtn')) closeExportMenu() })
+
+// ---- video: send one into the project; the 2D sketch timelapse ------------------------------------
+// A recorded video, with its first frame as the PNG (and an SVG of it), into the project.
+async function sendVideo({ video, ext, poster }) {
+  const img = await createImageBitmap(poster)
+  const png = await toBase64(poster)
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${img.width}" height="${img.height}" viewBox="0 0 ${img.width} ${img.height}">` +
+    `<image width="${img.width}" height="${img.height}" xlink:href="data:image/png;base64,${png}"/></svg>`
+  const res = await fetch('/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ png, svg, note: $('note').value, video: await toBase64(video), videoExt: ext }) })
+  if (!res.ok) throw new Error(String(res.status))
+  $('note').value = ''
+  return res.json()
+}
+
+// The sheet drawing itself: strokes appear in the order they were drawn (layer by layer,
+// bottom up), each brush stroke growing along its spine, a mirrored pair together; pen
+// paths draw along their length; pictures and anything else fade in. Then a hold.
+function timelapseStrokes() {
+  const list = []
+  for (const layer of leafLayers()) {
+    if (!shown(layer)) continue
+    const items = layer.children.slice(), used = new Set()
+    for (const it of items) {
+      if (used.has(it)) continue
+      const twin = it.data?.twin ? items.find(x => x.data?.uid === it.data.twin && !used.has(x)) : null
+      used.add(it); if (twin) used.add(twin)
+      const len = it.data?.spine ? spinePath(it.data.spine).length : it instanceof paper.Path ? it.length : it.bounds.width + it.bounds.height
+      list.push({ items: twin ? [it, twin] : [it], weight: Math.max(30, len) })
+    }
+  }
+  return list
+}
+
+// The part of an item drawn so far (f from 0 to 1), as a detached item, or null.
+function partOf(item, f) {
+  if (f >= 1) return item.clone({ insert: false })
+  if (f <= 0) return null
+  const spine = item.data?.spine
+  if (spine) {
+    const path = spinePath(spine), length = path.length
+    if (length > 1) {
+      path.splitAt(length * f)
+      const widths = path.segments.map((_, i) => spine.w[Math.min(i, spine.w.length - 1)])   // (the new end takes the next anchor's width)
+      const part = strokeFromSpine(spineFromPath(spine, path, widths), colorOf(item))
+      if (part) return part
+    }
+  }
+  const c = item.clone({ insert: false })
+  if (c instanceof paper.Path && c.strokeColor && !c.fillColor && c.length > 0) { c.dashArray = [c.length * f, c.length + 1]; return c }
+  c.opacity *= f
+  return c
+}
+
+const TIMELAPSE_SIZES = { sheet: 'The sheet\'s shape', '9:16': '9:16 Reels, TikTok, Stories', '4:5': '4:5 Instagram feed', '1:1': '1:1 Square', '16:9': '16:9 Wide' }
+function timelapseSize(kind, draft) {
+  const a = exportArea()
+  let [w, h] = { '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '16:9': [1920, 1080] }[kind] ||
+    (a.w >= a.h ? [1920, Math.round(1920 * a.h / a.w)] : [Math.round(1440 * a.w / a.h), 1440])
+  if (draft) { w /= 2; h /= 2 }
+  return [Math.round(w / 2) * 2, Math.round(h / 2) * 2]
+}
+
+let timelapseRun = null
+function openTimelapse() {
+  if (!hasContent()) { say('Draw something first.'); return }
+  $('timelapse')?.remove()
+  const el = document.createElement('div'); el.id = 'timelapse'; el.className = 'ask video'
+  el.innerHTML = `<h3>Timelapse video</h3>
+    <p class="note">${areaName()[0].toUpperCase()}${areaName().slice(1)} draws itself, stroke by stroke, in the order you drew it.</p>
+    <label class="prop">Size <select id="tl-size">${Object.entries(TIMELAPSE_SIZES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+    <label class="prop">Length <span><input type="range" id="tl-length" min="4" max="30" value="10"> <span id="tl-length-val">10 s</span></span></label>
+    <label class="prop">Frames per second <select id="tl-fps"><option>30</option><option>60</option></select></label>
+    <label class="prop"><span>Draft (half size, quick)</span><input type="checkbox" id="tl-draft"></label>
+    <div class="progress" hidden><div class="bar"></div><span class="label"></span></div>
+    <div class="result" hidden></div>
+    <div class="ask-buttons"><button class="text" id="tl-close">Close</button><button class="primary" id="tl-record">● Record</button></div>`
+  $('stageWrap').appendChild(el)
+  el.querySelector('#tl-length').addEventListener('input', e => { el.querySelector('#tl-length-val').textContent = `${e.target.value} s` })
+  el.querySelector('#tl-close').addEventListener('click', () => { if (timelapseRun) timelapseRun.cancel = true; el.remove() })
+  el.querySelector('#tl-record').addEventListener('click', async () => {
+    const [w, h] = timelapseSize(el.querySelector('#tl-size').value, el.querySelector('#tl-draft').checked)
+    const fps = Number(el.querySelector('#tl-fps').value), seconds = Number(el.querySelector('#tl-length').value)
+    const bar = el.querySelector('.progress'), button = el.querySelector('#tl-record')
+    bar.hidden = false; button.disabled = true
+    let out = null
+    try {
+      out = await recordTimelapse({ width: w, height: h, fps, seconds }, (i, n) => {
+        bar.querySelector('.bar').style.width = `${(i / n * 100).toFixed(1)}%`; bar.querySelector('.label').textContent = `Frame ${i} of ${n}`
+      })
+    } catch (err) { console.error(err); say('The timelapse couldn\'t be made in this browser.') }
+    bar.hidden = true; button.disabled = false
+    if (!out) return
+    const box = el.querySelector('.result'); box.hidden = false
+    const url = URL.createObjectURL(out.blob)
+    box.innerHTML = `<video src="${url}" controls muted playsinline></video>
+      <p class="note">${out.ext.toUpperCase()}, ${(out.blob.size / 1048576).toFixed(1)} MB.</p>
+      <div class="ask-buttons"><button class="text" id="tl-save">Save video</button>${window.dramptSend ? '' : '<button class="primary" id="tl-send">Send</button>'}</div>`
+    box.querySelector('video').play().catch(() => {})
+    box.querySelector('#tl-save').addEventListener('click', () => saveFile(`drampt-timelapse-${stampNow()}.${out.ext}`, out.blob))
+    box.querySelector('#tl-send')?.addEventListener('click', async () => {
+      try { await sendVideo({ video: out.blob, ext: out.ext, poster: out.poster }); say('Sent: the timelapse and its last frame are in your project.') }
+      catch (_) { say('Not sent: is Claude Code still open? Save video keeps a copy.') }
+    })
+    window.drampt.lastVideo = out
+  })
+}
+
+// Renders each frame of the timelapse (an SVG of what's drawn so far) and encodes it.
+async function recordTimelapse({ width, height, fps, seconds }, progress) {
+  const strokes = timelapseStrokes(), totalWeight = strokes.reduce((t, s) => t + s.weight, 0)
+  const hold = Math.min(2, seconds * 0.2), drawTime = seconds - hold, frames = Math.round(seconds * fps)
+  const area = exportArea()
+  const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height
+  const g = canvas.getContext('2d')
+  const k = Math.min(width / area.w, height / area.h)
+  timelapseRun = { cancel: false }
+  const draw = async i => {
+    const t = i / fps, budget = Math.min(1, t / drawTime) * totalWeight
+    let acc = 0
+    const progressOf = new Map()
+    for (const s of strokes) {
+      const f = Math.max(0, Math.min(1, (budget - acc) / s.weight))
+      for (const it of s.items) progressOf.set(it, f)
+      acc += s.weight
+    }
+    const svg = toSvg({ pick: item => partOf(item, progressOf.get(item) ?? 1) })
+    const img = await loadImage('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg))
+    g.fillStyle = '#fff'; g.fillRect(0, 0, width, height)
+    g.drawImage(img, (width - area.w * k) / 2, (height - area.h * k) / 2, area.w * k, area.h * k)
+  }
+  let poster = null, out = null
+  try {
+    const writer = await createVideoWriter({ width, height, fps })
+    if (writer) {
+      for (let i = 0; i < frames; i++) {
+        if (timelapseRun.cancel) { writer.cancel(); return null }
+        await draw(i)
+        await writer.add(canvas, i)
+        if (i % 5 === 0) progress(i, frames)
+      }
+      progress(frames, frames)
+      out = await writer.finish()
+    } else {
+      out = await recordLive(canvas, { fps, frames, shouldStop: () => timelapseRun.cancel, play: async i => { await draw(i); progress(i, frames) } })
+      if (timelapseRun.cancel) return null
+    }
+    poster = await new Promise(r => canvas.toBlob(r, 'image/png'))   // the finished sheet
+  } finally { timelapseRun = null }
+  return { ...out, poster }
+}
 
 // ---- 2D / 3D ----------------------------------------------------------------------------------------
 // The 3D studio (studio3d.js and three.js) loads the first time you switch to it.
@@ -2335,6 +2489,9 @@ const studio3dContext = () => ({
     return selection.map(item => ({ item, points: shapePointsOf(item) })).filter(s => s.points)
       .map(({ item, points }) => { if (!item.data.uid) item.data.uid = nextUid(); return { uid: item.data.uid, points } })
   },
+  saveFile: (name, blob) => saveFile(name, blob),
+  canSendVideo: () => !window.dramptSend,      // (the test page can send pictures only)
+  sendVideo: v => sendVideo(v),
   async placeImageIn2D(blob) {
     await set3D(false)
     await placeRaster(blob, true)

@@ -23,6 +23,12 @@ pdf_names = [n.strip() for n in pdf_import.group(1).split(",")]
 app = app.replace(pdf_import.group(0), "")
 pdf = re.sub(r"^export (const|function|async function) ", r"\1 ", read("pdf.js"), flags=re.M)
 pf_code += f"const {{ {', '.join(pdf_names)} }} = (() => {{\n{pdf}\nreturn {{ {', '.join(pdf_names)} }};\n}})();\n"
+# mp4.js (the video writer) the same way.
+mp4_import = re.search(r"^import \{([^}]*)\} from './mp4.js'\n", app, flags=re.M)
+mp4_names = [n.strip() for n in mp4_import.group(1).split(",")]
+app = app.replace(mp4_import.group(0), "")
+mp4 = re.sub(r"^export (const|function|async function) ", r"\1 ", read("mp4.js"), flags=re.M)
+pf_code += f"const {{ {', '.join(mp4_names)} }} = (() => {{\n{mp4}\nreturn {{ {', '.join(mp4_names)} }};\n}})();\n"
 assert not re.search(r"^import ", app, flags=re.M), "app.js still imports something"
 
 body = read("index.html").split("<body", 1)[1].split(">", 1)[1].split("<script", 1)[0]
@@ -55,7 +61,8 @@ send_js = r"""
     // The test page may only save some file types: OBJ is text, so it goes as .obj.txt;
     // GLB, STL and USDZ need the plugin.
     if (/\.(glb|stl|usdz)$/.test(name)) { window.drampt?.say('GLB, STL and USDZ files save from the drampt plugin. Here you can save PNG, SVG, PDF, JPEG and OBJ (as .obj.txt).'); return }
-    await downloads.save({ filename: name.replace(/\.obj$/, '.obj.txt'), data: blob })
+    try { await downloads.save({ filename: name.replace(/\.obj$/, '.obj.txt'), data: blob }) }
+    catch (_) { window.drampt?.say(`This page can't save a .${name.split('.').pop()} file. The drampt plugin saves videos and models straight into your project.`) }
   }
   window.dramptSend = async ({ toPngBlob, note, say }) => {
     if (!sample) { say("Claude isn't reachable from this view. Use Copy or Save."); return }
@@ -135,18 +142,29 @@ three = f"{src}/vendor/three-0.186.1"
 addons = ["libs/fflate.module.js", "utils/BufferGeometryUtils.js", "utils/SkeletonUtils.js",
           "controls/OrbitControls.js", "controls/TransformControls.js", "exporters/GLTFExporter.js", "environments/RoomEnvironment.js",
           "exporters/OBJExporter.js", "exporters/STLExporter.js", "exporters/USDZExporter.js",
-          "loaders/OBJLoader.js", "loaders/STLLoader.js", "loaders/GLTFLoader.js"]
+          "loaders/OBJLoader.js", "loaders/STLLoader.js", "loaders/GLTFLoader.js", "objects/Reflector.js",
+          "postprocessing/Pass.js", "shaders/CopyShader.js", "postprocessing/ShaderPass.js", "postprocessing/MaskPass.js",
+          "postprocessing/EffectComposer.js", "postprocessing/RenderPass.js", "shaders/BokehShader.js", "postprocessing/BokehPass.js",
+          "shaders/OutputShader.js", "postprocessing/OutputPass.js"]
 to_three = {"three": "three", "../libs/fflate.module.js": "libs/fflate.module.js",
-            "../utils/BufferGeometryUtils.js": "utils/BufferGeometryUtils.js", "../utils/SkeletonUtils.js": "utils/SkeletonUtils.js"}
+            "../utils/BufferGeometryUtils.js": "utils/BufferGeometryUtils.js", "../utils/SkeletonUtils.js": "utils/SkeletonUtils.js",
+            "../shaders/CopyShader.js": "shaders/CopyShader.js", "../shaders/BokehShader.js": "shaders/BokehShader.js",
+            "../shaders/OutputShader.js": "shaders/OutputShader.js", "./Pass.js": "postprocessing/Pass.js",
+            "./ShaderPass.js": "postprocessing/ShaderPass.js", "./MaskPass.js": "postprocessing/MaskPass.js"}
 parts = [link("core", read("vendor/three-0.186.1/three.core.js"), {}),
          link("three", read("vendor/three-0.186.1/three.module.js"), {"./three.core.js": "core"})]
 for a in addons:
     parts.append(link(a, read(f"vendor/three-0.186.1/addons/{a}"), to_three))
-local = {"./shape3d.js": "shape3d", "./editmode3d.js": "editmode3d", "./relief3d.js": "relief3d"}
+local = {"./shape3d.js": "shape3d", "./editmode3d.js": "editmode3d", "./relief3d.js": "relief3d",
+         "./sets3d.js": "sets3d", "./camera3d.js": "camera3d", "./mp4.js": "mp4"}
+to_addons = {f"three/addons/{a}": a for a in addons}
 to_fflate = {**to_three, "three/addons/libs/fflate.module.js": "libs/fflate.module.js"}
 parts.append(link("shape3d", read("shape3d.js"), to_three))
 parts.append(link("relief3d", read("relief3d.js"), to_fflate))
 parts.append(link("editmode3d", read("editmode3d.js"), {**to_fflate, **local}))
+parts.append(link("mp4", read("mp4.js"), {}))
+parts.append(link("sets3d", read("sets3d.js"), {**to_three, **to_addons}))
+parts.append(link("camera3d", read("camera3d.js"), {**to_three, **to_addons, **local}))
 parts.append(link("studio3d", read("studio3d.js"), {**to_three, **local, **{f"three/addons/{a}": a for a in addons}}))
 studio3d_bundle = "window.drampt3dModule = (() => {\nconst __m = {};\n" + "".join(parts) + "return __m['studio3d'];\n})();"
 # A literal </script> inside the code would end the inline script early.

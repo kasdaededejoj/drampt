@@ -1,6 +1,6 @@
 # Plan: drampt on tablet and phone
 
-Status: **proposed, waiting for the owner's approval.** Runs after `PLAN-2d-polish-and-3d-relief.md`. Ships as 0.9.0.
+Status: **proposed, waiting for the owner's approval.** Runs after `PLAN-2d-polish-and-3d-relief.md`. Ships as 1.0 (with the Lite interface as its base; 0.9.0 became sets, camera and video).
 
 ## The question this answers
 

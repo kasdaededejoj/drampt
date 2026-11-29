@@ -91,6 +91,7 @@ async function deliver($: EngineInterface, sketch: Sketch) {
     sketch.note ? `Note: ${sketch.note}` : '',
     `(Open the PNG with Read to see it. The same drawing as SVG: ${sketch.svg})`,
     sketch.glb ? `3D model (glTF binary): ${sketch.glb}` : '',
+    sketch.video ? `Video: ${sketch.video} (the PNG is its first frame)` : '',
   ]
   $.clock.after(0, () => {
     void $.prompt.submit({ text: lines.filter(Boolean).join('\n'), asUser: true }).catch(() => {})

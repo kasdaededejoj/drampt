@@ -1,6 +1,17 @@
 # Plan: sets, a camera, and video from the 3D studio
 
-Status: **proposed, waiting for the owner's approval.** Four decisions are marked ◆. Ships as **1.0**, after 0.9.0 (Lite interface, tablet and phone), unless the owner moves it ahead. Written to be executed by a Claude session on branch `claude/determined-planck-u94w9l`, from this file and the code alone. Read `CLAUDE.md` first: screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small.
+Status: **built** as **0.9.0**: the owner moved it ahead ("then execute"), so the Lite interface and tablet/phone become 1.0. Decisions taken with the recommendations: ◆1 now; ◆2 drampt's own MP4 writer (`mp4.js`); ◆3 Send saves videos (`.mp4` or `.webm`, signature checked, 60 MB at most); ◆4 no watermark. Test: `tools/e2e/sets-camera.js` (31 checks).
+
+Where the build differs from this plan:
+- **Walk mode** is drampt's own short code (pointer lock where the browser allows it, else drag to look), not the `PointerLockControls` add-on, which isn't vendored.
+- **The light sweep** uses a directional light passing across the piece, with the set's lights dimmed to 30 %. **The reveal** fades the background and fog with the exposure, so it works on light sets as well.
+- **Turntable** turns the piece (every shown object, a folder as one) while the camera stays still, as on a real product turntable. Circling the camera through a cove or gallery would pass through its walls. The camera-circling move is kept as **Orbit**, for the Void set or none.
+- **Framing** for ready-made moves fits the piece's height to the frame's height and its width to the frame's width, so tall, thin pieces fill a 9:16 frame.
+- **Exporting the set** with GLB or OBJ (a toggle) isn't built: sets never export.
+- **Send** for a video is in the Video panel (and the timelapse panel), not the top bar.
+- **The timelapse** also offers the sheet's own shape, and brush strokes grow along their spines (0.8.0's core points); a mirrored pair draws together.
+- **Shadows**: every light got a small normal offset, and the runway a soft front light, so curved bodies don't band.
+- **Background blur** is three's BokehPass: it softens with distance from the focus plane, and suits a close subject with space behind it. Written to be executed by a Claude session on branch `claude/determined-planck-u94w9l`, from this file and the code alone. Read `CLAUDE.md` first: screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small.
 
 ## The owner's ask
 

@@ -23,6 +23,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { subdivide, applyDeformers, sculptGeometry, unpackOffsets, loftGeometry, mergeByPosition } from './shape3d.js'
 import { createEditMode } from './editmode3d.js'
 import { createReliefManager, METALS, keepOnly, referencedKeys, persist, restorePersisted, objZip } from './relief3d.js'
+import { SETS, MOODS, setDefaults, buildSet } from './sets3d.js'
+import { createCameraTools, cameraBody } from './camera3d.js'
 
 const STORE_KEY = 'drampt.scene.v1'
 const HISTORY_LIMIT = 50
@@ -41,7 +43,7 @@ const FINISHES = {
   ...Object.fromEntries(Object.entries(METALS).map(([k, m]) => [k, { name: m.name, metalness: 1, roughness: m.roughness }])),
 }
 
-const LIGHTING = { studio: 'Studio', sun: 'Sun', runway: 'Runway', flat: 'Flat' }
+const LIGHTING = { set: 'From the set', studio: 'Studio', sun: 'Sun', runway: 'Runway', flat: 'Flat' }
 
 const PRIMITIVES = {
   box: 'Box', sphere: 'Sphere', cylinder: 'Cylinder', cone: 'Cone', torus: 'Torus', plane: 'Plane', capsule: 'Capsule',
@@ -56,6 +58,7 @@ const TOOLS = [
   { id: 'scale', key: 'r', name: 'Scale', hint: 'Drag a handle to scale; the centre cube scales evenly. Hold Ctrl to snap to 10 %.' },
   { id: 'orbit', key: 'o', name: 'Orbit', hint: 'Drag to orbit around the scene (good on a touchpad).' },
   { id: 'pan', key: null, name: 'Pan', hint: 'Drag to pan. Hold Space with any tool to pan.' },
+  { id: 'walk', key: '`', name: 'Walk', hint: 'W/A/S/D to move at eye height (Shift faster); the mouse looks around, or drag. Esc stops. With a camera selected, ＋ Shot keeps the view.' },
   { id: 'dolly', key: 'z', name: 'Zoom', hint: 'Drag up or down to zoom. With any tool, hold Z and move up or down. Scroll or pinch also zooms.' },
 ]
 
@@ -66,6 +69,7 @@ const ICONS = {
   scale: '<rect x="3" y="10" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 13l9-9M14 4h6v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
   orbit: '<ellipse cx="12" cy="12" rx="9" ry="4" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M19 8.5l2 1-1.6 1.5" fill="none" stroke="currentColor" stroke-width="1.5"/>',
   pan: '<path d="M8 12V5.5a1.5 1.5 0 013 0V11m0-6.5a1.5 1.5 0 013 0V11m0-5a1.5 1.5 0 013 0v7c0 4-2.5 7-6.5 7S5 17.5 4 15l-1-3a1.5 1.5 0 012.6-1.4L8 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  walk: '<circle cx="13" cy="4" r="2" fill="currentColor"/><path d="M12 8l-3 4 3 2-1 6M12 8l3 3 3 1M9 12l-3 1M12 14l3 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
   dolly: '<circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M14.5 14.5L20 20M7.5 10h5M10 7.5v5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
 }
 
@@ -108,6 +112,34 @@ function dressFormParts(p, material) {
   base.position.y = 1.5
   for (const m of [torso, pole, base]) { m.castShadow = true; m.receiveShadow = true }
   return [torso, pole, base]
+}
+
+// A full-body model from measurements (cm), in a relaxed A-pose, standing on y = 0.
+// Lathed parts like the dress form; the torso comes first (Edit mode and Relief work on it).
+function modelParts(p, material) {
+  const r = c => c / (Math.PI * 1.72)
+  const H = p.height, crotch = p.inseam, armpit = H * 0.735, shoulderY = H * 0.815, neckY = H * 0.84
+  const hip = r(p.hip), waist = r(p.waist), bust = r(p.bust)
+  const lathe = (pts, n = 48) => new THREE.LatheGeometry(new THREE.SplineCurve(pts.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(48), n)
+  const part = (geo, pos, rot = [0, 0, 0], zScale = 1) => {
+    const m = new THREE.Mesh(geo, material); m.position.set(...pos); m.rotation.set(...rot); m.scale.z = zScale
+    m.castShadow = m.receiveShadow = true; return m
+  }
+  const torso = part(lathe([[0.01, crotch - 2], [hip * 0.78, crotch], [hip, crotch + (H * 0.53 - crotch) * 0.6], [hip * 0.97, H * 0.53], [waist, H * 0.615],
+    [bust, H * 0.7], [bust * 0.95, armpit], [r(p.bust * 0.9), H * 0.79], [6.2, neckY], [0.01, neckY + 0.5]]), [0, 0, 0], [0, 0, 0], 0.7)
+  const shoulders = part(new THREE.CapsuleGeometry(5.5, Math.max(1, p.shoulder - 11), 8, 24), [0, shoulderY - 2, 0], [0, 0, Math.PI / 2], 0.85)
+  const neck = part(new THREE.CylinderGeometry(5.2, 6, H * 0.06, 24), [0, neckY + H * 0.02, 0])
+  const head = part(new THREE.SphereGeometry(1, 32, 24), [0, H * 0.935, 1])
+  head.scale.set(H * 0.046, H * 0.065, H * 0.056)
+  const thigh = p.hip * 0.6 / (2 * Math.PI)
+  const leg = side => part(lathe([[0.01, 0], [3.6, 2], [3.4, 8], [5.6, crotch * 0.32], [4.6, crotch * 0.5], [5.8, crotch * 0.62], [thigh, crotch * 0.92], [thigh * 0.9, crotch], [0.01, crotch + 1]]),
+    [side * hip * 0.42, 0, 0])
+  const foot = side => { const f = part(new THREE.CapsuleGeometry(3.8, 14, 6, 16), [side * hip * 0.45, 3.6, 5]); f.rotation.x = Math.PI / 2; f.scale.set(1, 1, 0.75); return f }
+  const arm = side => {
+    const g = lathe([[0.01, -p.arm - 7], [2.6, -p.arm - 5], [2.8, -p.arm], [3.3, -p.arm * 0.78], [4.4, -p.arm * 0.5], [5, -p.arm * 0.2], [5.2, 0], [0.01, 1]], 32)
+    return part(g, [side * (p.shoulder / 2 - 1), shoulderY - 2, 0], [0, 0, side * 0.32])
+  }
+  return [torso, shoulders, neck, head, leg(-1), leg(1), foot(-1), foot(1), arm(-1), arm(1)]
 }
 
 // Sheet points (px) → centred cm, y up.
@@ -340,7 +372,7 @@ export function mount(ctx) {
 
   // ---- state
   let descs = []                                  // one plain description per object or light
-  let settings = { lighting: 'studio', sunAngle: 40, sunHeight: 55, background: '#e9e8e4', ground: true }
+  let settings = { lighting: 'studio', sunAngle: 40, sunHeight: 55, background: '#e9e8e4', ground: true, set: setDefaults('none') }
   let selected = []                               // ids
   let tool = 'select'
   let current = null
@@ -359,6 +391,8 @@ export function mount(ctx) {
     if (desc.type === 'folder') {
       obj = new THREE.Group()
       obj.userData.folder = true
+    } else if (desc.type === 'camera') {
+      obj = cameraBody(desc)
     } else if (desc.type === 'light') {
       obj = new THREE.Mesh(new THREE.SphereGeometry(4, 16, 12),
         new THREE.MeshBasicMaterial({ color: desc.color }))
@@ -370,7 +404,7 @@ export function mount(ctx) {
       light.castShadow = desc.castShadow
       light.shadow.mapSize.set(2048, 2048)
       light.shadow.radius = desc.softness
-      light.shadow.bias = -0.0004
+      light.shadow.bias = -0.0004; light.shadow.normalBias = 1.2
       if (light.shadow.camera.isOrthographicCamera) Object.assign(light.shadow.camera, { left: -200, right: 200, top: 200, bottom: -200, near: 1, far: 2000 })
       if (light.target) { light.target.position.set(0, 80, 0); scene.add(light.target) }
       obj.add(light)
@@ -378,10 +412,14 @@ export function mount(ctx) {
     } else {
       const material = makeMaterial(desc.material)
       // Metal shows what it reflects: give it the room at full strength, or it reads as dark grey.
-      if (material.metalness === 1) { material.envMap = roomEnv; material.envMapIntensity = 1.15 }
+      if (material.metalness === 1) { material.envMap = metalEnv(); material.envMapIntensity = 1.15 }
       obj = new THREE.Group()
       let parts
-      if (desc.type === 'dressform') {
+      if (desc.type === 'model') {
+        parts = modelParts(desc.params, material)
+        parts[0].geometry = shaped(desc, parts[0].geometry)
+        if (showsRelief(desc)) { parts[0].material = material.clone(); relief.apply(parts[0], desc) }
+      } else if (desc.type === 'dressform') {
         parts = dressFormParts(desc.params, material)
         parts[0].geometry = shaped(desc, parts[0].geometry)
         if (showsRelief(desc)) { parts[0].material = material.clone(); relief.apply(parts[0], desc) }
@@ -415,7 +453,7 @@ export function mount(ctx) {
   const folderOf = id => descs.find(f => f.type === 'folder' && f.children.includes(id)) || null
   const containerFor = id => { const f = folderOf(id); return (f && objects.get(f.id)) || world }
   const shown = d => !d.hidden && !folderOf(d.id)?.hidden
-  const solid = d => d.type !== 'light' && d.type !== 'folder'
+  const solid = d => !['light', 'folder', 'camera'].includes(d.type)
 
   function rebuildAll() {
     gizmo.detach()
@@ -474,23 +512,42 @@ export function mount(ctx) {
     }
   }
 
+  // ---- the set (sets3d.js): geometry, lights, background, fog, and the room metal reflects
+  let setBuilt = null, setKey = '', setEnv = null
+  const metalEnv = () => setEnv || roomEnv
+  function applySet() {
+    const s = settings.set || setDefaults('none'), k = JSON.stringify(s)
+    if (k === setKey) return
+    setKey = k
+    if (setBuilt) { scene.remove(setBuilt.group); setBuilt.group.traverse(o => { o.geometry?.dispose(); o.dispose?.() }) }
+    const was = metalEnv()
+    setBuilt = s.name === 'none' ? null : buildSet(s, { renderer })
+    if (setBuilt) scene.add(setBuilt.group)
+    setEnv?.dispose(); setEnv = setBuilt ? pmrem.fromScene(setBuilt.envRoom, 0.04, 1, 5000).texture : null   // (the room is metres across)
+    // metal already in the scene reflects the new room
+    world.traverse(o => { if (o.isMesh && o.material.envMap === was) { o.material.envMap = metalEnv(); o.material.needsUpdate = true } })
+  }
+
   // ---- lighting presets
   function applyLighting() {
     invalidate()
     presetLights.clear()
-    scene.background = new THREE.Color(settings.background)
-    ground.visible = grid.visible = settings.ground
+    applySet()
+    const onSet = !!setBuilt
+    scene.background = onSet ? setBuilt.background : new THREE.Color(settings.background)
+    scene.fog = onSet ? setBuilt.fog : null
+    ground.visible = grid.visible = settings.ground && !onSet
     const add = l => { presetLights.add(l); if (l.target) presetLights.add(l.target); return l }
     const key = (color, intensity, pos, radius, cast = true) => {
       const l = add(new THREE.DirectionalLight(color, intensity))
       l.position.set(...pos); l.target.position.set(0, 80, 0)
-      l.castShadow = cast; l.shadow.mapSize.set(2048, 2048); l.shadow.radius = radius; l.shadow.bias = -0.0004
+      l.castShadow = cast; l.shadow.mapSize.set(2048, 2048); l.shadow.radius = radius; l.shadow.bias = -0.0004; l.shadow.normalBias = 1.2
       Object.assign(l.shadow.camera, { left: -220, right: 220, top: 260, bottom: -120, near: 1, far: 2500 })
       return l
     }
-    const L = settings.lighting
-    scene.environment = roomEnv
-    scene.environmentIntensity = L === 'studio' ? 0.45 : L === 'sun' ? 0.25 : L === 'runway' ? 0.15 : 0.8
+    const L = onSet || settings.lighting !== 'set' ? settings.lighting : 'studio'
+    scene.environment = metalEnv()
+    scene.environmentIntensity = L === 'set' ? 0.35 : L === 'studio' ? 0.45 : L === 'sun' ? 0.25 : L === 'runway' ? 0.15 : 0.8
     if (L === 'studio') { key(0xffffff, 1.1, [180, 320, 260], 8); key(0xffffff, 0.25, [-260, 160, 120], 1, false) }
     if (L === 'sun') {
       const a = settings.sunAngle * DEG, h = settings.sunHeight * DEG, r = 600
@@ -500,7 +557,7 @@ export function mount(ctx) {
       for (const x of [-150, 150]) {
         const s = add(new THREE.SpotLight(0xffffff, 900000, 0, 22 * DEG, 0.5, 1.6))
         s.position.set(x, 420, 380); s.target.position.set(0, 90, 0)
-        s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.radius = 4; s.shadow.bias = -0.0004
+        s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.radius = 4; s.shadow.bias = -0.0004; s.shadow.normalBias = 1.2
       }
       key(0xbcd4ff, 1.2, [0, 220, -400], 1, false)
     }
@@ -549,7 +606,7 @@ export function mount(ctx) {
     for (const d of descs) if (solid(d) && shown(d)) others.expandByObject(objects.get(d.id))
     descs.push(desc)
     const o = build(desc); world.add(o); objects.set(desc.id, o)
-    if (desc.type !== 'light') {
+    if (desc.type !== 'light' && desc.type !== 'camera') {
       o.updateMatrixWorld()
       const box = new THREE.Box3().setFromObject(o)
       o.position.x = others.isEmpty() ? controls.target.x : others.max.x + 15 - (box.min.x - o.position.x)
@@ -706,6 +763,34 @@ export function mount(ctx) {
     })
   }
 
+  // A camera where the view is now, looking where the view looks.
+  function addCamera() {
+    if (cameraTools.walking) cameraTools.stopWalk()
+    const view = camera.isPerspectiveCamera ? camera : persp
+    const q = view.quaternion.clone(), e = new THREE.Euler().setFromQuaternion(q)
+    const d = addDesc({ id: uid(), name: nameFor('Camera'), type: 'camera', position: view.position.toArray().map(round1),
+      rotation: [e.x, e.y, e.z].map(r => round1(r / DEG)), scale: [1, 1, 1], lens: 50, aspect: '9:16', blur: false, fstop: 2.8,
+      focus: Math.round(view.position.distanceTo(controls.target)), shots: [], loop: false, effect: null, hidden: false, locked: false })
+    ctx.say(`${d.name} keeps this view. Look through it (0) to frame the shot, ＋ Shot to keep views, or pick a Move in the strip below.`)
+  }
+
+  function addModel() {
+    addDesc({ id: uid(), name: nameFor('Model'), type: 'model', params: { height: 175, bust: 88, waist: 70, hip: 95, inseam: 80, shoulder: 40, arm: 60 },
+      position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], material: { ...neutral(), color: '#e8e2d6' }, mirror: false, hidden: false, locked: false })
+    ctx.say('A full-body model: set its measurements in Properties. It stands still; garments don\'t drape onto it.')
+  }
+
+  // Stands a scan or a model on the floor at the middle of the set, facing the front (+z).
+  function placeOnSet(d) {
+    const o = objects.get(d.id)
+    d.rotation = [0, 0, 0]; d.position = [0, 0, 0]
+    o.rotation.set(0, 0, 0); o.position.set(0, 0, 0); o.updateMatrixWorld(true)
+    const box = new THREE.Box3().setFromObject(o)
+    d.position = [0, round1(-box.min.y), 0]; o.position.y = -box.min.y
+    commit(); refreshPanels(); frame()
+    ctx.say(`${d.name} stands at the middle of the set, facing the front.`)
+  }
+
   function addLight(kind) {
     addDesc({ id: uid(), name: nameFor({ sun: 'Sun', spot: 'Spot', point: 'Point light' }[kind]), type: 'light', kind,
       color: '#ffffff', intensity: kind === 'sun' ? 1.5 : 1, castShadow: true, softness: 4, angle: 30, penumbra: 0.4,
@@ -728,6 +813,7 @@ export function mount(ctx) {
       gizmo.attach(one); gizmo.setMode({ move: 'translate', rotate: 'rotate', scale: 'scale' }[tool])
     } else gizmo.detach()
     refreshPanels()
+    cameraTools.refresh()
   }
   function select(ids) { selected = ids; refreshSelection() }
 
@@ -752,7 +838,8 @@ export function mount(ctx) {
     if (edit.dblclick(ev)) return
     if (['orbit', 'pan', 'dolly'].includes(tool)) return
     const id = pickAt(ev)
-    if (id) edit.enter(id)
+    if (id && descs.find(d => d.id === id)?.type === 'camera') cameraTools.look(id)
+    else if (id) edit.enter(id)
   })
   function pickAt(ev) {
     const r = canvas.getBoundingClientRect()
@@ -804,7 +891,7 @@ export function mount(ctx) {
       const move = right.multiplyScalar(ev.deltaX * dist * 0.0015).add(up.multiplyScalar(-ev.deltaY * dist * 0.0015))
       camera.position.add(move); controls.target.add(move)
     }
-    controls.update(); invalidate()
+    controls.update(); invalidate(); cameraTools.viewMoved()
   }, { passive: false, capture: true })
 
   // Hold Z with any tool and move up (closer) or down (further), no button needed; a tap picks Zoom.
@@ -833,6 +920,8 @@ export function mount(ctx) {
   addEventListener('blur', () => { if (zoomHold) { zoomHold.moved = true; zoomHoldEnd() } })
 
   function setView(name) {
+    if (cameraTools.looking) cameraTools.unlook()
+    if (cameraTools.walking) { cameraTools.stopWalk(); tool = 'select' }
     viewName = name
     if (name === 'persp') camera = persp
     else {
@@ -867,7 +956,7 @@ export function mount(ctx) {
     const half = 200
     Object.assign(ortho, { left: -half * w / h, right: half * w / h, top: half, bottom: -half })
     ortho.updateProjectionMatrix()
-    placeFrame(); invalidate()
+    placeFrame(); cameraTools?.fitView(); invalidate()
   }
 
   // A matching frame when the 2D sheet has a scope, so Send to 2D lines up with it.
@@ -887,16 +976,19 @@ export function mount(ctx) {
     Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` })
   }
 
+  let busy = false   // recording a video: the loop leaves the canvas alone
   function loop() {
     if (!visible) return
     requestAnimationFrame(loop)
-    const moving = controls.update()   // true while the camera eases to a stop
+    if (busy) return
+    const moving = controls.enabled && controls.update()   // true while the camera eases to a stop
     if (!dirty && !moving && !gizmo.dragging) return
     dirty = false
     edit?.beforeRender()
     updateMirrors()
     for (const [id, h] of boxes) { const o = objects.get(id); if (o) h.setFromObject(o) }
-    renderer.render(scene, camera)
+    helpers.visible = !cameraTools.looking    // (through a camera, its own selection box would cross the view)
+    if (!cameraTools.renderView()) renderer.render(scene, camera)
   }
 
   // ---- render, copy, send
@@ -950,7 +1042,12 @@ export function mount(ctx) {
     strip.appendChild(chip)
   }
 
-  function setTool(id) { tool = id; refreshNavigation(); refreshSelection(); renderTools(); renderOptions() }
+  function setTool(id) {
+    if (tool === 'walk' && id !== 'walk') cameraTools.stopWalk()
+    tool = id
+    if (id === 'walk' && !cameraTools.walking) { if (viewName !== 'persp') setView('persp'); cameraTools.startWalk() }
+    refreshNavigation(); refreshSelection(); renderTools(); renderOptions()
+  }
 
   let menuOpen = false
   function renderOptions() {
@@ -998,6 +1095,7 @@ export function mount(ctx) {
     for (const [k, label] of Object.entries(PRIMITIVES)) item(label, () => addPrimitive(k), `add-${k}`)
     heading('Body')
     item('Dress form', addDressForm, 'add-dressform')
+    item('Model (your measurements, full body)', addModel, 'add-model')
     heading('From your drawing (selected 2D shape)')
     item('Extrude: flat panel with thickness', () => addFromDrawing('extrude'), 'add-extrude')
     item('Inflate: puffy padded form', () => addFromDrawing('inflate'), 'add-inflate')
@@ -1005,8 +1103,9 @@ export function mount(ctx) {
     item('Loft: skin 2–5 selected shapes, stacked', addLoft, 'add-loft')
     heading('From a file')
     item('Import OBJ, GLB or STL…', () => importPicker(), 'add-import')
-    heading('Lights')
+    heading('Lights and camera')
     item('Sun', () => addLight('sun'), 'add-sun'); item('Spot', () => addLight('spot'), 'add-spot'); item('Point', () => addLight('point'), 'add-point')
+    item('Camera (from this view)', addCamera, 'add-camera')
     document.body.appendChild(menu)
   }
   document.addEventListener('pointerdown', ev => {
@@ -1148,7 +1247,28 @@ export function mount(ctx) {
 
     if (!selected.length) {
       row('<h3>Scene</h3>')
-      choice('Lighting', 'prop-lighting', settings.lighting, Object.entries(LIGHTING), v => { settings.lighting = v; applyLighting(); commit() })
+      const set = settings.set || setDefaults('none')
+      choice('Set', 'prop-set', set.name, Object.entries(SETS), v => {
+        settings.set = setDefaults(v)
+        settings.lighting = v === 'none' ? (settings.lighting === 'set' ? 'studio' : settings.lighting) : 'set'
+        applyLighting(); commit(); frame()
+        ctx.say(v === 'none' ? 'Back to the plain floor and grid.' : `${SETS[v]}: its own lights, background and reflections. Change its colour, fog, shine and mood below.`)
+      })
+      if (set.name !== 'none') {
+        const dial = (fn, done = true) => { fn(); applyLighting(); if (done) commit() }
+        const col = row(`<label class="prop" for="prop-set-color"><span>Set colour</span><input type="color" id="prop-set-color" value="${set.color}"></label>`)
+        col.querySelector('input').addEventListener('change', e => dial(() => { set.color = e.target.value }))
+        const range = (id, label, key) => {
+          const el = row(`<label class="prop" for="${id}"><span>${label}</span><input type="range" id="${id}" min="0" max="100" value="${set[key]}"><span class="val">${set[key]}%</span></label>`)
+          const input = el.querySelector('input'), val = el.querySelector('.val')
+          input.addEventListener('input', () => { val.textContent = `${input.value}%` })
+          input.addEventListener('change', () => dial(() => { set[key] = Number(input.value) }))
+        }
+        range('prop-set-fog', 'Fog', 'fog')
+        if (set.name !== 'cove') range('prop-set-shine', 'Floor shine', 'shine')
+        choice('Light mood', 'prop-set-mood', set.mood, Object.entries(MOODS), v => dial(() => { set.mood = v }))
+      }
+      choice('Lighting', 'prop-lighting', settings.lighting, Object.entries(LIGHTING).filter(([k]) => k !== 'set' || set.name !== 'none'), v => { settings.lighting = v; applyLighting(); commit() })
       if (settings.lighting === 'sun') {
         num('Sun angle °', 'prop-sun-angle', settings.sunAngle, 5, v => { settings.sunAngle = v; applyLighting(); commit() })
         num('Sun height °', 'prop-sun-height', settings.sunHeight, 5, v => { settings.sunHeight = Math.max(5, Math.min(90, v)); applyLighting(); commit() })
@@ -1174,15 +1294,24 @@ export function mount(ctx) {
       row('<button id="prop-ungroup" class="text" title="Take everything out of the folder and remove it">Ungroup</button>').addEventListener('click', () => ungroup(d))
       return
     }
-    if (d.type !== 'light') {
+    if (d.type !== 'light' && d.type !== 'camera') {
       row('<button id="prop-edit-shape" class="text" title="Shape this object (double-click it, or Tab)">✎ Edit shape</button>')
         .addEventListener('click', () => edit.enter(d.id))
+    }
+    if (d.type === 'imported' || d.type === 'model') {
+      row('<button id="prop-place" class="text" title="Stand it on the floor at the middle of the set, facing the front">Place on set</button>').addEventListener('click', () => placeOnSet(d))
     }
     const writeBack = () => { o.position.fromArray(d.position); o.rotation.set(...d.rotation.map(r => r * DEG)); o.scale.fromArray(d.scale); commit() }
     triple('Position cm', 'prop-pos', d.position, 1, (i, v) => { d.position[i] = v; writeBack() })
     if (d.type !== 'light') {
       triple('Rotation °', 'prop-rot', d.rotation, 5, (i, v) => { d.rotation[i] = v; writeBack() })
-      triple('Scale %', 'prop-scale', d.scale.map(s => Math.round(s * 1000) / 10), 5, (i, v) => { d.scale[i] = v / 100; writeBack() })
+      if (d.type !== 'camera') triple('Scale %', 'prop-scale', d.scale.map(s => Math.round(s * 1000) / 10), 5, (i, v) => { d.scale[i] = v / 100; writeBack() })
+    }
+    if (d.type === 'camera') { cameraTools.renderProperties(box, d); return }
+    if (d.type === 'model') {
+      for (const [k, label] of [['height', 'Height cm'], ['bust', 'Bust cm'], ['waist', 'Waist cm'], ['hip', 'Hip cm'], ['inseam', 'Inseam cm'], ['shoulder', 'Shoulder width cm'], ['arm', 'Arm length cm']]) {
+        num(label, `prop-model-${k}`, d.params[k], 1, v => { d.params[k] = Math.max(10, Math.min(250, v)); rebuildOne(d.id); commit() })
+      }
     }
     if (d.type === 'light') {
       const lightCol = row(`<label class="prop" for="prop-lcolor"><span>Colour</span><input type="color" id="prop-lcolor" value="${d.color}"></label>`)
@@ -1294,6 +1423,7 @@ export function mount(ctx) {
   // ---- keyboard (app.js passes keys here while 3D is on)
   function keydown(ev) {
     if (edit.keydown(ev)) return true
+    if (cameraTools.keydown(ev)) return true
     const mod = ev.metaKey || ev.ctrlKey, key = ev.key.toLowerCase()
     if (ev.key === 'Tab' && !mod) { ev.preventDefault(); if (selected.length) edit.enter(selected[0]); else ctx.say('Select an object, then Tab (or double-click it) to shape it.'); return true }
     if (settings.keymap === 'blender' && !mod) {
@@ -1325,6 +1455,7 @@ export function mount(ctx) {
     return false
   }
   function keyup(ev) {
+    cameraTools.keyup(ev)
     if (ev.key.toLowerCase() === 'z') zoomHoldEnd()
     if (ev.key === 'Control' || ev.key === 'Meta') { gizmo.setTranslationSnap(null); gizmo.setRotationSnap(null); gizmo.setScaleSnap(null) }
     if (ev.key === ' ') { spaceHeld = false; refreshNavigation() }
@@ -1337,7 +1468,7 @@ export function mount(ctx) {
     resize(); renderTools(); renderOptions(); refreshPanels(); refreshNavigation(); placeFrame()
     loop()
   }
-  function hide() { edit.leave(true); visible = false; toggleMenu(false); placeFrame() }
+  function hide() { edit.leave(true); cameraTools.stopPreview(); cameraTools.unlook(); cameraTools.stopWalk(); visible = false; toggleMenu(false); placeFrame(); cameraTools.refresh() }
 
   // ---- Edit mode (double-click an object)
   const edit = createEditMode({
@@ -1356,6 +1487,33 @@ export function mount(ctx) {
     navigating: () => spaceHeld || ['orbit', 'pan', 'dolly'].includes(tool),
   })
 
+  // ---- the camera: Look through, shots, video, walk (camera3d.js)
+  const cameraTools = createCameraTools({
+    scene, renderer, controls, wrap, canvas, persp,
+    descs: () => descs, objects, selected: () => selected, commit, rebuildOne, invalidate, say: ctx.say,
+    refresh: () => { renderOptions(); refreshPanels() }, visible: () => visible,
+    setCamera: cam => { camera = cam; controls.object = cam; gizmo.camera = cam; refreshNavigation() },
+    setTool: id => setTool(id), setBusy: b => { busy = b }, eyeHeight: () => settings.eyeHeight || 165,
+    showHelpers: on => {
+      gizmoHelper.visible = helpers.visible = on
+      grid.visible = on && settings.ground && !setBuilt
+      for (const d of descs) if (d.type === 'camera') { const o = objects.get(d.id); if (o) o.visible = on && !d.hidden && cameraTools.looking !== d.id }
+    },
+    subject: () => {
+      const box = new THREE.Box3()
+      for (const d of descs) if (solid(d) && shown(d)) box.expandByObject(objects.get(d.id))
+      if (box.isEmpty()) return null
+      const sphere = box.getBoundingSphere(new THREE.Sphere())
+      return { center: box.getCenter(new THREE.Vector3()), radius: sphere.radius, size: box.getSize(new THREE.Vector3()) }
+    },
+    // What a turntable turns: every shown piece at the top (a folder turns as one).
+    pieces: () => descs.filter(d => shown(d) && (solid(d) || d.type === 'folder') && !folderOf(d.id)).map(d => objects.get(d.id)).filter(Boolean),
+    updateMirrors: () => updateMirrors(),
+    saveFile: (name, blob) => ctx.saveFile(name, blob),
+    canSend: () => ctx.canSendVideo(),
+    sendVideo: v => ctx.sendVideo(v),
+  })
+
   // ---- start
   try {
     const saved = localStorage.getItem(STORE_KEY)
@@ -1370,7 +1528,7 @@ export function mount(ctx) {
   // For automated checks.
   window.drampt3d = { descs: () => descs, settings: () => settings, objects, select, setTool, setView, addPrimitive, addDressForm,
     addFromDrawing, addLight, addLoft, undo, redo, frame, toGlb, renderer, scene, camera: () => camera, gizmo,
-    edit: () => edit, exportFile, importFile, relief, groupSelected, rebuildAll, commit, isolate: id => isolate(descs.find(d => d.id === id)), moveToFolder }
+    edit: () => edit, cameraTools: () => cameraTools, addCamera, addModel, exportFile, importFile, relief, groupSelected, rebuildAll, commit, isolate: id => isolate(descs.find(d => d.id === id)), moveToFolder }
 
   return { show, hide, resize, renderTools, renderOptions, keydown, keyup, setColor, pasteImage, toPngBlob, toSvg, toGlb, hasContent, placeFrame,
     exportFile, importPicker }

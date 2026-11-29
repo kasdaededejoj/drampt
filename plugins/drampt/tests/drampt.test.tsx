@@ -20,6 +20,13 @@ const SAVED = {
   note: 'A-line coat',
 }
 
+const SAVED_VIDEO = {
+  png: 'drampt-sketches/sketch-3.png',
+  svg: 'drampt-sketches/sketch-3.svg',
+  video: 'drampt-sketches/sketch-3.mp4',
+  note: 'Turntable',
+}
+
 const SAVED_3D = {
   png: 'drampt-sketches/sketch-2.png',
   svg: 'drampt-sketches/sketch-2.svg',
@@ -46,6 +53,7 @@ test('/drampt starts the sketchpad, and a sent sketch reaches the conversation',
     if (e.argv[0] === 'python3') throw new Error('not found')
     yield { stream: 'stdout' as const, text: 'READY http://127.0.0.1:47717/\n' }
     yield { stream: 'stdout' as const, text: `SAVED ${JSON.stringify(SAVED)}\n` }
+    yield { stream: 'stdout' as const, text: `SAVED ${JSON.stringify(SAVED_VIDEO)}\n` }
     yield { stream: 'stdout' as const, text: `SAVED ${JSON.stringify(SAVED_3D)}\n` }
     return { value: { code: 0, signal: null } }
   })
@@ -63,6 +71,8 @@ test('/drampt starts the sketchpad, and a sent sketch reaches the conversation',
   expect(sketch).not.toContain('3D model')
   const model = submitted.find(text => text.includes('sketch-2.png'))
   expect(model).toContain('3D model (glTF binary): drampt-sketches/sketch-2.glb')
+  const video = submitted.find(text => text.includes('sketch-3.png'))
+  expect(video).toContain('Video: drampt-sketches/sketch-3.mp4')
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })

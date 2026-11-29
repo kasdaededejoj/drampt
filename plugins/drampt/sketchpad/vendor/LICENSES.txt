@@ -50,7 +50,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ----
-three.js 0.186.1 (build/three.module.js, build/three.core.js; examples/jsm: controls/OrbitControls.js, controls/TransformControls.js, exporters/GLTFExporter.js, exporters/OBJExporter.js, exporters/STLExporter.js, exporters/USDZExporter.js, loaders/OBJLoader.js, loaders/STLLoader.js, loaders/GLTFLoader.js, utils/BufferGeometryUtils.js, utils/SkeletonUtils.js, environments/RoomEnvironment.js; libs/fflate.module.js, which is fflate by 101arrowz, MIT) — https://github.com/mrdoob/three.js
+three.js 0.186.1 (build/three.module.js, build/three.core.js; examples/jsm: controls/OrbitControls.js, controls/TransformControls.js, exporters/GLTFExporter.js, exporters/OBJExporter.js, exporters/STLExporter.js, exporters/USDZExporter.js, loaders/OBJLoader.js, loaders/STLLoader.js, loaders/GLTFLoader.js, utils/BufferGeometryUtils.js, utils/SkeletonUtils.js, environments/RoomEnvironment.js, objects/Reflector.js, postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/ShaderPass.js, postprocessing/BokehPass.js, postprocessing/OutputPass.js, postprocessing/Pass.js, postprocessing/MaskPass.js, shaders/BokehShader.js, shaders/CopyShader.js, shaders/OutputShader.js; libs/fflate.module.js, which is fflate by 101arrowz, MIT) — https://github.com/mrdoob/three.js
 
 The MIT License
 

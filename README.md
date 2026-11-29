@@ -56,6 +56,44 @@ Switch to **3D** in the top bar (or Ctrl/Cmd+Alt+3) for a design and lighting st
 - **Lighting**: Studio, Sun (angle and height), Runway and Flat, plus your own sun, spot and point lights with shadows and softness. Background colour and ground can be changed.
 - **Send** saves the render as PNG and SVG, **plus the model as `.glb`** beside them. **Send to 2D** puts the current view on a new layer in the sheet, to draw the garment over the form. When the sheet has a scope, 3D shows a matching frame so the render lines up.
 
+### Sets, a camera, and video
+
+Stage your work, film it, and send the clip, for lookbooks, teasers and launch posts.
+
+- **Sets** (Properties with nothing selected → **Set**):
+  - **Studio cove**: a seamless curved backdrop
+  - **Runway**
+  - **Concrete**
+  - **White cube**: a gallery room
+  - **Void**: black, with fog and a rim light, for teasers
+
+  Each set brings its own lights, background and reflections (metal reflects the set it stands in), with dials for colour, fog, floor shine and light mood (soft, hard, dusk). The set isn't an object and isn't exported.
+- **Camera**: **＋ Add → Camera** keeps the current view.
+  - **Lens:** 24, 35, 50, 85 or 135 mm
+  - **Frame:** 9:16 (Reels, TikTok, Stories), 4:5 (Instagram feed), 1:1 or 16:9
+  - **Background blur**, with an aperture and a focus distance
+  - **Look through** (0, or double-click the camera) shows the frame; orbiting, panning and zooming then move the camera
+- **Shots**: the strip along the bottom keeps views (**＋ Shot**), and the camera glides between them on a smooth curve.
+  - Each shot has a hold time and a travel time; **Loop** returns to the first.
+  - **Move** fills the shots in for you:
+    - **Turntable:** the piece turns once while the camera stays, a seamless loop that works in any set.
+    - **Orbit:** the camera circles the piece; best on the Void set or None, where there are no walls to pass through.
+    - **Push-in**, **Crane up** and **Walk past**.
+    - **Light sweep:** a light passes across the piece; made for relief and metal.
+    - **Reveal:** out of the dark.
+  - **▶ Preview** plays it.
+- **Video** (**● Video…** in the strip): drampt renders every frame at full size, one after another, so the video is smooth on any computer.
+  - 1080 × 1920, 1080 × 1350, 1080 × 1080 or 1920 × 1080; 30 or 60 fps; a half-size draft for quick tests.
+  - You get an MP4 (H.264, or VP9 where the browser has no H.264 encoder). A browser without a frame-by-frame encoder records live as WebM instead.
+  - **Save video**, or **Send**: the MP4 and its first frame go into `drampt-sketches/` and the conversation.
+- **Walk** (the walking-figure tool, or `` ` ``): W/A/S/D at eye height (165 cm), Shift to go faster; the mouse looks around (or drag). Esc stops. With a camera selected, **＋ Shot** keeps the view.
+- **Talent**:
+  - **＋ Add → Model**: a full-body mannequin from your measurements (height, bust, waist, hip, inseam, shoulder width, arm length).
+  - **Place on set**: stands a model or an imported scan of yourself on the floor, at the middle, facing the front.
+  - Neither moves or poses, and clothes don't drape onto them.
+
+What this is: real-time 3D, so a clean, well-lit product render (shadows, reflections, background blur, fog), not a film-quality render. For a hero campaign film, take the GLB into Blender. There's no sound: add music in your video app.
+
 ### Shaping in 3D: double-click to edit
 
 **Double-click an object** (or select it and press Tab, or **✎ Edit shape** in Properties) to enter **Edit mode**. Other objects fade back, the options bar shows the shaping tools for that object, and its points or curves appear on it. Double-click empty space, press Esc or click **✓ Done** to finish.
@@ -105,6 +143,7 @@ What 3D isn't: there's no cloth simulation or draping, no automatic remeshing wh
 | 2D | PNG (optionally transparent), SVG, **PDF** (vector), JPEG | Illustrator and Figma (SVG, PDF), print and tech packs (PDF), anything (PNG, JPEG) |
 | 3D | **GLB**, **OBJ** (a .zip with maps when there's relief), **STL**, **USDZ**, PNG render | Blender and the web (GLB), CLO3D, Marvelous Designer, ZBrush (OBJ), 3D printing (STL), Apple AR on iPhone and iPad (USDZ) |
 | 3D import | OBJ, GLB / glTF, STL | Bring in a mannequin, a scan or a CLO3D export to sculpt and deform |
+| Video | **MP4** (H.264 or VP9), WebM where the browser can't encode frame by frame | 3D: a camera's shots (● Video… in the Shots strip). 2D: **Export ▾ → Timelapse video**, the sheet drawing itself stroke by stroke, a mirrored pair together (9:16, 4:5, 1:1, 16:9 or the sheet's shape) |
 
 Illustrator's AI and EPS aren't writable outside Adobe's apps; Illustrator opens drampt's PDF and SVG as editable paths. FBX and CLO3D's or Marvelous Designer's own project files aren't available; use OBJ.
 
@@ -172,9 +211,9 @@ Add `drampt-sketches/` to your project's `.gitignore` if you don't want sheets c
 Mods run unsandboxed, so here is the whole list. All the code is in [`plugins/drampt/`](plugins/drampt).
 
 - **`hooks/register.tsx`**: adds the `/drampt` command and the pane. It starts `sketchpad/server.py` with your Python, reads the SVG files that script saved so the pane can preview them, and submits one message to the conversation per sheet. It reads no other files and makes no network requests.
-- **`sketchpad/server.py`**: Python standard library only, about 135 lines. It listens on `127.0.0.1` (your computer only, never the network), serves a fixed list of files from its own folder, and writes the PNG, SVG and (from 3D) `.glb` you send into `./drampt-sketches/`. It only accepts sheets from its own page: other websites open in your browser cannot post to it. It stops when the Claude Code session ends.
+- **`sketchpad/server.py`**: Python standard library only, about 160 lines. It listens on `127.0.0.1` (your computer only, never the network), serves a fixed list of files from its own folder, and writes the PNG, SVG, (from 3D) `.glb` and (from a video) `.mp4` or `.webm` you send into `./drampt-sketches/`. A video must really be one (the file's own signature is checked) and at most 60 MB. It only accepts sheets from its own page: other websites open in your browser cannot post to it. It stops when the Claude Code session ends.
 - **`sketchpad/app.js`, `brushes.js`, `app.css`, `index.html`**: the drawing studio. It runs inside the browser, which keeps it away from your files; the only request it makes is Send to the server above.
-- **`sketchpad/studio3d.js`, `editmode3d.js`, `shape3d.js`, `relief3d.js`**: the 3D studio, its shaping tools and relief, loaded only when you switch to 3D. Relief maps are kept in the browser's own storage (IndexedDB), never on disk. **`pdf.js`** writes the PDF export. Like the drawing studio they run inside the browser.
+- **`sketchpad/studio3d.js`, `editmode3d.js`, `shape3d.js`, `relief3d.js`, `sets3d.js`, `camera3d.js`**: the 3D studio, its shaping tools, relief, sets and camera, loaded only when you switch to 3D. **`mp4.js`** writes video files (the browser's own encoder compresses the frames). Relief maps are kept in the browser's own storage (IndexedDB), never on disk. **`pdf.js`** writes the PDF export. Like the drawing studio they run inside the browser.
 - **`sketchpad/vendor/`**: three open-source libraries, bundled so nothing is loaded from the internet: [Paper.js](https://github.com/paperjs/paper.js) 0.12.18 (vector drawing), [perfect-freehand](https://github.com/steveruizok/perfect-freehand) 1.2.2 (pressure-sensitive strokes) and [three.js](https://github.com/mrdoob/three.js) 0.186.1 (3D, with its controls, exporters, loaders and the fflate compression library it ships), all MIT. Their licences are in `vendor/LICENSES.txt`.
 
 ## Why a browser page and not a panel

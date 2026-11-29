@@ -8,6 +8,7 @@ from its own page. Standard library only.
 Talks to the drampt mod through stdout, one line each:
   READY <url>        the page is being served at <url>
   SAVED <json>       a sketch was saved: {"png", "svg", "note"}, plus "glb" for a 3D model
+                     and "video" for a recorded video (.mp4 or .webm)
 """
 import base64
 import json
@@ -27,6 +28,9 @@ FILES = {
     "/shape3d.js": ("shape3d.js", "text/javascript; charset=utf-8"),
     "/editmode3d.js": ("editmode3d.js", "text/javascript; charset=utf-8"),
     "/relief3d.js": ("relief3d.js", "text/javascript; charset=utf-8"),
+    "/sets3d.js": ("sets3d.js", "text/javascript; charset=utf-8"),
+    "/camera3d.js": ("camera3d.js", "text/javascript; charset=utf-8"),
+    "/mp4.js": ("mp4.js", "text/javascript; charset=utf-8"),
     "/pdf.js": ("pdf.js", "text/javascript; charset=utf-8"),
     "/vendor/three-0.186.1/addons/exporters/OBJExporter.js": ("vendor/three-0.186.1/addons/exporters/OBJExporter.js", "text/javascript; charset=utf-8"),
     "/vendor/three-0.186.1/addons/exporters/STLExporter.js": ("vendor/three-0.186.1/addons/exporters/STLExporter.js", "text/javascript; charset=utf-8"),
@@ -43,12 +47,26 @@ FILES = {
     "/vendor/three-0.186.1/addons/controls/TransformControls.js": ("vendor/three-0.186.1/addons/controls/TransformControls.js", "text/javascript; charset=utf-8"),
     "/vendor/three-0.186.1/addons/exporters/GLTFExporter.js": ("vendor/three-0.186.1/addons/exporters/GLTFExporter.js", "text/javascript; charset=utf-8"),
     "/vendor/three-0.186.1/addons/environments/RoomEnvironment.js": ("vendor/three-0.186.1/addons/environments/RoomEnvironment.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/addons/objects/Reflector.js": ("vendor/three-0.186.1/addons/objects/Reflector.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/addons/postprocessing/EffectComposer.js": ("vendor/three-0.186.1/addons/postprocessing/EffectComposer.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/addons/postprocessing/RenderPass.js": ("vendor/three-0.186.1/addons/postprocessing/RenderPass.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/addons/postprocessing/ShaderPass.js": ("vendor/three-0.186.1/addons/postprocessing/ShaderPass.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/addons/postprocessing/BokehPass.js": ("vendor/three-0.186.1/addons/postprocessing/BokehPass.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/addons/postprocessing/OutputPass.js": ("vendor/three-0.186.1/addons/postprocessing/OutputPass.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/addons/postprocessing/Pass.js": ("vendor/three-0.186.1/addons/postprocessing/Pass.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/addons/postprocessing/MaskPass.js": ("vendor/three-0.186.1/addons/postprocessing/MaskPass.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/addons/shaders/BokehShader.js": ("vendor/three-0.186.1/addons/shaders/BokehShader.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/addons/shaders/CopyShader.js": ("vendor/three-0.186.1/addons/shaders/CopyShader.js", "text/javascript; charset=utf-8"),
+    "/vendor/three-0.186.1/addons/shaders/OutputShader.js": ("vendor/three-0.186.1/addons/shaders/OutputShader.js", "text/javascript; charset=utf-8"),
     "/vendor/paper-core-0.12.18.min.js": ("vendor/paper-core-0.12.18.min.js", "text/javascript; charset=utf-8"),
     "/vendor/perfect-freehand-1.2.2.mjs": ("vendor/perfect-freehand-1.2.2.mjs", "text/javascript; charset=utf-8"),
 }
 OUT_DIR = "drampt-sketches"  # relative to the project (the working directory)
-MAX_BYTES = 80 * 1024 * 1024  # a pasted render or a 3D model can be large
+MAX_BYTES = 100 * 1024 * 1024  # a pasted render, a 3D model or a video can be large
 MAX_GLB = 30 * 1024 * 1024
+MAX_VIDEO = 60 * 1024 * 1024
+# A video must be what it says: MP4 has an "ftyp" box first, WebM the EBML signature.
+VIDEO_CHECKS = {"mp4": lambda b: b[4:8] == b"ftyp", "webm": lambda b: b.startswith(b"\x1a\x45\xdf\xa3")}
 PREFERRED_PORT = 47717
 
 
@@ -84,6 +102,10 @@ class Handler(BaseHTTPRequestHandler):
             glb = base64.b64decode(data["glb"], validate=True) if data.get("glb") else None
             if glb is not None and (not glb.startswith(b"glTF") or len(glb) > MAX_GLB):
                 raise ValueError("not a glTF binary")
+            video = base64.b64decode(data["video"], validate=True) if data.get("video") else None
+            video_ext = data.get("videoExt")
+            if video is not None and (video_ext not in VIDEO_CHECKS or not VIDEO_CHECKS[video_ext](video) or len(video) > MAX_VIDEO):
+                raise ValueError("not a video")
         except Exception:
             return self.send_error(400)
 
@@ -103,6 +125,10 @@ class Handler(BaseHTTPRequestHandler):
             with open(stem + ".glb", "wb") as f:
                 f.write(glb)
             saved["glb"] = stem + ".glb"
+        if video is not None:
+            with open(stem + "." + video_ext, "wb") as f:
+                f.write(video)
+            saved["video"] = stem + "." + video_ext
         print("SAVED " + json.dumps(saved), flush=True)
         self.reply(200, "application/json", json.dumps(saved).encode())
 

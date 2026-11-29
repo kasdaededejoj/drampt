@@ -1,7 +1,7 @@
 {
   "name": "drampt",
-  "version": "0.8.0",
-  "description": "Draw and build beside the chat: /drampt opens a Photoshop/Illustrator-style 2D studio and a 3D studio with shaping and keris-style relief; Send drops PNG + SVG (and .glb from 3D) into your project and the conversation.",
+  "version": "0.9.0",
+  "description": "Draw and build beside the chat: /drampt opens a Photoshop/Illustrator-style 2D studio and a 3D studio with shaping, keris-style relief, sets and a camera for video; Send drops PNG + SVG (and .glb or an MP4) into your project and the conversation.",
   "author": { "name": "kasdaededejoj" },
   "license": "MIT",
   "types": "./types/index.d.ts"

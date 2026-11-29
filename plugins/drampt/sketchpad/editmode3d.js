@@ -95,7 +95,7 @@ export function createEditMode(api) {
   // ---- enter / leave
   function enter(id) {
     const d = api.descs().find(x => x.id === id)
-    if (!d || d.type === 'light' || d.type === 'folder' || d.locked) return
+    if (!d || ['light', 'folder', 'camera'].includes(d.type) || d.locked) return
     if (ed.active) leave(true)
     const first = d.relief ? 'relief' : tabsFor(d.type)[0]
     Object.assign(ed, { active: true, id, tab: first, sel: new Set(), session: null, curveSel: null, working: null })

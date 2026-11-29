@@ -210,3 +210,30 @@ input[type="range"] { accent-color: var(--accent); width: 96px; }
 #properties .deformer input[type="range"] { width: 96px; }
 #properties .deformer .val { min-width: 4ch; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
 #options .seg button[role="tab"][aria-pressed="true"] { color: var(--text); }
+
+/* the camera: its frame while looking through, the Shots strip, the Video panel */
+#camFrame { position: absolute; z-index: 4; pointer-events: none; border: 1px solid rgba(255, 255, 255, .7); box-shadow: 0 0 0 9999px rgba(0, 0, 0, .5); }
+#camFrame[hidden] { display: none; }
+#camFrame::before { content: attr(data-label); position: absolute; left: 0; top: -22px; color: rgba(255, 255, 255, .85); font-size: 11px; white-space: nowrap; }
+#shots { position: absolute; z-index: 6; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: calc(100% - 24px);
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 6px 10px; border-radius: 10px;
+  background: rgba(34, 34, 34, .92); border: 1px solid rgba(255, 255, 255, .08); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+#shots[hidden] { display: none; }
+#shots .camname { font-weight: 600; }
+#shots .sep { width: 1px; align-self: stretch; background: var(--line); }
+#shots .chips { display: inline-flex; gap: 3px; max-width: 240px; overflow-x: auto; scrollbar-width: thin; }
+#shots .chip { min-width: 24px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; font-variant-numeric: tabular-nums; }
+#shots .chip.on { border-color: var(--accent); background: #23395c; }
+#shots label { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); }
+#shots input[type="number"] { width: 48px; }
+#shots .readout { color: var(--text); font-variant-numeric: tabular-nums; }
+.ask.video { width: 360px; display: grid; gap: 8px; }
+.ask.video h3 { margin: 0; font-size: 13px; }
+.ask.video .prop { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--dim); }
+.ask.video .note { margin: 0; color: var(--dim); line-height: 1.45; }
+.ask.video .progress { position: relative; height: 18px; border-radius: 9px; background: var(--well); overflow: hidden; }
+.ask.video .progress[hidden], .ask.video .result[hidden] { display: none; }
+.ask.video .progress .bar { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--accent); }
+.ask.video .progress .label { position: relative; display: block; text-align: center; font-size: 11px; line-height: 18px; }
+.ask.video .result { display: grid; gap: 8px; }
+.ask.video video { width: 100%; max-height: 320px; background: #000; border-radius: 6px; }
