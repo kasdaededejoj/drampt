@@ -13,6 +13,7 @@ import { PRESETS, NIBS, FILLED_KINDS, presetSize, buildStroke, outlinePath, offs
   spineOf, spinePath, spineFromPath, transformSpine, strokeFromSpine } from './brushes.js'
 import { sheetToPdf } from './pdf.js'
 import { createVideoWriter, recordLive } from './mp4.js'
+import { setupLayout, placeMenu } from './layout.js'
 
 const paper = window.paper
 const $ = id => document.getElementById(id)
@@ -244,9 +245,10 @@ function focusRect() {
   return contentBounds() || new paper.Rectangle(0, 0, SHEET.w, SHEET.h)
 }
 
+let layout = null   // Lite or Full (layout.js)
 function fitView() {
-  const box = view.viewSize, r = focusRect()
-  view.zoom = Math.min(32, Math.max(0.05, Math.min((box.width - 48) / r.width, (box.height - 48) / r.height)))
+  const box = view.viewSize, r = focusRect(), m = layout ? layout.margins() : { x: 48, y: 48 }
+  view.zoom = Math.min(32, Math.max(0.05, Math.min((box.width - m.x) / r.width, (box.height - m.y) / r.height)))
   view.center = r.center
   refreshStatus()
 }
@@ -1914,7 +1916,7 @@ function setColor(css) {
   const c = new paper.Color(css)
   state.color = c.toCSS(true)
   state.recent = [state.color, ...state.recent.filter(x => x !== state.color)].slice(0, 10)
-  renderColor(); renderTools()
+  renderColor(); renderTools(); layout?.sync()
   if (is3d) { studio.setColor(state.color); return }
   // Recolour what is selected, as Illustrator does.
   const items = selection.length ? selection : directPath ? [directPath] : []
@@ -2254,10 +2256,8 @@ async function exportAs(format) {
 function closeExportMenu() { $('exportMenu')?.remove() }
 function openExportMenu() {
   if ($('exportMenu')) { closeExportMenu(); return }
-  const r = $('exportBtn').getBoundingClientRect()
   const menu = document.createElement('div')
   menu.id = 'exportMenu'; menu.className = 'menu'; menu.setAttribute('role', 'menu')
-  Object.assign(menu.style, { left: `${r.left}px`, top: `${r.bottom + 4}px` })
   const head = t => menu.insertAdjacentHTML('beforeend', `<span class="menuhead">${t}</span>`)
   const item = (id, label, fn) => { const b = document.createElement('button'); b.id = id; b.textContent = label; b.setAttribute('role', 'menuitem'); b.addEventListener('click', fn); menu.appendChild(b) }
   if (is3d) {
@@ -2284,9 +2284,10 @@ function openExportMenu() {
   }
   menu.insertAdjacentHTML('beforeend', '<span class="menunote">Copy puts PNG or SVG on the clipboard; browsers can\'t copy 3D models, so those are saved as files.</span>')
   document.body.appendChild(menu)
+  placeMenu(menu, layout ? layout.exportAnchor() : $('exportBtn'))
 }
 $('exportBtn').addEventListener('click', openExportMenu)
-document.addEventListener('pointerdown', ev => { if (!ev.target.closest('#exportMenu') && !ev.target.closest('#exportBtn')) closeExportMenu() })
+document.addEventListener('pointerdown', ev => { if (!ev.target.closest('#exportMenu, #exportBtn, #liteMenu')) closeExportMenu() })
 
 // ---- video: send one into the project; the 2D sketch timelapse ------------------------------------
 // A recorded video, with its first frame as the PNG (and an SVG of it), into the project.
@@ -2532,6 +2533,7 @@ async function set3D(on) {
     view.viewSize = new paper.Size(stage.clientWidth, stage.clientHeight)
     renderTools(); renderOptions(); refresh(); refreshCursor()
   }
+  layout?.sync()
 }
 
 $('mode2d').addEventListener('click', () => set3D(false))
@@ -2564,6 +2566,31 @@ new ResizeObserver(() => {
   if (is3d) studio.resize()
   else view.viewSize = new paper.Size(stage.clientWidth, stage.clientHeight)
 }).observe(wrap)
+
+// ---- layout: Lite (the default) or Full --------------------------------------------------------------
+layout = setupLayout({
+  $, is3d: () => is3d, color: () => state.color,
+  fit: () => { if (is3d) studio?.resize(); else { view.viewSize = new paper.Size(stage.clientWidth, stage.clientHeight); fitView() } },
+  // the ⋯ menu
+  menu: () => [
+    ...(is3d ? [] : [
+      { head: 'Sheet' },
+      { id: 'more-new', label: 'New sheet', fn: () => $('newSheet').click() },
+      { id: 'more-sheet', label: 'Sheet (1200 × 1600 px)', checked: doc.mode === 'sheet', fn: () => setMode('sheet') },
+      { id: 'more-infinite', label: 'Infinite canvas', checked: doc.mode === 'infinite', fn: () => setMode('infinite') },
+    ]),
+    { id: 'more-export', label: 'Export…', fn: () => openExportMenu() },
+    ...(is3d ? [] : [
+      { head: 'More tools' },
+      { id: 'more-eyedropper', label: 'Eyedropper (I)', fn: () => setTool('eyedropper') },
+      { id: 'more-hand', label: 'Hand (H, or hold Space)', fn: () => setTool('hand') },
+      { id: 'more-zoom', label: 'Zoom (Z, or hold Z and move)', fn: () => setTool('zoom') },
+    ]),
+    { head: 'View' },
+    { id: 'more-focus', label: `Focus: hide the tools (${is3d ? 'Shift+Tab' : 'Tab'})`, fn: () => layout.toggleFocus() },
+    { id: 'more-full', label: 'Full layout (Photoshop style)', fn: () => layout.apply('full') },
+  ],
+})
 
 // ---- start ------------------------------------------------------------------------------------------
 function start() {

@@ -237,3 +237,60 @@ input[type="range"] { accent-color: var(--accent); width: 96px; }
 .ask.video .progress .label { position: relative; display: block; text-align: center; font-size: 11px; line-height: 18px; }
 .ask.video .result { display: grid; gap: 8px; }
 .ask.video video { width: 100%; max-height: 320px; background: #000; border-radius: 6px; }
+
+/* ---- Lite layout (layout.js): the drawing fills the window; the controls float ---- */
+.lpill, .rail, .zoomchip, .toast, .focuschip { display: none; }
+body.lite { --glass: rgba(34, 34, 34, .92); --edge: rgba(255, 255, 255, .08); }
+body.lite #app { display: block; }
+body.lite #stageWrap { position: fixed; inset: 0; }
+body.lite #topbar, body.lite #statusbar, body.lite #layoutBtn { display: none; }
+body.lite .lpill, body.lite #tools, body.lite #options, body.lite .rail, body.lite .zoomchip, body.lite #shots {
+  background: var(--glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); transition: opacity .25s; }
+body.lite .lpill { display: flex; position: fixed; z-index: 10; align-items: center; gap: 4px; padding: 5px 6px; }
+body.lite .lpill .mark { margin: 0 6px; font-size: 11px; }
+body.lite .lpill .seg { margin: 0; border-radius: 8px; }
+body.lite .lpill button { border-radius: 8px; }
+body.lite .tl { top: 12px; left: 12px; }
+body.lite .tr { top: 12px; right: 12px; }
+body.lite .tr #note { width: 170px; flex: none; border-radius: 8px; background: rgba(0, 0, 0, .25); }
+body.lite .more { font-size: 15px; line-height: 1; padding: 4px 9px; color: var(--dim); }
+/* tool options: one bar along the bottom, centred */
+body.lite #options { position: fixed; z-index: 10; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content;
+  max-width: calc(100vw - 160px); min-height: 0; padding: 6px 12px; justify-content: center; border-bottom: 1px solid var(--edge); }
+body.lite #options .hint, body.lite #options .sep, body.lite #options > .toolname { display: none; }
+body.lite #options .info { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1px solid var(--line); color: var(--dim); font-size: 11px; font-style: italic; }
+#options .info { display: none; }
+/* tools: a floating column (Eyedropper, Hand and Zoom stay on their keys and in ⋯) */
+body.lite #tools { position: fixed; z-index: 10; left: 12px; top: 50%; transform: translateY(-50%); max-height: calc(100vh - 140px); padding: 6px; gap: 2px; border-right: 1px solid var(--edge); }
+body.lite #tools button { width: 34px; height: 34px; border-radius: 8px; }
+body.lite #tool-eyedropper, body.lite #tool-hand, body.lite #tool-zoom,
+body.lite #tool3d-orbit, body.lite #tool3d-pan, body.lite #tool3d-dolly { display: none; }
+body.lite #tools .chip { width: 26px; height: 26px; border-radius: 50%; margin: 6px 0 2px; }
+/* the rail on the right, and its cards */
+body.lite .rail { display: flex; position: fixed; z-index: 10; right: 12px; top: 50%; transform: translateY(-50%); flex-direction: column; gap: 4px; padding: 6px; }
+body.lite .rail button { width: 34px; height: 34px; padding: 0; border-radius: 8px; display: grid; place-items: center; color: var(--text); }
+body.lite .rail button svg { width: 18px; height: 18px; }
+body.lite .rail .dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #ddd; box-shadow: 0 0 0 1px #000; }
+body.lite #panels { display: none; }
+body.lite.card-open #panels { display: flex; position: fixed; z-index: 11; right: 62px; top: 64px; width: min(290px, calc(100vw - 90px)); max-height: calc(100vh - 150px);
+  background: var(--glass); backdrop-filter: blur(14px); border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 10px 34px rgba(0, 0, 0, .45); overflow: auto; }
+body.lite.card-open #panels .panel { border-bottom: 0; }
+body.lite.card-color #panels > section:not(:first-child), body.lite.card-main #panels > section:first-child { display: none; }
+body.lite.card-main #panelLayers { min-height: 260px; }
+/* the zoom chip, the toast, and what sits above the options bar */
+body.lite .zoomchip { display: block; position: fixed; z-index: 10; left: 12px; bottom: 12px; padding: 5px 10px; border-radius: 999px; color: var(--dim); font-variant-numeric: tabular-nums; cursor: pointer; }
+body.lite .toast { display: block; position: fixed; z-index: 12; left: 50%; bottom: calc(var(--opt-h, 44px) + 24px); transform: translateX(-50%); max-width: min(640px, calc(100vw - 32px));
+  padding: 7px 14px; border-radius: 999px; background: var(--glass); border: 1px solid var(--edge); color: var(--text); text-align: center; pointer-events: none; }
+body.lite .toast[hidden] { display: none; }
+body.lite #shots { bottom: calc(var(--opt-h, 44px) + 22px); }
+/* while the pen is down everything steps back; Focus hides it */
+body.lite.drawing .lpill, body.lite.drawing #tools, body.lite.drawing #options, body.lite.drawing .rail, body.lite.drawing .zoomchip, body.lite.drawing #shots { opacity: .12; pointer-events: none; }
+body.lite.focus .lpill, body.lite.focus #tools, body.lite.focus #options, body.lite.focus .rail, body.lite.focus .zoomchip,
+body.lite.focus .toast, body.lite.focus #panels, body.lite.focus #shots { display: none !important; }
+body.lite.focus .focuschip { display: block; position: fixed; z-index: 10; right: 12px; bottom: 12px; padding: 5px 10px; border-radius: 999px; background: rgba(34, 34, 34, .55); color: rgba(255, 255, 255, .75); font-size: 11px; }
+@media (max-width: 760px) {
+  body.lite .tr #note { width: 90px; }
+  body.lite #options { max-width: calc(100vw - 24px); bottom: 56px; }
+  body.lite .zoomchip { bottom: 12px; }
+}

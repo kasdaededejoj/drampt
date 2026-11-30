@@ -1,7 +1,7 @@
 const { chromium } = require('playwright');
 (async () => {
   const b = await chromium.launch(); const errors = [];
-  const p = await (await b.newContext({ viewport: { width: 620, height: 820 } })).newPage(); p.on('pageerror', e => errors.push(e.message));
+  const ctx = await b.newContext({ viewport: { width: 620, height: 820 } }); await ctx.addInitScript(() => { try { localStorage.setItem('drampt.layout', 'full') } catch (_) { /* fine */ } }); const p = await ctx.newPage(); p.on('pageerror', e => errors.push(e.message));
   await p.goto('http://127.0.0.1:47717/'); await p.waitForTimeout(600);
   await p.click('#newSheet');
   await p.keyboard.press('b'); await p.fill('#opt-size', '24'); await p.dispatchEvent('#opt-size', 'input');

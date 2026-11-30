@@ -31,6 +31,7 @@ FILES = {
     "/sets3d.js": ("sets3d.js", "text/javascript; charset=utf-8"),
     "/camera3d.js": ("camera3d.js", "text/javascript; charset=utf-8"),
     "/mp4.js": ("mp4.js", "text/javascript; charset=utf-8"),
+    "/layout.js": ("layout.js", "text/javascript; charset=utf-8"),
     "/pdf.js": ("pdf.js", "text/javascript; charset=utf-8"),
     "/vendor/three-0.186.1/addons/exporters/OBJExporter.js": ("vendor/three-0.186.1/addons/exporters/OBJExporter.js", "text/javascript; charset=utf-8"),
     "/vendor/three-0.186.1/addons/exporters/STLExporter.js": ("vendor/three-0.186.1/addons/exporters/STLExporter.js", "text/javascript; charset=utf-8"),

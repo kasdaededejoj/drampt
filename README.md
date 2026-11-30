@@ -2,7 +2,19 @@
 
 Draw beside the chat in Claude Code and send your work to Claude as visual reference. No Photoshop round trip, no exporting.
 
-`/drampt` opens a drawing studio in Claude's built-in browser, laid out like Photoshop and Illustrator: tools on the left, tool options along the top, Color and Layers panels on the right. Press **Send** and the sheet is saved to `drampt-sketches/` in your project as a PNG and an SVG, then goes straight into the conversation with your note.
+`/drampt` opens a drawing studio in Claude's built-in browser. Press **Send** and the sheet is saved to `drampt-sketches/` in your project as a PNG and an SVG, then goes straight into the conversation with your note.
+
+**The Lite layout** (the default): the drawing fills the window and the controls float over it.
+- **Top left:** the 2D | 3D switch and **⋯**: New, Sheet or Infinite, Export, the Eyedropper, Hand and Zoom tools, Focus, and the Full layout.
+- **Top right:** Copy ▾, your note, Send.
+- **Left:** the tools, in a column.
+- **Bottom:** the tool options, in one bar. **ⓘ** shows the tool's tips.
+- **Right edge:** a slim rail that opens **Colour** and **Layers** (in 3D, **Outliner and Properties**) as cards; click away or press Esc to close them.
+- **Messages** show for a moment above the bar.
+- **While your pen is down,** everything steps back.
+- **Tab hides it all** (Focus; in 3D Shift+Tab, since Tab opens Edit mode).
+
+**⋯ → Full layout** gives the Photoshop and Illustrator frame instead: tools on the left, options along the top, Colour and Layers panels on the right. Its **Lite** button switches back. drampt remembers your choice.
 
 ## Tools
 

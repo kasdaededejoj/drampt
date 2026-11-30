@@ -23,6 +23,12 @@ pdf_names = [n.strip() for n in pdf_import.group(1).split(",")]
 app = app.replace(pdf_import.group(0), "")
 pdf = re.sub(r"^export (const|function|async function) ", r"\1 ", read("pdf.js"), flags=re.M)
 pf_code += f"const {{ {', '.join(pdf_names)} }} = (() => {{\n{pdf}\nreturn {{ {', '.join(pdf_names)} }};\n}})();\n"
+# layout.js (Lite or Full) the same way.
+lay_import = re.search(r"^import \{([^}]*)\} from './layout.js'\n", app, flags=re.M)
+lay_names = [n.strip() for n in lay_import.group(1).split(",")]
+app = app.replace(lay_import.group(0), "")
+lay = re.sub(r"^export (const|function|async function) ", r"\1 ", read("layout.js"), flags=re.M)
+pf_code += f"const {{ {', '.join(lay_names)} }} = (() => {{\n{lay}\nreturn {{ {', '.join(lay_names)} }};\n}})();\n"
 # mp4.js (the video writer) the same way.
 mp4_import = re.search(r"^import \{([^}]*)\} from './mp4.js'\n", app, flags=re.M)
 mp4_names = [n.strip() for n in mp4_import.group(1).split(",")]

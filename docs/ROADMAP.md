@@ -11,7 +11,8 @@ What's done, what's next, and in what order. Each step has its own plan in this 
 | **→ release** | **Merge into `main`** (pull request #1, open: 0.7.0, 0.8.0 and 0.9.0 together) so `/plugin install` gives people the current drampt; tag v0.9.0; set up how later versions ship | [PLAN-release-to-main.md](PLAN-release-to-main.md) | ⏳ Pull request open: **first** |
 | 0.8.0 | 2D: Shift straight lines, Alt + right-drag brush size, Direct Selection symmetry, core points, layer upgrades, T for transform, X clears scope. 3D: keris-style relief brushes (stamp, border, engrave, emboss, ground) with patina, 3D layers | [PLAN-2d-polish-and-3d-relief.md](PLAN-2d-polish-and-3d-relief.md) | ✅ Built (ships in the release's pull request; Bake to surface is phase 2) |
 | 0.9.0 | **Sets, a camera and video**: studio cove, runway, concrete, white cube and void sets; a camera with lens, frame, background blur and shots; walk mode; a measured model; MP4 recording (turntable, push-in, light sweep, reveal); 2D sketch timelapse | [PLAN-sets-and-camera.md](PLAN-sets-and-camera.md) | ✅ Built (moved ahead by the owner) |
-| 1.0 | **Lite interface** (the canvas fills the window; tools, options and panels float as small pills and cards; Focus mode) as its base, then tablet and phone layouts, Pencil and touch gestures, on-screen controls for every shortcut | [PLAN-mobile-tablet.md](PLAN-mobile-tablet.md); Lite: mockups shown, plan to write after the owner's three answers | 📝 Planned: **next** |
+| 0.10.0 | **Lite interface**, the default: the canvas fills the window; tools, options (at the bottom) and panels float as pills and cards; Focus mode; Full layout one click away | [PLAN-lite-interface.md](PLAN-lite-interface.md) | ✅ Built |
+| 1.0 | Tablet and phone layouts on the Lite interface, Pencil and touch gestures, on-screen controls for every shortcut | [PLAN-mobile-tablet.md](PLAN-mobile-tablet.md) | 📝 Planned: **next** |
 
 ## Order and why
 
@@ -24,5 +25,6 @@ What's done, what's next, and in what order. Each step has its own plan in this 
 
 - **Release:** public or private repository; merge commit or squash ([PLAN-release-to-main.md](PLAN-release-to-main.md)).
 - **0.8.0:** none blocking. "Bake relief to surface" (for 3D printing) is phase 2, not built yet.
-- **1.0:** Lite as the default or an option; tool options at the bottom or the top; which tools stay in the floating column. And whether to add drawing on an iPad and sending straight into the computer's project over Wi-Fi (opens the server to the local network; off by default; needs a clear yes; the same yes would let a VR headset open the 3D studio).
+- **0.10.0 (Lite):** decided: Lite is the default, tool options at the bottom, the tool column as in the mockup.
+- **1.0:** whether to add drawing on an iPad and sending straight into the computer's project over Wi-Fi (opens the server to the local network; off by default; needs a clear yes; the same yes would let a VR headset open the 3D studio).
 - **0.9.0 (sets, camera, video):** decided: built now, drampt's own MP4 writer, Send saves videos, no watermark.

@@ -8,6 +8,7 @@ const check = (name, ok, detail = '') => { checks.push([ok, name, detail]); cons
 ;(async () => {
   const b = await chromium.launch()
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
+  await ctx.addInitScript(() => { try { localStorage.setItem('drampt.layout', 'full') } catch (_) { /* fine */ } })   // these tests use the Full layout
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:47717' })
   const p = await ctx.newPage()
   const errors = []; p.on('pageerror', e => errors.push(e.message))

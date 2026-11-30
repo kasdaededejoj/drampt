@@ -1085,6 +1085,10 @@ export function mount(ctx) {
     const menu = document.createElement('div')
     menu.id = 'menu3d'; menu.className = 'menu'; menu.setAttribute('role', 'menu')
     Object.assign(menu.style, { left: `${r.left}px`, top: `${r.bottom + 4}px` })
+    requestAnimationFrame(() => {   // near the bottom of the window (the Lite layout's options bar), open upward
+      const m = menu.getBoundingClientRect()
+      if (m.bottom > innerHeight - 8) menu.style.top = `${Math.max(8, r.top - m.height - 4)}px`
+    })
     const item = (label, fn, id) => {
       const b = document.createElement('button'); b.textContent = label; b.setAttribute('role', 'menuitem')
       if (id) b.id = id

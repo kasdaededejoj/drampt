@@ -44,6 +44,12 @@ node tools/e2e/3d-relief.js /path/to/out
 node tools/e2e/sets-camera.js /path/to/out
 ```
 
+```bash
+node tools/e2e/lite.js /path/to/out
+```
+
+The other tests switch the page to the Full layout first (they click its buttons); `lite.js` covers the Lite layout, which is the default.
+
 Run the tests from the folder the server saves into (the 3D test checks the saved `.glb`).
 
 Build the one-file test page (the artifact) from the plugin's sketchpad. Standard library only: it links three.js into the page itself, with no bundler download:
