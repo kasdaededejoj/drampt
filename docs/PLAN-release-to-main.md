@@ -1,5 +1,7 @@
 # Plan: release drampt to `main` (0.7.0), and how every later version ships
 
+> **Update (2026-12-08):** pull request #1 now holds 0.7.0 to 0.11.0, all tested together. The recommendation is now one release, tagged v0.11.0. See [PLAN-whats-left.md](PLAN-whats-left.md) § Release; this plan's steps still apply.
+
 Status: **proposed, waiting for the owner's approval.** Two decisions are marked ◆. Written to be executed by a Claude session on branch `claude/determined-planck-u94w9l`. Read `CLAUDE.md` first.
 
 ## Why

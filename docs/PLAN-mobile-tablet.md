@@ -1,5 +1,7 @@
 # Plan: drampt on tablet and phone
 
+> **Update (2026-12-08):** written before the Lite layout (0.10.0). 1.0 is to be rebuilt on Lite, with touch versions of effects, the brush wheel, Cleanse and the Turn. See [PLAN-whats-left.md](PLAN-whats-left.md) § 1.0; rewrite this plan before building.
+
 Status: **proposed, waiting for the owner's approval.** Runs after `PLAN-2d-polish-and-3d-relief.md`. Ships as 1.0 (with the Lite interface as its base; 0.9.0 became sets, camera and video).
 
 ## The question this answers
