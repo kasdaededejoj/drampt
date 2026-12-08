@@ -5,6 +5,7 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-08
 
 ### Added
+- [Claude] **The tablet and phone plan (1.0), rewritten on the Lite layout** (`docs/PLAN-mobile-tablet.md`, six decisions for Adam): touch-sized Lite on tablets with ↶ ↷ and a one-row options bar; a dock, a slim options row and bottom sheets on phones; pencil draws and fingers navigate; pinch, two- and three-finger taps; a touch control for every shortcut (the brush wheel from the Brush button, Cleanse, the Turn, Touchpad mode with a hovering pencil); 3D on touch. Measured what breaks today on iPad and iPhone; mockups from the real page.
 - [Claude] drampt 0.13.0, **The Turn** (Shift+T; every recommendation taken): turned, layered copies of a design around a pivot in the scope: drag to turn (Shift 15°, arrows 1°), Copies, Full circle, Fade, Scale each, Hue each, Blend, **Kaleidoscope** (every other copy mirrored), Clip to scope (kept in SVG and PDF); the copies are layers in a "Turn of" group; **Live** copies follow the original and are made again after each change (left out of undo snapshots and the autosave), Detach makes them ordinary layers; effects keep their light. New `sketchpad/turn.js`, test `tools/e2e/turn.js` (25). The PDF export learned clip paths.
 - [Claude] drampt 0.12.0 (every recommendation taken):
   - **Cleanse (Ctrl/Cmd+E):** wipes everything drawn and keeps the layers, with a sweep; Esc stops it; one undo brings it back; ⋯ → Bring back the cleansed sheet after a reload; locked layers kept; in 3D the pieces go and the set, lights and cameras stay.
@@ -17,7 +18,7 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 - [Claude] Plan for **Touchpad mode** (`docs/PLAN-touchpad-mode.md`, five decisions for Adam): Ctrl/Cmd+B turns it on; the current brush draws as soon as the cursor is on the canvas, with no button held; Enter (or a click) freezes and resumes; each run of ink is one undoable stroke; guards against drawing on the way to a toolbar; a Steady stabiliser for fingers; works with the Eraser too. Planned for 0.12.0 with Cleanse and the brush wheel.
 
 ### Improved
-- [Claude] Roadmap: 0.13.0 built; tablet and phone (1.0) is next, its plan to be rewritten on the Lite layout first.
+- [Claude] Roadmap: 0.13.0 built; tablet and phone (1.0) is next, its plan now rewritten on the Lite layout.
 - [Claude] Hover Draw became Touchpad mode: it draws with the current Brush (no separate brush), starts by itself, and Enter or a click freezes it; `tools/e2e/brushes.js` follows the new rules.
 - [Claude] Roadmap: 0.12.0 built; The Turn (0.13.0) is next.
 - [Claude] Roadmap: 0.12.0 now holds Cleanse, the brush wheel and Touchpad mode; The Turn follows as 0.13.0, before tablet and phone (1.0).

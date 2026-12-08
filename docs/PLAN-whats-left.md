@@ -67,7 +67,7 @@ The 1.0 plan was written before the Lite layout existed, and it draws its own ta
   - **The Turn:** drag the dial with a finger.
   - **Touchpad mode:** a hovering pencil can use it; fingers can't hover, so it's hidden on touch-only phones.
   - **The Shots strip and Video panel (3D):** full-width sheets.
-- **Before building:** rewrite `PLAN-mobile-tablet.md` on Lite with these changes, and redo its mockups.
+- **Done (2026-12-08):** `PLAN-mobile-tablet.md` is rewritten on Lite with these changes, with mockups made from the real page.
 
 ## 5. 1.1: 3D
 

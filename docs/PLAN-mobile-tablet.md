@@ -1,132 +1,204 @@
-# Plan: drampt on tablet and phone
+# Plan: drampt on tablet and phone (1.0), on the Lite layout
 
-> **Update (2026-12-08):** written before the Lite layout (0.10.0). 1.0 is to be rebuilt on Lite, with touch versions of effects, the brush wheel, Cleanse and the Turn. See [PLAN-whats-left.md](PLAN-whats-left.md) § 1.0; rewrite this plan before building.
+Status: **proposed, waiting for the owner's approval** (rewritten 2026-12-08 on the Lite layout; the first version predated it). Six decisions are marked ◆, each with a recommendation. Ships as **1.0**. Written to be executed by a Claude session from this file and the code alone. Read `CLAUDE.md` first: screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small.
 
-Status: **proposed, waiting for the owner's approval.** Runs after `PLAN-2d-polish-and-3d-relief.md`. Ships as 1.0 (with the Lite interface as its base; 0.9.0 became sets, camera and video).
+## The ask
 
-## The question this answers
+drampt on an iPad with an Apple Pencil, and on a phone: the same studio (2D, effects, the wheel, the Turn, 3D), laid out for a hand and a pencil instead of a mouse and a keyboard.
 
-drampt was built for a desktop browser: mouse or trackpad, keyboard shortcuts, panels on the right. On an iPad with an Apple Pencil, or on a phone, three things break:
+## Where drampt can run on a tablet or phone
 
-1. **Space**: three fixed columns and two toolbars leave little canvas on a portrait tablet and none on a phone.
-2. **Input**: there is no hover, no right-click and no keyboard. Fingers and a pencil arrive as the same kind of touch unless the app tells them apart.
-3. **Reach**: tools at the top-left and panels at the far right are hard to reach with a thumb.
+- **The test page** (the claude.ai artifact) opens in the Claude app on iPad and iPhone, and in Safari or Chrome. Send asks Claude about the sheet, and Save gives the files. This plan makes it work well there.
+- **The plugin on a touch-screen computer** (a Surface, a touch laptop): the same layouts, chosen by touch.
+- **An iPad drawing straight into the computer's project over Wi-Fi** changes what the server exposes, so it stays a separate decision (at the end).
 
-## Where drampt can run on a tablet or phone (read this first)
+## What breaks today (measured on the real page, in Playwright's iPad and iPhone profiles)
 
-The plugin's studio is served by the small server on the computer running Claude Code, at `127.0.0.1`, which only that computer can open. So today a tablet or phone can use drampt in two ways:
+- **iPad, portrait (810 × 1080):** Lite works, but its controls are 34 px (a finger needs 44), there's no on-screen undo, and the options bar wraps to two rows.
+- **iPhone (390 × 664):**
+  - the two top pills overlap (the 2D | 3D switch disappears under Copy);
+  - the options bar wraps to three rows and covers a third of the screen;
+  - the tool column runs into it, and the first message lands on top of both.
 
-- **The test page (claude.ai artifact).** It already opens in the Claude app on iPad and iPhone, and Send asks Claude about the sheet. This plan makes it work well there.
-- **The plugin, on the computer's own touch screen** (a Surface, a touch-screen laptop). This plan covers that too.
+## What you'll see
 
-A third way would let an iPad on the same Wi-Fi draw straight into the computer's project: the server would listen on the local network behind a one-time pairing code shown as a QR code. **That changes what the server exposes, so it is not in this plan.** It is listed at the end as a separate decision for the owner.
-
-## Layout by screen size
-
-| Width | Device | Layout |
-| --- | --- | --- |
-| ≥ 1100 px | Desktop, iPad Pro landscape | As today |
-| 700 – 1099 px | iPad portrait, iPad landscape, small laptops | **Tablet** layout |
-| < 700 px | Phones | **Phone** layout |
-
-### Tablet (700–1099 px)
+### Tablet (a touch screen 700 px wide or more): Lite, made for a hand
 
 ```
-┌───────────────────────────────────────────────┐
-│ DRAMPT  2D|3D  ↶ ↷   ……………    Copy ▾   Send  ☰ │  top bar: undo/redo buttons; Copy PNG/SVG in one menu
-├───────────────────────────────────────────────┤
-│ Brush ▾  Size ━━●━  Opacity ━━━●  ⟷  ⓘ  → → → │  options: ONE row, scrolls sideways; hint behind ⓘ
-├──┬────────────────────────────────────────────┤
-│▣ │                                            │
-│✎ │              canvas (full width)           │  tools: 52 px wide, 44 px touch targets
-│🖌│                                            │
-│⌫ │                                  ┌────────┤
-│  │                                  │ panels │  ☰ slides Color + Layers in OVER the canvas
-│● │                                  │ drawer │  (doesn't squeeze it); tap outside to close
-└──┴──────────────────────────────────┴────────┘
-     status bar hidden; zoom % as a small chip in the canvas corner
+┌──────────────────────────────────────────────────┐
+│ ( 2D|3D  ⋯  ↶ ↷ )                ( Copy▾ note Send ) │
+│                                                  │
+│ ┌──┐                                        ┌──┐ │
+│ │▸ │            the drawing                 │● │ │   46 px tools and rail buttons
+│ │✎ │                                        │≋ │ │
+│ │🖌 │                                        │fx│ │
+│ │⌫ │                                        └──┘ │
+│ └──┘ (55%)                                       │
+│ ( Brush Round▾  Size ━●━  Opacity ━━●  Smoothing ━● … → ) │   one row, scrolls sideways
+└──────────────────────────────────────────────────┘
 ```
 
-- **Panels become a drawer** that slides in over the canvas from the right (☰ in the top bar), instead of a fixed column. The canvas keeps the full width.
-- **The options bar stays one row** and scrolls sideways instead of wrapping into two or three rows. The long hint moves behind an ⓘ button.
-- **Touch targets of at least 44 × 44 px** (Apple's minimum): tool buttons, layer rows, swatches, slider thumbs.
-- **Undo and redo buttons** in the top bar, because there's no keyboard.
-- **Copy PNG and Copy SVG** go into one **Copy ▾** menu to save space.
+- **The Lite layout as it is,** with 44–46 px buttons, rail buttons and layer rows, and slider thumbs that are easy to grab.
+- **↶ ↷ in the top-left pill.** The mark makes room for them.
+- **The options bar stays one row** and scrolls sideways, with a soft fade at its end showing there's more.
+- **The cards** (Colour, Layers, Effects) open from the rail as now, a little larger, and close with a tap outside or a swipe toward the edge.
 
-### Phone (< 700 px)
+### Phone (narrower than 700 px): a dock, a slim options row, sheets
 
 ```
-┌───────────────────────────────┐
-│ 2D|3D   ↶ ↷         ⋯   Send │  ⋯ = New, Sheet/Infinite, Copy, Import image, Take photo
-├───────────────────────────────┤
-│                               │
-│                               │
-│        canvas (full screen)   │
-│                         [47%] │  zoom chip
-├───────────────────────────────┤
-│ Brush ▾ Size ━●━ Opacity ━●   │  tool settings: a bottom sheet; tap the active tool to open or close it
-├───────────────────────────────┤
-│ ▣ ✎ 🖌 ⌫ ⬚ ✋ … │ ● 🎨 ▤        │  dock: tools scroll sideways; colour, swatches, layers
-└───────────────────────────────┘
+┌──────────────────────────┐
+│ ( 2D|3D ⋯ ↶ ↷ )   ( Send ) │
+│                          │
+│        the drawing       │
+│                          │
+│ ( Round▾  Size ━━●━ 8px fx ) │   the one setting that matters, one row
+│ ( ▸ ✎ 🖌 ⌫ ⬚ … │ ● ≋ fx )    │   the dock: tools scroll; colour, layers, effects
+└──────────────────────────┘
 ```
 
-- **The tool strip becomes a dock along the bottom**, in thumb reach. Tools scroll sideways. On the right are the colour chip, a Colour sheet button and a Layers (3D: Outliner) sheet button.
-- **Colour, Layers/Outliner, Properties and tool settings open as bottom sheets** that cover the lower part of the screen and swipe down to close, as in Procreate and Figma's mobile apps.
-- **The top bar shrinks** to 2D|3D, undo, redo, a ⋯ menu and Send. **Send** opens a small sheet with the note field and the Send button.
-- **The status bar is gone**; zoom is a chip on the canvas, and messages appear as short toasts above the dock.
+- **The tools become a dock along the bottom,** in thumb reach. They scroll sideways, then come the colour, Layers and Effects.
+- **A slim options row above the dock** holds the brush and its size (in 3D, the tool's main setting). Tapping the brush name opens the full settings as a **sheet**.
+- **Colour, Layers, Effects, Outliner and Properties open as bottom sheets.** Swipe one down to close it.
+- **The top pills** keep 2D | 3D, ⋯, ↶ ↷ and **Send**. Send opens a sheet with the note. Copy moves into ⋯.
+- **Messages** appear briefly above the dock. The zoom percentage moves into ⋯.
 
-## Touch and pencil input
+## Touch and pencil
 
 | Gesture | 2D | 3D |
 | --- | --- | --- |
-| Apple Pencil / stylus | Draws with the current tool (pressure and tilt as now) | Uses the current tool |
-| One finger, **when a pencil has been used** | Pans (palm-safe: the finger never draws) | Orbits |
-| One finger, **no pencil** (phones) | Draws with the current tool | Orbits on empty space, selects on a tap |
+| Apple Pencil / stylus | Draws with the current tool (pressure, tilt and Pressure feel as now) | The current tool |
+| One finger, once a pencil has been used ◆2 | Pans (palm-safe: a finger never draws) | Orbits |
+| One finger, no pencil (phones) | Draws | Orbits on empty space, selects on a tap |
 | Two fingers | Pinch to zoom, drag to pan | Pinch to zoom, drag to pan |
-| Two-finger tap | Undo | Undo |
+| Two-finger tap ◆5 | Undo | Undo |
 | Three-finger tap | Redo | Redo |
-| Touch and hold (finger) | Eyedropper on the spot | — |
+| Touch and hold (a finger) | The Eyedropper on that spot | — |
+| A hovering Apple Pencil (iPad Pro, M2 and later) | Touchpad mode works: hover to draw, as with a touchpad | — |
 
-- **Telling pencil from finger:** pointer events report `pointerType` `pen` or `touch`. After the first pencil stroke, drampt switches to **"Pencil draws, fingers navigate"** and says so. A toggle in ⋯ switches it back. Touches during a pencil stroke are ignored (palm rejection).
-- **Two-finger gestures in 2D** are new code: track two touch pointers, zooming around their midpoint and panning by its movement. In 3D, OrbitControls' touch settings handle this (`TWO: DOLLY_PAN`).
-- **No browser takeover:** `touch-action: none` on the canvases (as now), `touch-action: manipulation` on buttons (no double-tap zoom), `overscroll-behavior: none` (no pull-to-refresh while drawing), and no text selection or iOS callout on long-press.
+- **Pencil or finger:** pointer events say `pen` or `touch`. After the first pencil stroke drampt switches to **"Pencil draws, fingers navigate"** and says so; ⋯ switches it back. Touches that arrive during a pencil stroke are ignored (palm rejection).
+- **The page never fights the browser:**
+  - `touch-action: none` on the canvases;
+  - `touch-action: manipulation` on buttons (no double-tap zoom);
+  - `overscroll-behavior: none` (no pull-to-refresh while drawing);
+  - no text selection or iOS callout on a long press.
 
-## Every shortcut gets an on-screen control
+## Every shortcut gets a control you can touch
 
-| Keyboard (desktop) | Touch |
+| Keyboard | Touch |
 | --- | --- |
-| Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z | ↶ ↷ buttons; two- and three-finger taps |
-| [ and ] | Size slider (already there) |
-| Space to pan | Two fingers, or one finger in pencil mode |
-| Hover Draw: hold D | A large **Lift** button on the canvas edge: hold to lift the pen. Hover Draw only appears where hover exists (a pencil that hovers, a mouse, a trackpad); it's hidden on finger-only phones |
-| Ctrl/Cmd+T | **Free Transform** button (already there) |
+| Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z | ↶ ↷ in the top pill; two- and three-finger taps |
+| [ and ], Alt + right-drag (size) | The Size slider; on phones it's in the slim options row |
+| Space (pan), hold Z (zoom) | Two fingers |
+| Hold Q (the brush wheel) ◆4 | **Press and hold the Brush button**, then drag toward a brush and lift |
+| Ctrl/Cmd+E (Cleanse) | ⋯ → Cleanse |
+| Shift+T (The Turn) | The Turn button (Layers, Move options, ⋯); turn the dial with a finger |
+| T (Free Transform) | The Free Transform button (Move options); larger handles |
+| Ctrl/Cmd+B (Touchpad mode) | Hidden where nothing can hover (phones, fingers); shown when a hovering pencil is seen |
+| Shift (straight lines) | A **Straight** toggle in the Brush options |
 | Shift / Alt while transforming | **Free proportions** and **From centre** toggles in the transform bar |
-| Delete / Backspace | 🗑 button in Move and Direct Selection options |
-| Enter / Esc (Pen, transform) | ✓ Done and ✕ buttons in the options bar |
-| 3D: Shift+A, W/E/R, F, H, Ctrl to snap | ＋ Add (there), tool buttons (there), Frame (there), Hide in Properties, a **Snap** toggle |
-| Ctrl/Cmd+C, Ctrl/Cmd+Shift+C | Copy ▾ menu |
-| Paste / drag and drop | **Import image** (photo library or files) and **Take photo** (the camera, for fabric swatches) in ⋯ |
+| Delete / Backspace | 🗑 in the Move and Direct Selection options |
+| Enter / Esc (Pen, transform, Turn) | ✓ Done and ✕ buttons (the Turn bar already has Apply and Cancel) |
+| Tab (Focus) | ⋯ → Focus; a two-finger long press brings the tools back |
+| Ctrl/Cmd+C, paste, drop | Copy in ⋯; **Import image** (photos or files) and **Take photo** (the camera, for fabric swatches) in ⋯ |
+| 3D: Shift+A, W/E/R, F, H, Tab, ` (walk) | ＋ Add, the tool buttons, Frame, Hide, double-tap to edit; **walk** gets an on-screen stick |
 
-## Safe areas and orientation
+## Everything since the first plan, on touch
 
-- `viewport-fit=cover`, plus `env(safe-area-inset-*)` padding on the top bar, dock and bottom sheets, so nothing sits under the notch, the home bar or the rounded corners.
-- Rotating the device re-lays out without losing the view: the 2D canvas and 3D viewport keep their centre.
+- **Effects (fx):** a card on tablets, a sheet on phones. Its sliders are already touch-sized rows.
+- **The brush wheel:** opened by holding the Brush button (◆4). The ring is drawn the same, with a larger dead zone for a thumb.
+- **Cleanse:** ⋯ → Cleanse, with the same sweep and Esc-free stop (a tap during the sweep stops it).
+- **The Turn:** drag the dial with a finger, and drag the pivot. The Turn bar scrolls like the options bar; on phones it's a sheet with Apply and Cancel.
+- **Touchpad mode:** only where something can hover (◆ above).
+- **Pressure feel:** shows once a pencil is used, as now.
+- **3D Edit mode, Relief, the Shots strip and the Video panel:** the Shots strip and Video panel become full-width sheets on phones; brush sizes come from sliders.
 
-## Performance on tablets and phones
+## The decisions ◆
 
-- 3D: pixel ratio capped at 1.5 and shadow maps at 1024 px on small screens; it already draws only when something changes.
-- 2D: long strokes are already one shape each; check frame time on a phone-sized viewport with CPU throttling in the browser tests.
+1. **◆ Which layout, by what.**
+   - **Recommended:** by input *and* width. A touch screen (`pointer: coarse`) gets touch-sized Lite (the tablet layout); one narrower than 700 px gets the phone layout.
+   - Or by width alone. A touch laptop would then get the mouse-sized Lite.
+2. **◆ Pencil draws, fingers navigate.**
+   - **Recommended: automatic** after the first pencil stroke, with the switch in ⋯.
+   - Or always on for tablets.
+3. **◆ Phone tools.**
+   - **Recommended: a dock along the bottom** (thumb reach).
+   - Or keep Lite's left column at 44 px. It takes a sixth of a phone's width.
+4. **◆ The brush wheel on touch.**
+   - **Recommended: hold the Brush button and drag** toward a brush.
+   - Or a two-finger long press on the canvas. That's harder to discover, and it clashes with Focus.
+5. **◆ Undo.**
+   - **Recommended: ↶ ↷ buttons plus two- and three-finger taps** (Procreate's gestures).
+   - Or buttons only.
+6. **◆ 3D on phones.**
+   - **Recommended: the full studio,** with the Outliner and Properties as sheets and Edit mode's tools in the slim row.
+   - Or view and Send only on phones (orbit, sets, camera, video), editing on tablets and up.
 
-## Tests
+## How it's built
 
-- Playwright device profiles: **iPad (gen 7) portrait and landscape**, **iPad Pro 11 landscape**, **iPhone 13**, **Pixel 7**, with `hasTouch: true`, each with screenshots.
-- For each: the layout is right (no sideways page scroll; panels as drawer or sheets; dock on phones); every tool can be reached and used with touch alone; pinch zooms and two fingers pan in 2D and 3D; two-finger tap undoes; pencil-only mode ignores a finger; Lift works in Hover Draw; Import image places a picture; Send's sheet sends.
-- Everything at desktop size passes as before.
+- **`layout.js`:**
+  - a `device` class on the body (`touch`, `phone`), set from `matchMedia('(pointer: coarse)')` and the width, and kept up to date on rotation and resize;
+  - the phone dock, built from the tool buttons (moved, not copied, as Lite already does);
+  - the slim options row;
+  - sheets: the cards restyled as bottom sheets, with swipe-to-close.
+- **`app.css`:** touch sizes (`body.touch`), the dock and sheet styles (`body.phone`), safe areas (`env(safe-area-inset-*)`, `viewport-fit=cover`), the options bar on one scrolling row.
+- **`app.js`:**
+  - a gesture layer in front of the tools: it tracks touch pointers, and two fingers pinch and pan the view;
+  - two- and three-finger taps undo and redo;
+  - pencil/finger routing with palm rejection;
+  - a touch and hold picks a colour;
+  - ↶ ↷, Straight, 🗑 and ✓/✕ buttons;
+  - hold-the-Brush-button opens the wheel.
+- **`studio3d.js` / `camera3d.js`:**
+  - OrbitControls' touch settings (`TWO: DOLLY_PAN`);
+  - a double tap enters Edit mode;
+  - sheets for the Shots strip and the Video panel;
+  - an on-screen stick for walking;
+  - pixel ratio capped at 1.5 on small screens.
+- **Performance on phones:** the blur picture cache drops to 64 MB; long strokes and 3D draw on demand, as now.
+- **The server:** nothing changes.
+
+## Tests (`tools/e2e/tablet-phone.js`)
+
+- **Device profiles:** iPad (gen 7) portrait and landscape, iPad Pro 11 landscape, iPhone 13, Pixel 7, with `hasTouch`. Screenshots of each.
+- **Layout:** no sideways page scroll; nothing overlaps (the top pills, the options, the dock, messages); every control is at least 44 px; the phone has the dock and sheets; the tablet keeps Lite with touch sizes.
+- **Touch:**
+  - every tool can be reached and used with touch alone;
+  - pinch zooms and two fingers pan, in 2D and 3D;
+  - two-finger tap undoes, three-finger redoes;
+  - after a pencil stroke a finger pans and never draws;
+  - touch and hold picks a colour.
+- **Features on touch:**
+  - holding the Brush button opens the wheel and a drag picks;
+  - Cleanse from ⋯;
+  - the Turn's dial turns with a finger;
+  - the Effects sheet changes a stroke;
+  - Import image places a picture;
+  - Send's sheet sends.
+- **3D:** add a shape, double-tap to edit, sculpt with a pencil, open the Shots sheet, walk with the stick.
+- **Everything at desktop size** passes as before.
 
 ## Screenshots for the owner
 
-iPad portrait and landscape (2D and 3D, drawer open and closed), iPhone (2D with the tool-settings sheet open, the Layers sheet, the Send sheet, 3D with the Outliner sheet), and a pencil stroke beside a finger pan.
+- iPad portrait and landscape: 2D with a card open, 3D with the Outliner.
+- iPhone:
+  - 2D with the dock and the slim row;
+  - the Layers sheet;
+  - the brush settings sheet;
+  - the brush wheel from the Brush button;
+  - the Send sheet;
+  - 3D with the Outliner sheet.
+- A pencil stroke beside a finger pan.
+
+Mockups made from the real page with the plan's changes applied, shown when this plan was written: the tablet layout, the phone with the dock, the phone with the Layers sheet.
 
 ## Not in this plan: a decision for the owner
 
-**Draw on an iPad, send into the computer's project.** To do this, the drampt server would also listen on the home or studio Wi-Fi. When you turn it on, it shows a QR code with a one-time pairing code; only a device that scanned it can send. It would be off by default, on only when you choose, and only while Claude Code runs. This is the most "Procreate beside Claude" option, but it opens the server to the local network, so it needs your explicit yes before it's planned.
+**Draw on an iPad, send into the computer's project over Wi-Fi.**
+- **What it would do:** the drampt server would also listen on the home or studio Wi-Fi, behind a one-time pairing code shown as a QR code; only a device that scanned it can send. It's off by default, and on only while Claude Code runs and only when you turn it on.
+- **Why it's separate:** it is the most "Procreate beside Claude" option, but it opens the server to the local network, so it needs your explicit yes before it's planned. The same yes would let a VR headset open the 3D studio.
+
+## Out of scope (say so if asked)
+
+- Apple Pencil's double-tap and squeeze: Safari doesn't pass them to web pages.
+- A native iPad app (App Store): drampt stays a web page.
+- Drawing with a finger and a pencil at once (two strokes at a time).
