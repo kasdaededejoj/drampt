@@ -112,28 +112,29 @@ const check = (name, ok, detail = '') => { checks.push([ok, name, detail]); cons
   check('Path eraser: the crossing vertical line is untouched', vert.length === 1 && vert[0].len === 120, `before ${before}`)
   await p.screenshot({ path: out + '/shot-3b-path-eraser-after.png' })
 
-  // 7. Hover Draw: no button held; hold D to lift
-  await p.keyboard.press('n')
+  // 7. Touchpad mode (N, 0.12.0): the brush draws with no button held; hold D to lift; Esc
+  // freezes and Enter resumes (the settle start and Steady are covered in touchpad.js)
+  await p.evaluate(() => { drampt.state.touchpad.start = 'instant'; drampt.state.touchpad.steady = 0 })
+  await p.keyboard.press('b'); await p.keyboard.press('n')      // (from the Eraser it would erase)
   const hoverMove = async (pts) => { for (const pt of pts) { const [x, y] = await toPage(...pt); await p.mouse.move(x, y, { steps: 6 }) } }
-  n = await count(); await hoverMove([[700, 1450], [800, 1460]])
-  check('Hover Draw: nothing is drawn before the first click', (await count()) === n)
-  { const [x, y] = await toPage(800, 1460); await p.mouse.click(x, y) }
-  await hoverMove([[860, 1430], [920, 1480], [980, 1440]])
+  n = await count(); await hoverMove([[700, 1450], [800, 1460], [860, 1430], [920, 1480], [980, 1440]])
   const inkingPill = await p.textContent('#opt-ink')
-  check('Hover Draw: moving with no button draws one stroke', (await count()) === n + 1, inkingPill)
+  check('Touchpad mode: moving with no button draws one stroke, no click needed', (await count()) === n + 1, inkingPill)
   await p.screenshot({ path: out + '/shot-4a-hover-inking.png' })
   await p.keyboard.down('d'); const grownAt = await count()
   await hoverMove([[1020, 1500], [1060, 1530]])
   const liftedPill = await p.textContent('#opt-ink')
-  check('Hover Draw: holding D lifts the pen', (await count()) === grownAt, liftedPill)
+  check('Touchpad mode: holding D lifts the pen', (await count()) === grownAt, liftedPill)
   await p.screenshot({ path: out + '/shot-4b-hover-lifted.png' })
   await p.keyboard.up('d')
   await hoverMove([[1080, 1500], [1120, 1460], [1150, 1500]])
-  check('Hover Draw: releasing D starts a new stroke', (await count()) === grownAt + 1)
+  check('Touchpad mode: releasing D starts a new stroke', (await count()) === grownAt + 1)
   await p.keyboard.press('Escape'); const stopped = await count()
   await hoverMove([[1000, 1400], [900, 1380]])
-  check('Hover Draw: Esc stops the ink', (await count()) === stopped)
-  await p.keyboard.press('b'); await p.click('.swatches button[title="#c0392b"]'); await p.keyboard.press('d')
+  check('Touchpad mode: Esc freezes the ink', (await count()) === stopped && (await p.textContent('#opt-ink')).includes('frozen'))
+  await p.keyboard.press('n')
+  check('N again turns Touchpad mode off, back to the Brush', (await p.evaluate(() => drampt.state.tool)) === 'brush')
+  await p.click('.swatches button[title="#c0392b"]'); await p.keyboard.press('d')
   check('D in other tools still resets the colour to black', (await p.evaluate(() => drampt.state.color)) === '#000000')
 
   // 8. Free Transform on a mirrored pair

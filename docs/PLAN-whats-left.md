@@ -9,7 +9,7 @@ Built so far (on the working branch, pull request #1): 0.1 to 0.11.0. That cover
 | # | Version | What | Plan | Size |
 | --- | --- | --- | --- | --- |
 | 1 | **Release** | Merge pull request #1 (0.7 to 0.11.0) into `main`; tag v0.11.0 | [PLAN-release-to-main.md](PLAN-release-to-main.md), updated below | Small |
-| 2 | **0.12.0** | Cleanse (Ctrl/Cmd+E), the brush wheel (hold Q), Touchpad mode (Ctrl/Cmd+B), **Pressure feel**, **brushes remembered between visits** | [cleanse and wheel](PLAN-cleanse-and-brush-wheel.md), [touchpad](PLAN-touchpad-mode.md), the last two below | Medium |
+| 2 | **0.12.0** ✅ built | Cleanse (Ctrl/Cmd+E), the brush wheel (hold Q), Touchpad mode (Ctrl/Cmd+B), **Pressure feel**, **brushes remembered between visits** | [cleanse and wheel](PLAN-cleanse-and-brush-wheel.md), [touchpad](PLAN-touchpad-mode.md), the last two below | Medium |
 | 3 | **0.13.0** | The Turn (Shift+T), with **Kaleidoscope** (every other copy mirrored) | [PLAN-turn.md](PLAN-turn.md), Kaleidoscope below | Medium |
 | 4 | **1.0** | Tablet and phone, rebuilt on the Lite layout, with touch versions of everything since | [PLAN-mobile-tablet.md](PLAN-mobile-tablet.md), changes below | Large |
 | 5 | **1.1** | 3D: Bake relief to surface (3D printing), a Glow finish with bloom, a Grain finish, the brush wheel and Touchpad mode in Edit mode | below | Medium–large |
@@ -25,6 +25,8 @@ The release plan was written when pull request #1 held 0.7.0 only. It now holds 
 - **Still open from the release plan:** whether the repository is public or private, and whether to merge with a merge commit (recommended) or squash. See Decisions.
 
 ## 2. 0.12.0: Cleanse, the brush wheel, Touchpad mode, and two small additions
+
+**Built** (2026-12-08). Pressure feel's controls appear once a stylus has been used in the browser (a mouse or touchpad never needs them).
 
 Cleanse, the wheel and Touchpad mode are planned in full in their own files. Two small additions belong with them, because they are also about how the pen and hand meet the canvas.
 

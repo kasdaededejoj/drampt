@@ -5,11 +5,19 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-08
 
 ### Added
+- [Claude] drampt 0.12.0 (every recommendation taken):
+  - **Cleanse (Ctrl/Cmd+E):** wipes everything drawn and keeps the layers, with a sweep; Esc stops it; one undo brings it back; ⋯ → Bring back the cleansed sheet after a reload; locked layers kept; in 3D the pieces go and the set, lights and cameras stay.
+  - **The brush wheel:** hold Q (or right-click and hold) for every brush in a ring around the cursor, with live samples; move toward one and let go; a tap keeps it open; fixed places; your own brushes on page 2.
+  - **Touchpad mode (Ctrl/Cmd+B, or N):** the current brush draws with no button held; Enter or a click freezes and resumes; the ink waits for the cursor to settle; the dash off the canvas is trimmed; pans split strokes; Steady; an even line; hover erasing (E).
+  - **Pressure feel** (Soft, Normal, Firm, Thinnest) for a stylus; **brushes remembered** between visits; **＋ Save brush** and **↺ Reset**.
+  - New `sketchpad/wheel.js`; tests `tools/e2e/cleanse.js` (14), `brush-wheel.js` (20), `touchpad.js` (25).
 - [Claude] **`docs/PLAN-whats-left.md`**: everything drampt doesn't have yet, in order (release, 0.12.0, 0.13.0, 1.0, 1.1 3D, 1.2 2D), with briefs for what had no plan (Pressure feel, brushes remembered, Kaleidoscope, Bake relief to surface, Glow and Grain finishes in 3D, the wheel and Touchpad mode in 3D, more layer styles, adjustment layers, a colour wheel, warp and perspective), suggestions not asked for (text and callouts, measurement lines, print repeat tiles, palettes), what isn't planned and why, and every open decision in one table.
 - [Claude] Plan for **The Turn** (`docs/PLAN-turn.md`, four decisions for Adam): Shift+T duplicates the design onto new layers and turns each copy around a pivot in the scope (angle, copies, Full circle, fade, scale, hue, blend, clip to scope), for layered rosettes and spirals; Live copies follow the motif as you draw; planned as 0.13.0.
 - [Claude] Plan for **Touchpad mode** (`docs/PLAN-touchpad-mode.md`, five decisions for Adam): Ctrl/Cmd+B turns it on; the current brush draws as soon as the cursor is on the canvas, with no button held; Enter (or a click) freezes and resumes; each run of ink is one undoable stroke; guards against drawing on the way to a toolbar; a Steady stabiliser for fingers; works with the Eraser too. Planned for 0.12.0 with Cleanse and the brush wheel.
 
 ### Improved
+- [Claude] Hover Draw became Touchpad mode: it draws with the current Brush (no separate brush), starts by itself, and Enter or a click freezes it; `tools/e2e/brushes.js` follows the new rules.
+- [Claude] Roadmap: 0.12.0 built; The Turn (0.13.0) is next.
 - [Claude] Roadmap: 0.12.0 now holds Cleanse, the brush wheel and Touchpad mode; The Turn follows as 0.13.0, before tablet and phone (1.0).
 - [Claude] Roadmap: release row updated (pull request #1 holds 0.7.0 to 0.11.0; tag v0.11.0); 0.12.0 adds Pressure feel and remembered brushes; 0.13.0 adds Kaleidoscope; new rows 1.1 (3D) and 1.2 (2D). Status notes on the release and tablet plans point to the new plan.
 

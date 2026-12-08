@@ -24,14 +24,14 @@ Draw beside the chat in Claude Code and send your work to Claude as visual refer
 | Direct Selection | A | Drag anchor points and curve handles. Alt-drag a handle for a corner. A brush stroke shows its few **core points** (the line you drew), not its outline; dragging them redraws the stroke in the same brush, and **Stroke width** thickens or thins it. **Simplify** thins out the points of any other path. Delete removes the picked point (or, with none picked, the path). With **⟷ Symmetry** on, a point's mirror partner in the same path moves with it. **Stitch along path** adds a topstitch beside the selected path |
 | Pen | P | Click for corners, drag for curves, click the first point to close, Backspace takes back the last point, Enter or Esc to finish |
 | Brush | B | Five presets and six effect brushes (below). Pressure and tilt with a stylus; with a mouse, speed stands in for pressure. **Shift-click** draws a straight line from the end of the last stroke; **Shift-drag** keeps the stroke straight (level, upright or 45°) |
-| Hover Draw | N | Draw without holding a button (touchpad or mouse): click to start, then just move. **Hold D** to lift the pen, release to keep drawing; Shift-click draws straight from where the ink stopped. Esc or a click stops |
+| Touchpad mode | Ctrl/Cmd+B, or N | Your current brush draws wherever the cursor is on the canvas, no button held (see Touchpad mode below). **Enter** or a click freezes and resumes; Esc freezes; **E** erases, **B** draws; hold D to lift |
 | Eraser | E | **Area** cuts strokes and shapes where you rub (size follows pressure); **Path** erases only the line you start on; **Object** removes whatever you touch. Shift works as with the Brush |
 | Eyedropper | I | Takes the colour of a line, shape or picture |
 | Hand | H, or hold Space | Pan |
 | Scope | S | Drag a frame around an area: the view focuses on it, and Copy, Copy SVG and Send take only what's inside. Drag inside the frame to move it. **X** or Delete clears it; **Shift+X** clears it from any tool |
 | Zoom | Z | Click to zoom in, Alt-click to zoom out, or drag up or down. With any tool, **hold Z and move the pointer up or down** (no click) to zoom in or out around where it was; release Z to carry on |
 
-**Brush presets** (Brush and Hover Draw):
+**Brush presets** (the Brush and Touchpad mode):
 
 | Preset | Stylus | Mouse / touchpad |
 | --- | --- | --- |
@@ -52,19 +52,33 @@ Draw beside the chat in Claude Code and send your work to Claude as visual refer
 | Spray | A soft Round + grain beyond the stroke's edge | Spray paint, airbrush overspray |
 | Echo brush | Round + Echo | Motion trails, after-images |
 
-**Brush size on the canvas**, as in Photoshop: hold **Alt and right-drag** (on a Wacom pen, Alt and the lower side button; on a Mac, Ctrl+Option and drag; on a trackpad, Alt+Shift and drag). Up and down change the size, left and right the opacity (the Fineliner steps through its nibs). A ring shows the size where you started and a readout the numbers; nothing is drawn, and Esc puts the old size back. It works for the Brush, Hover Draw, the Eraser, and in 3D for Sculpt and Relief.
+**Brush size on the canvas**, as in Photoshop: hold **Alt and right-drag** (on a Wacom pen, Alt and the lower side button; on a Mac, Ctrl+Option and drag; on a trackpad, Alt+Shift and drag). Up and down change the size, left and right the opacity (the Fineliner steps through its nibs). A ring shows the size where you started and a readout the numbers; nothing is drawn, and Esc puts the old size back. It works for the Brush, Touchpad mode, the Eraser, and in 3D for Sculpt and Relief.
 
 **Free Transform (T, or Ctrl/Cmd+T)**, as in Photoshop: drag inside to move, a corner to scale in proportion (Shift for free, Alt from the centre), a side to stretch, outside the box to rotate (Shift snaps to 15°). X, Y, W %, H % and Angle can be typed in the options bar. Enter applies, Esc cancels, one undo reverses it. It works on the selection, else the Direct Selection path, else the whole layer. In a normal Chrome or Safari tab, Ctrl/Cmd+T opens a new browser tab instead: press **T** there (it always works), or the **Free Transform** button in the Move options.
 
 **Butterfly symmetry** (in the options bar for Brush, Eraser, Pen and Direct Selection) mirrors what you draw across the sheet's vertical centre line, the way flats are drawn: one half, and the other matches. A mirrored pair stays linked: edit or move one side and the other follows.
 
-**Shortcuts** match Adobe's: T or Ctrl/Cmd+T Free Transform, Ctrl/Cmd+C copy PNG, Ctrl/Cmd+Shift+C copy SVG, Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo, [ and ] brush size (next nib for the Fineliner), D black (in Hover Draw, D lifts the pen), X swap black and white (in the Scope tool, X clears the scope; Shift+X clears it anywhere), Ctrl/Cmd+0 fit, Ctrl/Cmd+1 actual size, Ctrl/Cmd +/− zoom, Ctrl/Cmd+scroll or pinch to zoom, hold Z and move up or down to zoom.
+**Shortcuts** match Adobe's: T or Ctrl/Cmd+T Free Transform, Ctrl/Cmd+C copy PNG, Ctrl/Cmd+Shift+C copy SVG, Ctrl/Cmd+Z undo, Shift+Ctrl/Cmd+Z redo, [ and ] brush size (next nib for the Fineliner), D black (in Touchpad mode, D lifts the pen), Ctrl/Cmd+E Cleanse, Ctrl/Cmd+B Touchpad mode, hold Q (or right-click and hold) the brush wheel, X swap black and white (in the Scope tool, X clears the scope; Shift+X clears it anywhere), Ctrl/Cmd+0 fit, Ctrl/Cmd+1 actual size, Ctrl/Cmd +/− zoom, Ctrl/Cmd+scroll or pinch to zoom, hold Z and move up or down to zoom.
 
 **Layers**, as in Photoshop: each row has a **thumbnail**; **drag rows** to reorder them; **Duplicate**, **Merge down**, a **blend mode** per layer (Normal, Multiply, Screen, Overlay, Darken, Lighten; kept in SVG and PDF), and **groups** (the folder button puts the layer in a group; drag layers onto a group to add them; a group's eye, lock, opacity and blend apply to everything inside; with a group picked, the same button ungroups). **Alt-click** a row to select everything on it with Move. Also add, delete, hide, lock, rename (double-click) and opacity. Selecting a colour recolours what's selected.
 
 **Sheet or Infinite.** Switch in the top bar. *Sheet* is a 1200 × 1600 px page. *Infinite* has no edges: draw anywhere and pan as far as you like. Copy and Send take the scope if you've set one, otherwise the sheet (Sheet) or everything you've drawn (Infinite). With a scope set, symmetry mirrors across the scope's centre line.
 
-Your work is kept in the browser between visits; **New** starts a fresh sheet (undoable).
+Your work is kept in the browser between visits; **New** starts a fresh sheet (undoable). Your brushes are kept too: each brush's settings and effects, the brush you had, and your colours. **↺ Reset** in the Brush options puts a brush back to how it ships.
+
+**The brush wheel:** hold **Q** (or right-click and hold on the canvas, or a Wacom pen's side button) and every brush appears in a ring around the cursor, each with a sample drawn by the brush itself in your colour. Move toward one (direction is what counts) and let go to pick it; let go in the middle, or press Esc, to keep yours. A quick tap of Q leaves it open for a click. Each brush keeps its place: Fineliner straight up, Round up-left, the Eraser on the left. **＋ Save brush** (Brush options) keeps the current brush, its settings and effects, under your own name; yours are in the Brush menu under **Yours** and on the wheel's second page (scroll to turn).
+
+**Cleanse (Ctrl/Cmd+E)** wipes everything drawn and keeps your layers (names, order, groups, styles): a soft white band sweeps across, and behind it the paper is clean. Esc during the sweep stops it; one Ctrl/Cmd+Z brings everything back; locked layers are kept. Since undo doesn't survive a reload, the sheet before is kept in the browser: **⋯ → Bring back the cleansed sheet**. In 3D it clears the pieces and keeps the set, lights and cameras. Also in ⋯, and as a **Cleanse** button in the Full layout.
+
+**Touchpad mode (Ctrl/Cmd+B, or N)**, for drawing on a touchpad without holding a button: your current brush draws wherever the cursor is on the canvas.
+- **Enter** (or a click) freezes the ink so you can move anywhere; Enter again resumes it. **Esc** freezes. A chip above the options bar says which, and the canvas edge glows blue while the mode is on.
+- **Each run of ink is one stroke** (one undo). A run ends when you freeze, leave the canvas, pan or zoom (a two-finger scroll never draws a line across the page), or after 5,000 points.
+- **Crossing the canvas:** coming back onto it, the ink starts once the cursor settles (a pause, or a drawing pace), so a quick pass to a toolbar draws nothing; **Ink starts: Instantly** draws the moment the cursor touches it. **Trim** drops the fast dash at the end of a stroke that runs off the canvas.
+- **Steady** (0–40 px) smooths finger wobble: the ink follows the cursor on a short string.
+- **The line is even** by default (a touchpad has no pressure); turn Pressure on for speed-weighted lines.
+- **E** erases by hovering, **B** draws again; from the Eraser, Ctrl/Cmd+B starts in erasing. Hold D to lift, Space to pan, Z to zoom, Q for the brush wheel.
+
+**Pressure feel** (with a stylus; the controls appear once you've used a pen): **Feel: Soft · Normal · Firm** sets how hard you press for width (Soft: a light touch gives a full line; Firm: press harder, like a hard pencil), and **Thinnest** the line at the lightest touch. Per brush, and for the Eraser.
 
 ## Effects (fx)
 
@@ -259,7 +273,7 @@ Mods run unsandboxed, so here is the whole list. All the code is in [`plugins/dr
 
 - **`hooks/register.tsx`**: adds the `/drampt` command and the pane. It starts `sketchpad/server.py` with your Python, reads the SVG files that script saved so the pane can preview them, and submits one message to the conversation per sheet. It reads no other files and makes no network requests.
 - **`sketchpad/server.py`**: Python standard library only, about 160 lines. It listens on `127.0.0.1` (your computer only, never the network), serves a fixed list of files from its own folder, and writes the PNG, SVG, (from 3D) `.glb` and (from a video) `.mp4` or `.webm` you send into `./drampt-sketches/`. A video must really be one (the file's own signature is checked) and at most 60 MB. It only accepts sheets from its own page: other websites open in your browser cannot post to it. It stops when the Claude Code session ends.
-- **`sketchpad/app.js`, `brushes.js`, `fx.js`, `fxpanel.js`, `app.css`, `index.html`**: the drawing studio (`fx.js` and `fxpanel.js` are the effects and their panel). It runs inside the browser, which keeps it away from your files; the only request it makes is Send to the server above.
+- **`sketchpad/app.js`, `brushes.js`, `fx.js`, `fxpanel.js`, `wheel.js`, `app.css`, `index.html`**: the drawing studio (`fx.js` and `fxpanel.js` are the effects and their panel, `wheel.js` the brush wheel). Your brushes and the sheet are kept in the browser's own storage. It runs inside the browser, which keeps it away from your files; the only request it makes is Send to the server above.
 - **`sketchpad/studio3d.js`, `editmode3d.js`, `shape3d.js`, `relief3d.js`, `sets3d.js`, `camera3d.js`**: the 3D studio, its shaping tools, relief, sets and camera, loaded only when you switch to 3D. **`mp4.js`** writes video files (the browser's own encoder compresses the frames). Relief maps are kept in the browser's own storage (IndexedDB), never on disk. **`pdf.js`** writes the PDF export. Like the drawing studio they run inside the browser.
 - **`sketchpad/vendor/`**: three open-source libraries, bundled so nothing is loaded from the internet: [Paper.js](https://github.com/paperjs/paper.js) 0.12.18 (vector drawing), [perfect-freehand](https://github.com/steveruizok/perfect-freehand) 1.2.2 (pressure-sensitive strokes) and [three.js](https://github.com/mrdoob/three.js) 0.186.1 (3D, with its controls, exporters, loaders and the fflate compression library it ships), all MIT. Their licences are in `vendor/LICENSES.txt`.
 

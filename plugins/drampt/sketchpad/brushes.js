@@ -40,6 +40,14 @@ export const PRESETS = {
 // The builder a preset draws with (an effect brush's base brush).
 export const baseOf = name => PRESETS[name]?.builder || name
 
+// Pressure feel (stylus): how hard you press for width. Soft gives a full line from a light
+// touch, Firm needs a harder press. `thin` (%) is the width at the lightest touch.
+export const FEELS = { soft: 0.6, normal: 1, firm: 1.6 }
+export function feelPressure(p, s) {
+  const thin = (s.thin ?? 5) / 100
+  return thin + (1 - thin) * Math.pow(Math.max(0, Math.min(1, p)), FEELS[s.feel] ?? 1)
+}
+
 // Kinds drawn as filled outlines (recolouring sets their fill, not a stroke).
 export const FILLED_KINDS = new Set(['brush', 'fineliner', 'pencil', 'marker'])
 

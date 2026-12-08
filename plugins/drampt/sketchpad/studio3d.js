@@ -1392,6 +1392,54 @@ export function mount(ctx) {
     selected = []; rebuildAll(); commit()
   }
 
+  // ---- Cleanse (Ctrl/Cmd+E): the pieces go; the set, its lights and the cameras stay. A light
+  // band sweeps across the view and each piece vanishes as it passes. Esc during the sweep
+  // stops it; one undo brings everything back; the scene before is kept in the browser too.
+  const keepOnCleanse = d => d.type === 'light' || d.type === 'camera'
+  let cleansing = null
+  function cleanse({ instant = false } = {}) {
+    if (cleansing) return
+    if (!descs.some(d => !keepOnCleanse(d))) { ctx.say('Nothing to cleanse.'); return }
+    edit.leave(true); cameraTools.stopPreview()
+    try { localStorage.setItem('drampt.cleansed3d.v1', current) } catch (_) { /* full or blocked */ }
+    const finish = () => {
+      for (const d of descs) if (!keepOnCleanse(d)) relief.forget(d.id)
+      descs = descs.filter(keepOnCleanse)
+      for (const d of descs) if (d.type === 'folder') d.children = []
+      selected = []; rebuildAll(); commit()
+      ctx.say('Cleansed: the pieces are gone; the set, lights and cameras stayed. Ctrl/Cmd+Z brings them back.')
+    }
+    if (instant || matchMedia('(prefers-reduced-motion: reduce)').matches) { finish(); return }
+    const r = canvas.getBoundingClientRect()
+    const pieces = descs.filter(d => !keepOnCleanse(d) && d.type !== 'folder').map(d => objects.get(d.id)).filter(Boolean)
+    const was = pieces.map(o => o.visible)
+    const xs = pieces.map(o => { const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()).project(camera); return (c.x + 1) / 2 * r.width })
+    const band = document.createElement('div'); band.className = 'cleanse-band'
+    canvas.parentElement.appendChild(band)
+    const t0 = performance.now(), D = 450
+    cleansing = { cancel() { cleansing = null; band.remove(); pieces.forEach((o, i) => { o.visible = was[i] }); invalidate(); ctx.say('Cleanse stopped: nothing was wiped.') } }
+    const step = now => {
+      if (!cleansing) return
+      const t = Math.min(1, (now - t0) / D), x = t * (r.width + 160) - 80
+      band.style.transform = `translateX(${x}px)`
+      pieces.forEach((o, i) => { if (xs[i] < x) o.visible = false })
+      invalidate()
+      if (t < 1) { requestAnimationFrame(step); return }
+      cleansing = null; band.remove(); finish()
+    }
+    requestAnimationFrame(step)
+  }
+  // The scene as it was before the last Cleanse, if it's still kept.
+  function bringBackCleansed() {
+    let saved = null
+    try { saved = localStorage.getItem('drampt.cleansed3d.v1') } catch (_) { /* blocked */ }
+    if (!saved) return false
+    restore(saved); commit()
+    ctx.say('The cleansed scene is back.')
+    return true
+  }
+  const hasCleansed = () => { try { return !!localStorage.getItem('drampt.cleansed3d.v1') } catch (_) { return false } }
+
   async function sendTo2D() {
     if (!hasContent()) { ctx.say('Add something in 3D first.'); return }
     const blob = await toPngBlob()
@@ -1535,5 +1583,6 @@ export function mount(ctx) {
     edit: () => edit, cameraTools: () => cameraTools, addCamera, addModel, exportFile, importFile, relief, groupSelected, rebuildAll, commit, isolate: id => isolate(descs.find(d => d.id === id)), moveToFolder }
 
   return { show, hide, resize, renderTools, renderOptions, keydown, keyup, setColor, pasteImage, toPngBlob, toSvg, toGlb, hasContent, placeFrame,
+    cleanse, bringBackCleansed, hasCleansed, get cleansing() { return cleansing },
     exportFile, importPicker }
 }

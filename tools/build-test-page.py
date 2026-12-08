@@ -49,6 +49,12 @@ app = app.replace(fxp_import.group(0), "")
 fxp = re.sub(r"^import \* as fx from './fx.js'\n", "", read("fxpanel.js"), flags=re.M)
 fxp = re.sub(r"^export (const|function|async function) ", r"\1 ", fxp, flags=re.M)
 pf_code += f"const {{ {', '.join(fxp_names)} }} = (() => {{\n{fxp}\nreturn {{ {', '.join(fxp_names)} }};\n}})();\n"
+# wheel.js (the brush wheel) the same way.
+wh_import = re.search(r"^import \{([^}]*)\} from './wheel.js'\n", app, flags=re.M)
+wh_names = [n.strip() for n in wh_import.group(1).split(",")]
+app = app.replace(wh_import.group(0), "")
+wh = re.sub(r"^export (const|function|async function) ", r"\1 ", read("wheel.js"), flags=re.M)
+pf_code += f"const {{ {', '.join(wh_names)} }} = (() => {{\n{wh}\nreturn {{ {', '.join(wh_names)} }};\n}})();\n"
 assert not re.search(r"^import ", app, flags=re.M), "app.js still imports something"
 
 body = read("index.html").split("<body", 1)[1].split(">", 1)[1].split("<script", 1)[0]

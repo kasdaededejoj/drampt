@@ -45,6 +45,18 @@ node tools/e2e/effects.js /path/to/out
 ```
 
 ```bash
+node tools/e2e/cleanse.js /path/to/out
+```
+
+```bash
+node tools/e2e/brush-wheel.js /path/to/out
+```
+
+```bash
+node tools/e2e/touchpad.js /path/to/out
+```
+
+```bash
 node tools/e2e/sets-camera.js /path/to/out
 ```
 

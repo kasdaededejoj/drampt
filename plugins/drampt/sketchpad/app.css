@@ -162,6 +162,37 @@ input[type="range"] { accent-color: var(--accent); width: 96px; }
 optgroup { color: var(--dim); font-style: normal; }
 optgroup option { color: var(--text); }
 
+/* Touchpad mode: the chip, the canvas edge while it's on */
+#options .tpchip { color: var(--text); border-color: var(--accent); background: #1f2d44; }
+#options .tpchip b { color: #8fbcff; font-weight: 600; }
+#options .tpchip.frozen { border-color: var(--line); background: transparent; }
+#options .tpchip.frozen b { color: var(--dim); }
+#options .tpchip kbd { font: 11px ui-monospace, Menlo, monospace; border: 1px solid #555; border-radius: 3px; padding: 0 4px; }
+#options #opt-brush-name { width: 130px; }
+body.touchpad #stageWrap::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  box-shadow: inset 0 0 0 2px rgba(59, 140, 246, .55), inset 0 0 28px rgba(59, 140, 246, .22); }
+
+/* Cleanse in 3D: the light band crossing the view */
+.cleanse-band { position: absolute; top: 0; bottom: 0; left: 0; width: 80px; margin-left: -40px; pointer-events: none; z-index: 5;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .85) 45%, rgba(255, 255, 255, .85) 55%, rgba(255, 255, 255, 0)); }
+
+/* the brush wheel (wheel.js) */
+#brushWheel { position: fixed; z-index: 30; pointer-events: none; font: 11px/1.2 var(--font); filter: drop-shadow(0 12px 32px rgba(0, 0, 0, .5)); }
+#brushWheel svg { position: absolute; inset: 0; }
+#brushWheel .slice { fill: #262626; stroke: rgba(255, 255, 255, .1); stroke-width: 1; }
+#brushWheel .slice.current { fill: #2d3340; }
+#brushWheel .slice.lit { fill: var(--accent); }
+#brushWheel .hole { fill: #161616; stroke: rgba(255, 255, 255, .16); stroke-width: 1.5; }
+#brushWheel .cell { position: absolute; width: 76px; display: grid; justify-items: center; gap: 3px; color: #cfcfcf; text-align: center; }
+#brushWheel .cell.lit { color: #fff; font-weight: 600; }
+#brushWheel .sample { height: 26px; width: 64px; display: grid; place-items: center; background: #f2f2f2; border-radius: 6px; }
+#brushWheel .sample img { width: 56px; height: 26px; object-fit: contain; }
+#brushWheel .label { max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#brushWheel .mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 96px; display: grid; gap: 2px; text-align: center; color: #fff; }
+#brushWheel .mid b { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#brushWheel .mid span { color: #9a9a9a; font-size: 10px; }
+#brushWheel .mid .page { color: #7fb2ff; }
+
 /* status bar */
 #statusbar { grid-area: status; display: flex; align-items: center; gap: 14px; padding: 0 10px;
   background: var(--chrome); border-top: 1px solid #111; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
@@ -327,6 +358,11 @@ body.lite .toast[hidden] { display: none; }
 body.lite #shots { bottom: calc(var(--opt-h, 44px) + 22px); }
 /* while the pen is down everything steps back; Focus hides it */
 body.lite.drawing .lpill, body.lite.drawing #tools, body.lite.drawing #options, body.lite.drawing .rail, body.lite.drawing .zoomchip, body.lite.drawing #shots { opacity: .12; pointer-events: none; }
+/* Touchpad mode in Lite: its chip sits above the options bar, and stays readable while the ink flows */
+body.lite #options .tpchip { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%); padding: 6px 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, .35); }
+body.lite.touchpad .toast { bottom: calc(var(--opt-h, 44px) + 66px); }
+body.lite.touchpad.drawing #options { opacity: 1; background: transparent; border-color: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+body.lite.touchpad.drawing #options > :not(.tpchip) { opacity: .12; }
 body.lite.focus .lpill, body.lite.focus #tools, body.lite.focus #options, body.lite.focus .rail, body.lite.focus .zoomchip,
 body.lite.focus .toast, body.lite.focus #panels, body.lite.focus #shots { display: none !important; }
 body.lite.focus .focuschip { display: block; position: fixed; z-index: 10; right: 12px; bottom: 12px; padding: 5px 10px; border-radius: 999px; background: rgba(34, 34, 34, .55); color: rgba(255, 255, 255, .75); font-size: 11px; }

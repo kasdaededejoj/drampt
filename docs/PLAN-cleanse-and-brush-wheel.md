@@ -1,6 +1,8 @@
 # Plan: Cleanse (Ctrl/Cmd+E) and the brush wheel
 
-Status: **proposed, waiting for the owner's approval.** Five decisions are marked ◆, each with a recommendation. Proposed as **0.12.0**, after effects (0.11.0) and before tablet and phone (1.0), so the 1.0 touch layouts include both. Written to be executed by a Claude session from this file and the code alone. Read `CLAUDE.md` first: screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small.
+Status: **built as 0.12.0** (2026-12-08), every recommendation taken: Cleanse wipes everything drawn and keeps the layers (◆1), clears the 3D pieces and keeps the set, lights and cameras (◆2), with a sweep (◆3); the wheel holds the 11 brushes and the Eraser, yours on page 2 (◆5), opened by holding Q or right-click and hold (◆4). Code: `cleanse()` in `app.js` and `studio3d.js`, `sketchpad/wheel.js`; tests: `tools/e2e/cleanse.js`, `tools/e2e/brush-wheel.js`.
+
+**How the build differs:** locked layers are kept by Cleanse (the message says so); the wheel's samples sit on small paper chips so any colour reads on the dark ring, and the wheel opens on the page that holds the brush in hand. Written to be executed by a Claude session from this file and the code alone. Read `CLAUDE.md` first: screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small.
 
 ## The owner's ask
 

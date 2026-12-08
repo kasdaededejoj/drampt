@@ -10,9 +10,10 @@
 // (POST /send) when you press Send, or, in the test page, Claude.
 
 import { PRESETS, NIBS, FILLED_KINDS, presetSize, buildStroke, outlinePath, offsetPath, stitchAlong, speedPressure,
-  spineOf, spinePath, spineFromPath, transformSpine, strokeFromSpine, baseOf } from './brushes.js'
+  spineOf, spinePath, spineFromPath, transformSpine, strokeFromSpine, baseOf, FEELS, feelPressure } from './brushes.js'
 import * as fx from './fx.js'
 import { setupFxPanel } from './fxpanel.js'
+import { createWheel } from './wheel.js'
 import { sheetToPdf } from './pdf.js'
 import { createVideoWriter, recordLive } from './mp4.js'
 import { setupLayout, placeMenu } from './layout.js'
@@ -36,13 +37,53 @@ const state = {
   color: '#000000',
   recent: [],
   brush: { preset: 'round', pressure: true },
-  hover: { preset: 'fineliner' },
+  touchpad: { steady: 12, pressure: false, start: 'settle', trim: true, erase: false },
+  penSeen: false,          // a stylus has been used here: Pressure feel shows in the options
   presets: JSON.parse(JSON.stringify(PRESETS)),   // each preset keeps its own settings
   eraser: { size: 30, mode: 'area', pressure: true },
   stitchPath: { distance: 6, side: 1 },
   pen: { width: 2, fill: false },
   symmetry: false,
   simplify: 4,
+}
+
+// ---- your brushes, remembered between visits ----------------------------------------------
+// Each brush's settings and effects, which brush, Pressure, the Eraser, the Pen, your colours,
+// and the brushes you saved yourself (＋ Save brush: entries in PRESETS marked `mine`).
+const BRUSH_KEY = 'drampt.brushes.v1'
+const deep = x => JSON.parse(JSON.stringify(x))
+const SHIPPED = deep(PRESETS)
+let brushTimer = 0
+function saveBrushesNow() {
+  clearTimeout(brushTimer); brushTimer = 0
+  const mine = Object.fromEntries(Object.entries(PRESETS).filter(([, v]) => v.mine))
+  try {
+    localStorage.setItem(BRUSH_KEY, JSON.stringify({ presets: state.presets, mine, brush: state.brush,
+      eraser: state.eraser, pen: state.pen, touchpad: state.touchpad, penSeen: state.penSeen, color: state.color, recent: state.recent }))
+  } catch (_) { /* full or blocked: fine */ }
+}
+const saveBrushes = () => { clearTimeout(brushTimer); brushTimer = setTimeout(saveBrushesNow, 300) }
+addEventListener('pagehide', () => { if (brushTimer) saveBrushesNow() })
+function loadBrushes() {
+  let saved = null
+  try { saved = JSON.parse(localStorage.getItem(BRUSH_KEY) || 'null') } catch (_) { /* none */ }
+  if (!saved) return
+  for (const [id, def] of Object.entries(saved.mine || {})) PRESETS[id] = def
+  for (const name of Object.keys(PRESETS)) {
+    if (saved.presets?.[name]) state.presets[name] = { ...deep(PRESETS[name]), ...saved.presets[name] }
+    else if (!state.presets[name]) state.presets[name] = deep(PRESETS[name])
+  }
+  if (saved.brush && PRESETS[saved.brush.preset]) Object.assign(state.brush, saved.brush)
+  for (const k of ['eraser', 'pen', 'touchpad']) if (saved[k]) Object.assign(state[k], saved[k])
+  if (typeof saved.color === 'string') state.color = saved.color
+  state.penSeen = !!saved.penSeen
+  if (Array.isArray(saved.recent)) state.recent = saved.recent.slice(0, 10)
+}
+loadBrushes()
+// Reset: a shipped brush back to how it ships; one of yours back to how you saved it.
+function resetBrush(name) {
+  state.presets[name] = deep(SHIPPED[name] || PRESETS[name])
+  saveBrushesNow()
 }
 
 // Canvas settings that undo and autosave cover: Sheet or Infinite, and the
@@ -239,6 +280,57 @@ function autosave() {
 // Closing or reloading the page saves straight away, not 400 ms later.
 addEventListener('pagehide', () => { if (saveTimer) saveNow() })
 
+// ---- Cleanse (Ctrl/Cmd+E): wipe everything drawn, keep the layers --------------------------
+// A soft white band sweeps across the sheet; behind it the paper is clean. Esc during the sweep
+// stops it. One undo brings everything back, and the sheet before is kept in the browser
+// (⋯ → Bring back the cleansed sheet), since undo doesn't survive a reload. Locked layers stay.
+const CLEANSED_KEY = 'drampt.cleansed.v1'
+let cleansing = null
+function cleanse({ instant = false } = {}) {
+  if (is3d) { studio?.cleanse({ instant }); return }
+  if (cleansing) return
+  const targets = leafLayers().filter(l => !lockedNow(l) && l.children.length)
+  if (!targets.length) { say(hasContent() ? 'Everything left is on locked layers.' : 'Nothing to cleanse.'); return }
+  finishPen(); if (ft.active) ftCommit(); if (state.tool === 'hover') tools.hover.split()
+  clearSelection()
+  try { localStorage.setItem(CLEANSED_KEY, current) } catch (_) { /* full or blocked */ }
+  const locked = leafLayers().some(l => lockedNow(l) && l.children.length)
+  const finish = () => {
+    for (const l of targets) l.removeChildren()
+    commit()
+    say(`Cleansed.${locked ? ' Locked layers were kept.' : ''} Ctrl/Cmd+Z brings it back.`)
+  }
+  if (instant || matchMedia('(prefers-reduced-motion: reduce)').matches) { finish(); return }
+  // the sweep: white paper behind the band (drawn over the strokes), a soft edge ahead of it
+  const area = doc.mode === 'sheet' ? new paper.Rectangle(0, 0, SHEET.w, SHEET.h).unite(view.bounds.intersect(contentBounds() || view.bounds)) : view.bounds
+  const edge = 90 / view.zoom
+  const marks = new paper.Group({ insert: false }); overlay.addChild(marks)
+  const t0 = performance.now(), D = 450
+  cleansing = { cancel() { cleansing = null; marks.remove(); say('Cleanse stopped: nothing was wiped.') } }
+  const step = now => {
+    if (!cleansing) return
+    const t = Math.min(1, (now - t0) / D), x = area.left - edge + t * (area.width + 2 * edge)
+    marks.removeChildren()
+    if (x > area.left) marks.addChild(new paper.Path.Rectangle({ rectangle: [area.left, area.top, x - area.left, area.height], fillColor: 'white', insert: false }))
+    marks.addChild(new paper.Path.Rectangle({ rectangle: [x, area.top, edge, area.height], insert: false,
+      fillColor: { gradient: { stops: [['white', 0], [new paper.Color(1, 1, 1, 0), 1]] }, origin: [x, 0], destination: [x + edge, 0] } }))
+    marks.addChild(new paper.Path.Line({ from: [x, area.top], to: [x, area.bottom], strokeColor: new paper.Color(0.23, 0.55, 0.96, 0.35), strokeWidth: 2, strokeScaling: false, insert: false }))
+    if (t < 1) { requestAnimationFrame(step); return }
+    cleansing = null; marks.remove(); finish()
+  }
+  requestAnimationFrame(step)
+}
+const cancelCleanse = () => { if (cleansing) { cleansing.cancel(); return true } if (studio?.cleansing) { studio.cleansing.cancel(); return true } return false }
+const hasCleansed = () => { try { return !!localStorage.getItem(CLEANSED_KEY) } catch (_) { return false } }
+function bringBackCleansed() {
+  if (is3d) { studio?.bringBackCleansed(); return }
+  let saved = null
+  try { saved = localStorage.getItem(CLEANSED_KEY) } catch (_) { /* blocked */ }
+  if (!saved) { say('There is no cleansed sheet to bring back.'); return }
+  restore(saved); commit()
+  say('The cleansed sheet is back.')
+}
+
 // ---- view: zoom and pan --------------------------------------------------------
 function zoomAt(factor, viewPoint = view.center.subtract(view.bounds.topLeft).multiply(view.zoom)) {
   const before = view.viewToProject(viewPoint)
@@ -377,14 +469,14 @@ function eraserOptions(last) {
     simulatePressure: false, last }
 }
 
-// One stroke being drawn with a brush preset, by the Brush or Hover Draw tool.
-function strokeSession(layer, presetName, isPen) {
+// One stroke being drawn with a brush preset, by the Brush tool or Touchpad mode.
+function strokeSession(layer, presetName, isPen, pressureOn = state.brush.pressure) {
   const pts = [], settings = state.presets[presetName]
   const seed = Math.round(Math.random() * 1000)
   let live = null, liveTwin = null
   function render(last) {
     live?.remove(); liveTwin?.remove(); live = liveTwin = null
-    const context = { color: state.color, isPen, last, pressureOn: state.brush.pressure, seed }
+    const context = { color: state.color, isPen, last, pressureOn, seed }
     const body = buildStroke(presetName, pts, settings, context)
     if (!body) return
     const data = { kind: PRESETS[presetName].kind, uid: nextUid(), axis: currentAxis(), seed }
@@ -399,7 +491,12 @@ function strokeSession(layer, presetName, isPen) {
   return {
     get count() { return pts.length },
     get end() { const p = pts.at(-1); return p ? new paper.Point(p.x, p.y) : null },
-    add(samples) { if (!samples.length) return; for (const p of samples) pts.push(p); render(false) },
+    add(samples) {
+      if (!samples.length) return
+      for (const p of samples) pts.push(isPen ? { ...p, pressure: feelPressure(p.pressure, settings) } : p)
+      render(false)
+    },
+    drop(n) { if (n > 0) pts.splice(-n) },        // Touchpad mode: take back a dash off the canvas
     finish() { render(true); return live !== null },
   }
 }
@@ -411,7 +508,7 @@ function strokeSession(layer, presetName, isPen) {
 
 const tools = {}
 
-// ---- straight lines with Shift (Brush, Hover Draw, Eraser), as in Photoshop ------------
+// ---- straight lines with Shift (Brush, Touchpad mode, Eraser), as in Photoshop ---------
 // Shift-click draws a straight line from where the last stroke ended. Shift-drag keeps
 // the stroke on 45° steps (level, upright or diagonal), set by its first 6 px.
 function lineSamples(from, to, pressure) {
@@ -476,56 +573,133 @@ tools.brush = (() => {
   }
 })()
 
-// Hover Draw: ink follows the pointer with no button held (touchpad, mouse).
-// Click to start or stop; hold D to lift the pen, release D to put it down.
+// Touchpad mode (Ctrl/Cmd+B, or N): the current brush draws whenever the cursor is on the
+// canvas, no button held. Enter or a click freezes and resumes the ink; Esc freezes; holding D
+// lifts it while held. A run of ink is one stroke: it ends at a freeze, when the pointer leaves
+// the canvas, when the view pans or zooms, or after 5,000 points. Coming back onto the canvas,
+// the ink starts once the cursor settles (a pause, or a drawing pace for a moment), so a quick
+// pass to a toolbar draws nothing; and the fast dash at the end of a stroke that ran off the
+// canvas is dropped. Steady: the ink follows the cursor on a short string, so finger wobble
+// never reaches the line. With Erase on, hovering erases instead.
+const SETTLE_SPEED = 0.8      // screen px per ms: slower than this is drawing pace
+const SETTLE_MS = 100
 tools.hover = (() => {
-  let inking = false, lifted = false, session = null, lastEnd = null
-  function end() {
+  let frozen = false, lifted = false, armed = false, session = null, lastEnd = null
+  let erasing = false         // a run of hover erasing in progress
+  let lazy = null, last = null, slowSince = null, viewKey = '', trail = []
+  let string = null           // Steady's string, from the ink to the cursor
+  const tp = () => state.touchpad
+  const keyOfView = () => `${view.zoom.toFixed(5)},${view.center.x.toFixed(2)},${view.center.y.toFixed(2)}`
+  function showString(from, to) {
+    string?.remove(); string = null
+    if (!from || !to || from.getDistance(to) < 0.5) return
+    string = new paper.Path.Line({ from, to, strokeColor: ACCENT, strokeWidth: 1, dashArray: [3, 3], strokeScaling: false, insert: false })
+    overlay.addChild(string)
+  }
+  function end(trim = false) {
+    showString(null)
+    lazy = null
+    if (erasing) { erasing = false; tools.eraser.up(); return }
     if (!session) return
+    if (trim) session.drop(dashLength())
     const at = session.end
     if (session.finish()) { lastEnd = at; commit() }
-    session = null
+    session = null; trail = []
+    show()
   }
-  // Shift-click: a straight line from where the ink last stopped (hold D, move, Shift-click).
+  // How many of the last samples were the hand heading off the canvas: the fast run after the
+  // last slow moment, at most 0.3 s.
+  function dashLength() {
+    const now = performance.now()
+    let n = 0
+    for (let i = trail.length - 1; i >= 0; i--) {
+      const t = trail[i]
+      if (now - t.time > 300 || t.speed < SETTLE_SPEED * 1.5) break
+      n += t.count
+    }
+    return n
+  }
+  function show() {
+    document.body.classList.toggle('drawing', !!(layout?.lite && (session || erasing)))
+    renderOptions(); refreshRing()
+  }
+  function move(e) {
+    if (state.tool !== 'hover') return
+    if (frozen || lifted || spacePan || zoomHold || wheelOpen()) { end(); return }
+    const now = performance.now()
+    // A pan or zoom since the last sample: start a new stroke (never a line across the jump).
+    const vk = keyOfView()
+    if (vk !== viewKey) { end(); viewKey = vk; last = null }
+    const speed = last ? e.viewPoint.getDistance(last.at) / Math.max(1, now - last.time) : 0
+    const paused = last && now - last.time > 120
+    last = { at: e.viewPoint, time: now }
+    if (!armed) {
+      if (tp().start === 'instant' || paused) armed = true
+      else if (speed < SETTLE_SPEED) { slowSince ??= now; if (now - slowSince >= SETTLE_MS) armed = true }
+      else slowSince = null
+      if (!armed) return
+    }
+    if (tp().erase) {        // erasing as you go: cut every few dozen samples
+      if (!erasing) { if (!editableLayer()) { freeze(); return } erasing = 1; tools.eraser.down({ ...e, shift: false }) }
+      else { tools.eraser.drag(e); erasing += e.samples.length; if (erasing > 48) { erasing = false; tools.eraser.up() } }
+      show(); return
+    }
+    if (!session) {
+      const layer = editableLayer()
+      if (!layer) { freeze(); return }
+      session = strokeSession(layer, state.brush.preset, e.isPen, tp().pressure)
+      lazy = e.point
+      show()
+    }
+    // Steady: each sample moves the ink point toward the cursor, `steady` screen px behind it.
+    const L = tp().steady / view.zoom
+    const out = []
+    for (const p0 of e.samples) {
+      const p = p0.pressure < 0.06 ? { ...p0, pressure: 0.5 } : p0     // a hovering stylus reads ~0
+      const c = new paper.Point(p.x, p.y)
+      if (!L) { out.push(p); continue }
+      const d = c.getDistance(lazy)
+      if (d <= L) continue
+      lazy = lazy.add(c.subtract(lazy).multiply((d - L) / d))
+      out.push({ ...p, x: lazy.x, y: lazy.y })
+    }
+    if (L) showString(lazy, e.point)
+    if (!out.length) return
+    session.add(out)
+    trail.push({ time: now, speed, count: out.length })
+    if (trail.length > 64) trail.shift()
+    if (session.count > 5000) end()
+  }
+  // Shift-click: a straight line from where the ink last stopped.
   function straight(e) {
-    const layer = editableLayer(); if (!layer) return
+    const layer = editableLayer(); if (!layer || !lastEnd) return
     end()
-    const line = strokeSession(layer, state.hover.preset, e.isPen)
+    const line = strokeSession(layer, state.brush.preset, e.isPen, tp().pressure)
     line.add(lineSamples(lastEnd, e.point, e.isPen ? e.pressure : 0.5))
     if (line.finish()) commit()
     lastEnd = e.point
   }
-  function show() { renderOptions(); refreshRing() }
-  function move(e) {
-    if (!inking || lifted) return
-    if (!session) {
-      const layer = editableLayer()
-      if (!layer) { inking = false; show(); return }
-      session = strokeSession(layer, state.hover.preset, e.isPen)
-    }
-    // A stylus hovering above the screen reads almost no pressure: draw at half.
-    session.add(e.samples.map(p => { if (p.pressure < 0.06) p.pressure = 0.5; return p }))
-    if (session.count > 5000) end()   // keep one endless stroke from slowing things down
-  }
+  function freeze() { if (frozen) return; end(); frozen = true; show() }
+  function resume() { if (!frozen) return; frozen = false; armed = true; slowSince = null; show() }
   return {
     cursor: 'none',
-    get inking() { return inking && !lifted },
-    get status() { return !inking ? 'idle' : lifted ? 'lifted' : 'inking' },
+    get inking() { return !frozen && !lifted && armed },
+    get status() { return frozen ? 'frozen' : lifted ? 'lifted' : 'drawing' },
+    // Entering the mode: drawing, and armed the way a return to the canvas is.
+    start() { frozen = false; lifted = false; armed = tp().start === 'instant'; slowSince = null; last = null; viewKey = keyOfView(); show() },
+    toggle() { frozen ? resume() : freeze() },
+    freeze, resume,
     down(e) {
       if (e.shift && lastEnd) { straight(e); show(); return }
-      if (inking) { end(); inking = false; lifted = false; say('Stopped. Click to draw again.') }
-      else if (editableLayer()) { inking = true; lifted = false; say('Inking: move to draw. Hold D to lift the pen.') }
-      show()
+      frozen ? resume() : freeze()
     },
     move, drag: move,
-    lift() { if (!inking || lifted) return; end(); lifted = true; show() },
-    drop() { if (!lifted) return; lifted = false; show() },
-    stop() { end(); inking = false; lifted = false; show() },
-    leave() {
-      if (!inking) return
-      end(); inking = false; lifted = false; show()
-      say('Paused: the pointer left the canvas. Click to draw again.')
-    },
+    lift() { if (lifted) return; end(); lifted = true; show() },
+    drop() { if (!lifted) return; lifted = false; armed = true; show() },
+    // A pan, zoom, the brush wheel: the current stroke ends; the next movement starts a new one.
+    split() { end() },
+    stop() { end(); frozen = false; lifted = false; armed = false; document.body.classList.remove('drawing') },
+    leave() { end(tp().trim); armed = tp().start === 'instant'; slowSince = null; last = null },
   }
 })()
 
@@ -533,7 +707,8 @@ tools.eraser = (() => {
   let points = null, preview = null, layer = null, isPen = false, target = null
   let pending = null, lock = null, lastEnd = null
   function shapeFor(last) {
-    const pts = state.eraser.pressure && !isPen ? speedPressure(points) : points
+    const pts = state.eraser.pressure && !isPen ? speedPressure(points)
+      : isPen ? points.map(p => ({ ...p, pressure: feelPressure(p.pressure, state.eraser) })) : points
     return outlinePath(pts, eraserOptions(last))
   }
   function showPreview() {
@@ -1089,7 +1264,7 @@ const TOOL_LIST = [
   { id: 'direct', key: 'a', name: 'Direct Selection', hint: 'Drag points or curve handles; a brush stroke shows its core points. Alt-drag a handle for a corner. Delete removes the point (or the path). T: Free Transform.' },
   { id: 'pen', key: 'p', name: 'Pen', hint: 'Click for corners, drag for curves (Alt for a one-sided handle). Click the first point to close; Backspace takes back a point; Enter or Esc to finish.' },
   { id: 'brush', key: 'b', name: 'Brush', hint: 'Shift-click: a straight line from the last stroke. Shift-drag: straight. Alt + right-drag: size (up/down), opacity (left/right). [ and ] also size.' },
-  { id: 'hover', key: 'n', name: 'Hover Draw', hint: 'Click to start inking, then just move: no button held. Hold D to lift the pen; Shift-click draws straight from where the ink stopped. Esc or click stops.' },
+  { id: 'hover', key: 'n', name: 'Touchpad mode', hint: 'Ctrl/Cmd+B or N: your brush draws whenever the cursor is on the canvas, no button held. Enter or a click freezes and resumes; Esc freezes. E erases, B draws. Hold D to lift, Space to pan, Z to zoom. Shift-click: a straight line from where the ink stopped.' },
   { id: 'eraser', key: 'e', name: 'Eraser', hint: 'Area cuts strokes and shapes; Path erases only the line you start on; Object removes whatever you touch. Shift: straight. Alt + right-drag: size.' },
   { id: 'eyedropper', key: 'i', name: 'Eyedropper', hint: 'Click a line, shape or picture to take its colour.' },
   { id: 'hand', key: 'h', name: 'Hand', hint: 'Drag to pan. Hold Space with any tool to pan.' },
@@ -1101,12 +1276,25 @@ function setTool(id) {
   if (ft.active) ftCommit()
   if (state.tool === 'pen' && id !== 'pen') finishPen()
   if (state.tool === 'hover' && id !== 'hover') tools.hover.stop()
+  const starting = id === 'hover' && state.tool !== 'hover'
+  if (starting) state.touchpad.erase = state.tool === 'eraser'      // from the Eraser, it erases
   if (id !== 'move' && id !== 'direct') clearSelection()
   if (id !== 'direct') endSpineEdit()
   state.tool = id
   rubber.removeSegments()
+  if (starting) tools.hover.start()
+  document.body.classList.toggle('touchpad', id === 'hover')
   refreshCursor()
   renderTools(); renderOptions()
+}
+
+// Touchpad mode on and off (Ctrl/Cmd+B, N). On from the Eraser, it erases; off, it goes back
+// to the Brush (or the Eraser).
+function toggleTouchpad() {
+  if (is3d) return
+  if (state.tool === 'hover') { setTool(state.touchpad.erase ? 'eraser' : 'brush'); say('Touchpad mode off.'); return }
+  setTool('hover')
+  say(`Touchpad mode: your ${state.touchpad.erase ? 'eraser erases' : 'brush draws'} wherever the cursor is on the canvas. Enter freezes and resumes; Ctrl/Cmd+B or N turns it off.`)
 }
 
 // ---- pointer input -----------------------------------------------------------------
@@ -1129,6 +1317,7 @@ function tiltOf(s, isPen) {
 function toEvent(ev, samples) {
   const viewPoint = new paper.Point(ev.offsetX, ev.offsetY)
   const isPen = ev.pointerType === 'pen'
+  if (isPen && !state.penSeen) { state.penSeen = true; saveBrushes(); setTimeout(renderOptions, 0) }
   const pressure = isPen ? Math.max(0.05, ev.pressure) : 0.5
   const pts = (samples && samples.length ? samples : [ev]).map(s => {
     const v = view.viewToProject(new paper.Point(s.offsetX, s.offsetY))
@@ -1139,6 +1328,59 @@ function toEvent(ev, samples) {
   return { point: view.viewToProject(viewPoint), viewPoint, isPen, pressure, altitude, azimuth, samples: pts,
     alt: ev.altKey, shift: ev.shiftKey, buttons: ev.buttons }
 }
+
+// ---- the brush wheel (wheel.js): hold Q, or right-click and hold on the canvas ---------------
+// Fixed places, clockwise from the top; your own brushes follow on the next page.
+const WHEEL_ORDER = ['fineliner', 'pencil', 'marker', 'stitch', 'glowpen', 'shadowmarker', 'grainpencil', 'neon', 'spray', 'echobrush', 'eraser', 'round']
+const wheelPreviews = new Map()
+// A short S-stroke drawn by the brush itself (effects and all) in the current colour.
+function wheelPreview(id) {
+  const settings = id === 'eraser' ? state.eraser : state.presets[id]
+  const key = `${id}|${state.color}|${JSON.stringify(settings)}`
+  if (wheelPreviews.has(key)) return wheelPreviews.get(key)
+  let url = null
+  try {
+    const pts = []
+    for (let i = 0; i <= 40; i++) pts.push({ x: 10 + i * 2.2, y: 30 + Math.sin(i / 6.5) * 11, pressure: 0.35 + 0.5 * Math.sin(i / 40 * Math.PI), altitude: Math.PI / 2, azimuth: null })
+    let item
+    if (id === 'eraser') {
+      item = new paper.Path({ segments: pts.map(p => [p.x, p.y]), strokeColor: '#b9b9b9', strokeWidth: 8, strokeCap: 'round', dashArray: [2, 5], insert: false })
+    } else {
+      const s = { ...settings }
+      if ('size' in s) s.size = Math.min(s.size, baseOf(id) === 'round' && s.fx?.some(e => e.type === 'grain' && e.spread) ? 12 : 8)
+      const body = buildStroke(id, pts, s, { color: state.color, isPen: false, last: true, pressureOn: true, seed: 7 })
+      item = s.fx?.length ? fx.dress(body, { fx: fx.copyFx(s.fx), ink: state.color, seed: 7 }) : body
+    }
+    if (item) url = item.rasterize({ resolution: 72 * 3, insert: false }).canvas.toDataURL()
+  } catch (_) { /* a preview is a nicety */ }
+  if (wheelPreviews.size > 80) wheelPreviews.clear()
+  wheelPreviews.set(key, url)
+  return url
+}
+function wheelItems() {
+  const named = id => ({ id, name: id === 'eraser' ? 'Eraser' : PRESETS[id].name })
+  return [...WHEEL_ORDER.filter(id => id === 'eraser' || PRESETS[id]), ...Object.keys(PRESETS).filter(id => !WHEEL_ORDER.includes(id))].map(named)
+}
+function wheelChoose(id) {
+  const name = id === 'eraser' ? 'Eraser' : PRESETS[id].name
+  if (state.tool === 'hover') {                     // Touchpad mode stays on: draw or erase with the pick
+    tools.hover.split()
+    state.touchpad.erase = id === 'eraser'
+    if (id !== 'eraser') state.brush.preset = id
+    renderOptions()
+  } else if (id === 'eraser') setTool('eraser')
+  else { state.brush.preset = id; setTool('brush') }
+  refreshRing(); fxPanel?.render(); saveBrushes()
+  say(`${name}.`)
+}
+const wheelCurrent = () => (state.tool === 'eraser' || (state.tool === 'hover' && state.touchpad.erase)) ? 'eraser' : state.brush.preset
+const wheel = createWheel({ items: wheelItems, current: wheelCurrent, choose: wheelChoose, preview: wheelPreview,
+  onOpen: () => { if (state.tool === 'hover') tools.hover.split(); cursorRing.visible = cursorRing2.visible = false } })
+const wheelOpen = () => wheel.isOpen
+let lastClient = { x: innerWidth / 2, y: innerHeight / 2 }
+addEventListener('pointermove', ev => { lastClient = { x: ev.clientX, y: ev.clientY } }, true)
+let wheelKey = null          // { time, x, y } while Q is held
+let wheelRight = false       // opened by holding the right button on the canvas
 
 // While Free Transform is on, the pointer works its box whatever the tool.
 const activeTool = () => ft.active ? ftTool : tools[state.tool]
@@ -1154,9 +1396,10 @@ const SIZE_LIMITS = { round: [1, 300], pencil: [1, 40], marker: [2, 80] }
 const sizeDragWanted = ev => ['brush', 'hover', 'eraser'].includes(state.tool) && !ft.active && ev.altKey &&
   (ev.button === 2 || (ev.buttons & 2) === 2 || ev.ctrlKey || ev.shiftKey)
 
+const erasingNow = () => state.tool === 'eraser' || (state.tool === 'hover' && state.touchpad.erase)
 function sizeKnob() {
-  const eraser = state.tool === 'eraser'
-  const name = eraser ? 'eraser' : state.tool === 'hover' ? state.hover.preset : state.brush.preset
+  const eraser = erasingNow()
+  const name = eraser ? 'eraser' : state.brush.preset
   const s = eraser ? state.eraser : state.presets[name], start = { ...s }
   const base = eraser ? 'eraser' : baseOf(name)
   return {
@@ -1223,6 +1466,9 @@ stage.addEventListener('contextmenu', ev => ev.preventDefault())
 stage.addEventListener('pointerdown', ev => {
   if (sizeDrag.on) return
   if (sizeDragWanted(ev)) { ev.preventDefault(); capture(ev); sizeDragStart(ev); return }
+  if (ev.button === 2 && ['brush', 'hover', 'eraser'].includes(state.tool) && !ft.active) {   // hold: the brush wheel
+    ev.preventDefault(); capture(ev); wheelRight = true; wheel.open(ev.clientX, ev.clientY); return
+  }
   if (ev.button === 1 || spacePan) {               // middle button or Space: pan
     panFrom = new paper.Point(ev.offsetX, ev.offsetY); capture(ev); return
   }
@@ -1247,6 +1493,7 @@ stage.addEventListener('pointermove', ev => {
 })
 
 function endPointer(ev) {
+  if (wheelRight) { wheelRight = false; ev.type === 'pointercancel' ? wheel.close() : wheel.release(); return }
   if (sizeDrag.on) { sizeDragEnd(ev.type === 'pointercancel'); return }
   if (panFrom) { panFrom = null; return }
   if (!pointerDown) return
@@ -1271,8 +1518,8 @@ stage.addEventListener('wheel', ev => {
 }, { passive: false })
 
 function ringSize() {
-  if (state.tool === 'eraser') return state.eraser.size
-  const name = state.tool === 'hover' ? state.hover.preset : state.brush.preset
+  if (erasingNow()) return state.eraser.size
+  const name = state.brush.preset
   return presetSize(name, state.presets[name])
 }
 
@@ -1287,7 +1534,7 @@ function placeRing(point) {
   }
 }
 
-// Hover Draw fills the ring while ink flows.
+// Touchpad mode fills the ring while the ink flows.
 function refreshRing() {
   cursorRing.fillColor = state.tool === 'hover' && tools.hover.inking ? new paper.Color(0.23, 0.55, 0.96, 0.35) : null
 }
@@ -1311,6 +1558,14 @@ document.addEventListener('keydown', ev => {
   const key = ev.key.toLowerCase()
   if (typing()) { if (ev.key === 'Escape') document.activeElement.blur(); return }
   if (mod && ev.altKey && ev.code === 'Digit3') { ev.preventDefault(); set3D(!is3d); return }
+  if (mod && key === 'e' && !ev.altKey && !ev.shiftKey) { ev.preventDefault(); cleanse(); return }
+  if (ev.key === 'Escape' && cancelCleanse()) { ev.preventDefault(); return }
+  if (wheel.isOpen && ev.key === 'Escape') { ev.preventDefault(); wheel.close(); return }
+  if (!is3d && key === 'q' && !mod && !ev.altKey) {
+    ev.preventDefault()
+    if (!ev.repeat && !wheel.isOpen) { wheelKey = { time: performance.now(), ...lastClient }; wheel.open(lastClient.x, lastClient.y) }
+    return
+  }
   if (is3d) {
     if (mod && key === 'c') { ev.preventDefault(); ev.shiftKey ? copySvg() : copyPng(); return }
     studio.keydown(ev)
@@ -1330,16 +1585,27 @@ document.addEventListener('keydown', ev => {
   if (mod && key === '0') { ev.preventDefault(); fitView(); return }
   if (mod && key === '1') { ev.preventDefault(); actualSize(); return }
   if (mod && key === 'c') { ev.preventDefault(); ev.shiftKey ? copySvg() : copyPng(); return }
+  if (mod && key === 'b' && !ev.shiftKey && !ev.altKey) { ev.preventDefault(); toggleTouchpad(); return }
   if (mod) return
 
-  if (state.tool === 'hover' && key === 'd') {      // Hover Draw: hold D to lift the pen
+  if (state.tool === 'hover' && key === 'd') {      // Touchpad mode: hold D to lift the pen
     ev.preventDefault()
     if (!ev.repeat) tools.hover.lift()
     return
   }
+  if (state.tool === 'hover' && (ev.key === 'Enter' || ev.key === 'Escape')) {     // Touchpad mode: freeze, resume
+    ev.preventDefault()
+    if (ev.key === 'Enter' && !ev.repeat) tools.hover.toggle(); else tools.hover.freeze()
+    return
+  }
+  if (state.tool === 'hover' && (key === 'e' || key === 'b' || key === 'n') && !ev.shiftKey && !ev.altKey) {
+    if (key === 'n') { toggleTouchpad(); return }
+    tools.hover.split(); state.touchpad.erase = key === 'e'; renderOptions(); refreshRing(); saveBrushes()
+    say(state.touchpad.erase ? 'Touchpad mode: erasing. B to draw.' : 'Touchpad mode: drawing. E to erase.')
+    return
+  }
   if (ev.key === 'Enter' || ev.key === 'Escape') {
     if (state.tool === 'pen') finishPen()
-    else if (state.tool === 'hover') tools.hover.stop()
     else { clearSelection(); refresh() }
     return
   }
@@ -1379,6 +1645,14 @@ document.addEventListener('keydown', ev => {
 })
 
 document.addEventListener('keyup', ev => {
+  if (ev.key.toLowerCase() === 'q' && wheelKey) {
+    const k = wheelKey; wheelKey = null
+    if (wheel.isOpen && !wheel.isSticky) {
+      const tap = performance.now() - k.time < 250 && Math.hypot(lastClient.x - k.x, lastClient.y - k.y) < 5
+      if (tap) wheel.stay(); else wheel.release()
+    }
+    return
+  }
   if (is3d) { studio.keyup(ev); return }
   if (ev.key === ' ') { spacePan = false; panFrom = null; refreshCursor() }
   if (ev.key.toLowerCase() === 'd' && state.tool === 'hover') tools.hover.drop()
@@ -1387,11 +1661,11 @@ document.addEventListener('keyup', ev => {
 
 // [ and ]: the current tool's size, or the fineliner's next nib.
 function resize(dir) {
-  if (state.tool === 'eraser') {
+  if (erasingNow()) {
     const e = state.eraser, step = e.size < 10 ? 1 : e.size < 50 ? 5 : 10
     e.size = Math.max(1, Math.min(300, e.size + dir * step)); return
   }
-  const name = state.tool === 'hover' ? state.hover.preset : state.brush.preset
+  const name = state.brush.preset
   const s = state.presets[name], base = baseOf(name)
   if (base === 'fineliner') {
     const i = NIBS.findIndex(([n]) => n === s.nib)
@@ -1406,7 +1680,7 @@ function resize(dir) {
 
 // Shift+[ and Shift+]: the brush's first effect's main amount (glow size, shadow distance, echoes…).
 function fxAmount(dir) {
-  const ps = state.presets[state.tool === 'hover' ? state.hover.preset : state.brush.preset]
+  const ps = state.presets[state.brush.preset]
   const e = fx.activeFx(ps.fx)[0]
   const main = e && fx.EFFECTS[e.type].main
   if (!main) { say('This brush has no effects. Add some in the Effects panel (fx).'); return }
@@ -1836,6 +2110,49 @@ function renderTools() {
 }
 
 // ---- UI: options bar -----------------------------------------------------------------------
+const escapeHtml = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+
+// Reset the brush; ＋ Save brush keeps the current one (settings and effects) under your own name;
+// Remove takes one of yours away.
+let savingBrush = false
+function brushButtons(add, name) {
+  const def = PRESETS[name]
+  add(`<button id="opt-reset" class="text" title="Put ${escapeHtml(def.name)} back to how ${def.mine ? 'you saved it' : 'it ships'}">↺ Reset</button>`)
+    .addEventListener('click', () => { resetBrush(name); renderOptions(); fxPanel?.render(); say(`${def.name} reset.`) })
+  if (savingBrush) {
+    const box = add('<input id="opt-brush-name" maxlength="24" placeholder="Name your brush" aria-label="Name for this brush">')
+    const done = ok => {
+      if (!savingBrush) return
+      savingBrush = false
+      const label = box.value.trim()
+      if (ok && label) {
+        const id = `mine-${Date.now().toString(36)}`
+        const { effectBrush: _e, ...settings } = deep(state.presets[name])
+        PRESETS[id] = { ...settings, name: label, kind: def.kind, builder: baseOf(name), mine: true }
+        state.presets[id] = deep(PRESETS[id])
+        state.brush.preset = id
+        saveBrushesNow()
+        say(`${label} saved: it's in the Brush menu under Yours, and on the brush wheel.`)
+      }
+      renderOptions(); fxPanel?.render()
+    }
+    box.addEventListener('keydown', ev => { if (ev.key === 'Enter') done(true); if (ev.key === 'Escape') done(false); ev.stopPropagation() })
+    box.addEventListener('blur', () => done(true))
+    setTimeout(() => box.focus(), 0)
+  } else {
+    add('<button id="opt-save-brush" class="text" title="Keep this brush, its settings and effects, under a name of your own">＋ Save brush</button>')
+      .addEventListener('click', () => { savingBrush = true; renderOptions() })
+  }
+  if (def.mine) {
+    add(`<button id="opt-remove-brush" class="text" title="Remove ${escapeHtml(def.name)} from your brushes">Remove</button>`)
+      .addEventListener('click', () => {
+        delete PRESETS[name]; delete state.presets[name]
+        state.brush.preset = def.builder || 'round'
+        saveBrushesNow(); renderOptions(); fxPanel?.render(); say(`${def.name} removed.`)
+      })
+  }
+}
+
 function renderOptions() {
   if (is3d) return studio.renderOptions()
   const bar = $('options')
@@ -1857,17 +2174,44 @@ function renderOptions() {
     add(`<button id="${id}" class="text" aria-pressed="${pressed}" title="${title}">${label}</button>`)
       .addEventListener('click', () => { onClick(); renderOptions() })
   }
+  // Pressure feel (with a stylus): Soft, Normal or Firm, and the thinnest line.
+  const feelControls = o => {
+    if (!state.penSeen) return          // (it only matters with a stylus)
+    select('Feel', 'opt-feel', o.feel || 'normal', [['soft', 'Soft'], ['normal', 'Normal'], ['firm', 'Firm']], v => { o.feel = v; saveBrushes() })
+    slider('Thinnest', 'opt-thin', o.thin ?? 5, 5, 100, '%', v => { o.thin = v })
+  }
   add(`<span class="toolname">${t.name}</span>`)
 
-  if (t.id === 'brush' || t.id === 'hover') {
-    const holder = t.id === 'hover' ? state.hover : state.brush
-    if (t.id === 'hover') {
-      const st = tools.hover.status
-      add(`<span id="opt-ink" class="pill ${st}">${st === 'inking' ? '● Inking' : st === 'lifted' ? '❚❚ Paused: release D' : 'Paused: click to draw'}</span>`)
-    }
+  const tp = state.touchpad
+  if (t.id === 'hover') {
+    const st = tools.hover.status, what = tp.erase ? 'erasing' : 'drawing'
+    add(`<span id="opt-ink" class="pill tpchip ${st}" role="status"><b>${st === 'frozen' ? '❚❚' : '●'} Touchpad</b> · ${what}${st === 'frozen' ? ', frozen' : st === 'lifted' ? ', lifted (D)' : ''} · <kbd>Enter</kbd> ${st === 'frozen' ? 'resumes' : 'freezes'}</span>`)
+    const seg = add(`<span class="seg" role="group" aria-label="Touchpad mode draws or erases"><button id="opt-tp-draw" aria-pressed="${!tp.erase}" title="Draw (B)">Draw</button><button id="opt-tp-erase" aria-pressed="${tp.erase}" title="Erase (E)">Erase</button></span>`)
+    seg.querySelector('#opt-tp-draw').addEventListener('click', () => { tools.hover.split(); tp.erase = false; renderOptions(); refreshRing(); saveBrushes() })
+    seg.querySelector('#opt-tp-erase').addEventListener('click', () => { tools.hover.split(); tp.erase = true; renderOptions(); refreshRing(); saveBrushes() })
+    slider('Steady', 'opt-steady', tp.steady, 0, 40, 'px', v => { tp.steady = v })
+    select('Ink starts', 'opt-tp-start', tp.start, [['settle', 'When the cursor settles'], ['instant', 'Instantly']], v => { tp.start = v; saveBrushes() })
+    toggle('opt-tp-trim', 'Trim', tp.trim, 'Drop the fast dash at the end of a stroke that runs off the canvas', () => { tp.trim = !tp.trim })
+    add('<span class="sep"></span>')
+  }
+  if (t.id === 'eraser' || (t.id === 'hover' && tp.erase)) {
+    slider('Size', 'opt-size', state.eraser.size, 1, 300, 'px', v => { state.eraser.size = v })
+    select('Mode', 'opt-mode', state.eraser.mode, [['area', 'Area'], ['path', 'Path'], ['object', 'Object']],
+      v => { state.eraser.mode = v })
+    toggle('opt-pressure', 'Pressure', state.eraser.pressure, 'Size follows stylus pressure, or mouse speed', () => { state.eraser.pressure = !state.eraser.pressure })
+    if (state.eraser.pressure) feelControls(state.eraser)
+  }
+  if (t.id === 'brush' || (t.id === 'hover' && !tp.erase)) {
+    const holder = state.brush
+    // Pressure: the Brush's own, or (Touchpad mode) an even line unless you turn it on
+    const pr = t.id === 'hover' ? tp : state.brush
+    const pressureToggle = () => toggle('opt-pressure', 'Pressure', pr.pressure, 'Width follows stylus pressure, or mouse speed', () => { pr.pressure = !pr.pressure })
+    const opts = f => Object.entries(PRESETS).filter(([, v]) => f(v)).map(([k, v]) => `<option value="${k}">${escapeHtml(v.name)}</option>`).join('')
+    const mine = opts(v => v.mine)
     const menu = add(`<label for="opt-preset">Brush <select id="opt-preset">
-      ${Object.entries(PRESETS).filter(([, v]) => !v.effectBrush).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('')}
-      <optgroup label="Effect brushes">${Object.entries(PRESETS).filter(([, v]) => v.effectBrush).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('')}</optgroup>
+      ${opts(v => !v.effectBrush && !v.mine)}
+      <optgroup label="Effect brushes">${opts(v => v.effectBrush)}</optgroup>
+      ${mine ? `<optgroup label="Yours">${mine}</optgroup>` : ''}
       </select></label>`).querySelector('select')
     menu.value = holder.preset
     menu.addEventListener('change', () => { holder.preset = menu.value; renderOptions(); fxPanel?.render(); menu.blur() })
@@ -1880,7 +2224,7 @@ function renderOptions() {
       slider('Size', 'opt-size', ps.size, 1, 300, 'px', v => { ps.size = v })
       slider('Opacity', 'opt-opacity', ps.opacity, 5, 100, '%', v => { ps.opacity = v })
       slider('Smoothing', 'opt-smoothing', ps.smoothing, 0, 100, '%', v => { ps.smoothing = v })
-      toggle('opt-pressure', 'Pressure', state.brush.pressure, 'Width follows stylus pressure, or mouse speed', () => { state.brush.pressure = !state.brush.pressure })
+      pressureToggle(); if (pr.pressure) feelControls(ps)
     }
     if (name === 'fineliner') {
       select('Nib', 'opt-nib', ps.nib, NIBS.map(([mm]) => [mm, `${mm} mm`]), v => { ps.nib = Number(v) })
@@ -1891,13 +2235,14 @@ function renderOptions() {
       slider('Opacity', 'opt-opacity', ps.opacity, 5, 100, '%', v => { ps.opacity = v })
       slider('Shade', 'opt-shade', ps.shade, 0, 100, '%', v => { ps.shade = v })
       slider('Smoothing', 'opt-smoothing', ps.smoothing, 0, 100, '%', v => { ps.smoothing = v })
+      feelControls(ps)
     }
     if (name === 'marker') {
       slider('Size', 'opt-size', ps.size, 2, 80, 'px', v => { ps.size = v })
       slider('Angle', 'opt-angle', ps.angle, 0, 180, '°', v => { ps.angle = v })
       slider('Opacity', 'opt-opacity', ps.opacity, 10, 100, '%', v => { ps.opacity = v })
       slider('Smoothing', 'opt-smoothing', ps.smoothing, 0, 100, '%', v => { ps.smoothing = v })
-      toggle('opt-pressure', 'Pressure', state.brush.pressure, 'Width follows stylus pressure, or mouse speed', () => { state.brush.pressure = !state.brush.pressure })
+      pressureToggle(); if (pr.pressure) feelControls(ps)
     }
     if (name === 'stitch') {
       select('Type', 'opt-stitch-type', ps.type, [['single', 'Single needle'], ['double', 'Double needle'], ['zigzag', 'Zigzag']],
@@ -1907,12 +2252,7 @@ function renderOptions() {
       if (ps.type !== 'single') slider(ps.type === 'zigzag' ? 'Width' : 'Needle gap', 'opt-needle', ps.needle, 2, 20, 'px', v => { ps.needle = v })
       slider('Weight', 'opt-weight', ps.weight, 0.5, 4, 'px', v => { ps.weight = v }, 0.1)
     }
-  }
-  if (t.id === 'eraser') {
-    slider('Size', 'opt-size', state.eraser.size, 1, 300, 'px', v => { state.eraser.size = v })
-    select('Mode', 'opt-mode', state.eraser.mode, [['area', 'Area'], ['path', 'Path'], ['object', 'Object']],
-      v => { state.eraser.mode = v })
-    toggle('opt-pressure', 'Pressure', state.eraser.pressure, 'Size follows stylus pressure, or mouse speed', () => { state.eraser.pressure = !state.eraser.pressure })
+    brushButtons(add, holder.preset)
   }
   if (t.id === 'pen') slider('Stroke', 'opt-stroke', state.pen.width, 0.5, 40, 'px', v => { state.pen.width = v })
   if (t.id === 'direct' && directPath) {
@@ -1969,6 +2309,7 @@ function setColor(css) {
   const c = new paper.Color(css)
   state.color = c.toCSS(true)
   state.recent = [state.color, ...state.recent.filter(x => x !== state.color)].slice(0, 10)
+  saveBrushes()
   renderColor(); renderTools(); layout?.sync()
   if (is3d) { studio.setColor(state.color); return }
   // Recolour what is selected, as Illustrator does.
@@ -2258,8 +2599,8 @@ const repaint = item => item._changed(1)      // Paper: redraw (data changed, no
 const selectedTops = () => (selection.length ? selection : directPath ? [topItem(directPath)] : []).filter(it => it.isInserted())
 const fxContext = {
   say, ink: () => state.color,
-  brush: () => { const name = state.tool === 'hover' ? state.hover.preset : state.brush.preset; return { label: PRESETS[name].name, list: state.presets[name].fx } },
-  setBrush(list) { state.presets[state.tool === 'hover' ? state.hover.preset : state.brush.preset].fx = fx.copyFx(list); renderOptions() },
+  brush: () => { const name = state.brush.preset; return { label: PRESETS[name].name, list: state.presets[name].fx } },
+  setBrush(list) { state.presets[state.brush.preset].fx = fx.copyFx(list); renderOptions() },
   selection: selectedTops,
   selectionFx: () => selectedTops().find(fx.isFx)?.data.fx || [],
   // Each picked item wears the list (a plain stroke becomes a group; an empty list takes it off).
@@ -2656,6 +2997,7 @@ $('send').addEventListener('click', send)
 $('note').addEventListener('keydown', e => { if (e.key === 'Enter') send() })
 $('modeSheet').addEventListener('click', () => setMode('sheet'))
 $('modeInfinite').addEventListener('click', () => setMode('infinite'))
+$('cleanseBtn').addEventListener('click', () => cleanse())
 $('newSheet').addEventListener('click', () => {
   finishPen(); clearSelection()
   for (const l of contentLayers()) l.remove()
@@ -2686,9 +3028,16 @@ layout = setupLayout({
     ...(is3d ? [] : [
       { head: 'Sheet' },
       { id: 'more-new', label: 'New sheet', fn: () => $('newSheet').click() },
+      { id: 'more-cleanse', label: 'Cleanse: wipe everything drawn (Ctrl/Cmd+E)', fn: () => cleanse() },
+      ...(hasCleansed() ? [{ id: 'more-bring-back', label: 'Bring back the cleansed sheet', fn: bringBackCleansed }] : []),
       { id: 'more-sheet', label: 'Sheet (1200 × 1600 px)', checked: doc.mode === 'sheet', fn: () => setMode('sheet') },
       { id: 'more-infinite', label: 'Infinite canvas', checked: doc.mode === 'infinite', fn: () => setMode('infinite') },
     ]),
+    ...(is3d ? [
+      { head: 'Scene' },
+      { id: 'more-cleanse', label: 'Cleanse: clear the pieces (Ctrl/Cmd+E)', fn: () => cleanse() },
+      ...(studio?.hasCleansed() ? [{ id: 'more-bring-back', label: 'Bring back the cleansed scene', fn: bringBackCleansed }] : []),
+    ] : []),
     { id: 'more-export', label: 'Export…', fn: () => openExportMenu() },
     ...(is3d ? [] : [
       { head: 'More tools' },
@@ -2703,6 +3052,8 @@ layout = setupLayout({
 })
 
 fxPanel = setupFxPanel($('fxPanel'), fxContext)
+// Brush settings are remembered: any change in the options bar or the Effects panel saves them.
+for (const id of ['options', 'fxPanel']) for (const type of ['input', 'change', 'click']) $(id).addEventListener(type, saveBrushes)
 $('railFx')?.addEventListener('click', () => fxPanel.show())
 
 // ---- start ------------------------------------------------------------------------------------------

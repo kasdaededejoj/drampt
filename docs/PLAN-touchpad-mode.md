@@ -1,6 +1,8 @@
 # Plan: Touchpad mode (Ctrl/Cmd+B)
 
-Status: **proposed, waiting for the owner's approval.** Five decisions are marked ◆, each with a recommendation. Proposed for **0.12.0**, with Cleanse and the brush wheel ([PLAN-cleanse-and-brush-wheel.md](PLAN-cleanse-and-brush-wheel.md)): all three are about how the hand and the keys reach the canvas. Written to be executed by a Claude session from this file and the code alone. Read `CLAUDE.md` first: screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small.
+Status: **built as 0.12.0** (2026-12-08), every recommendation taken: Touchpad mode is the new Hover Draw and draws with the current brush (◆1); the ink starts when the cursor settles and the dash out is trimmed (◆2); Steady on at 12 px (◆3); an even line (◆4); the Eraser too (◆5). Test: `tools/e2e/touchpad.js`.
+
+**How the build differs:** "settled" means a pause of 0.12 s or a pace under 0.8 px per ms for 0.1 s; the mode's settings (Draw or Erase, Steady, Ink starts, Trim) sit in the options bar instead of a ▾ menu on the chip; hover erasing cuts every few dozen samples, so it erases as you go (each cut is its own undo step). Written to be executed by a Claude session from this file and the code alone. Read `CLAUDE.md` first: screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small.
 
 ## The owner's ask
 
