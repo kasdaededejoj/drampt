@@ -2,6 +2,14 @@
 
 Every change to the plan or the product, newest first, under **Improved**, **Added** and **Removed** (an empty heading is left out). Rule for all of Adam's projects (completeness `START_HERE.md`).
 
+## 2026-12-08
+
+### Added
+- [Claude] Plan for **Touchpad mode** (`docs/PLAN-touchpad-mode.md`, five decisions for Adam): Ctrl/Cmd+B turns it on; the current brush draws as soon as the cursor is on the canvas, with no button held; Enter (or a click) freezes and resumes; each run of ink is one undoable stroke; guards against drawing on the way to a toolbar; a Steady stabiliser for fingers; works with the Eraser too. Planned for 0.12.0 with Cleanse and the brush wheel.
+
+### Improved
+- [Claude] Roadmap: 0.12.0 now holds Cleanse, the brush wheel and Touchpad mode.
+
 ## 2026-12-02
 
 ### Added
