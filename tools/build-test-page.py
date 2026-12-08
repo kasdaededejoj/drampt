@@ -55,6 +55,12 @@ wh_names = [n.strip() for n in wh_import.group(1).split(",")]
 app = app.replace(wh_import.group(0), "")
 wh = re.sub(r"^export (const|function|async function) ", r"\1 ", read("wheel.js"), flags=re.M)
 pf_code += f"const {{ {', '.join(wh_names)} }} = (() => {{\n{wh}\nreturn {{ {', '.join(wh_names)} }};\n}})();\n"
+# turn.js (The Turn) the same way.
+tu_import = re.search(r"^import \{([^}]*)\} from './turn.js'\n", app, flags=re.M)
+tu_names = [n.strip() for n in tu_import.group(1).split(",")]
+app = app.replace(tu_import.group(0), "")
+tu = re.sub(r"^export (const|function|async function) ", r"\1 ", read("turn.js"), flags=re.M)
+pf_code += f"const {{ {', '.join(tu_names)} }} = (() => {{\n{tu}\nreturn {{ {', '.join(tu_names)} }};\n}})();\n"
 assert not re.search(r"^import ", app, flags=re.M), "app.js still imports something"
 
 body = read("index.html").split("<body", 1)[1].split(">", 1)[1].split("<script", 1)[0]

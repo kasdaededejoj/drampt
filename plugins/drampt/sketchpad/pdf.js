@@ -102,7 +102,10 @@ export async function sheetToPdf(paper, layers, area, { transparent = false, eff
     ops.push('q')
     if (pushed) ops.push(`${num(m.a)} ${num(m.b)} ${num(m.c)} ${num(m.d)} ${num(m.tx)} ${num(m.ty)} cm`)
     if (item instanceof paper.Group || item instanceof paper.Layer) {
-      for (const child of item.children) await draw(child, a, b)
+      // a clip mask (The Turn's Clip to scope, a pasted SVG's clip): everything after it is cut by it
+      const clip = item.children.find(c => c.clipMask)
+      if (clip) { for (const part of clip instanceof paper.CompoundPath ? clip.children : [clip]) pathOps(part); ops.push('W n') }
+      for (const child of item.children) if (child !== clip) await draw(child, a, b)
     } else if (item instanceof paper.Raster) {
       const img = await jpegOf(item)
       if (img) {
@@ -112,7 +115,7 @@ export async function sheetToPdf(paper, layers, area, { transparent = false, eff
         // Raster's own matrix already applied; its image is centred on its position.
         ops.push(`${w} 0 0 ${-h} ${num(-w / 2)} ${num(h / 2)} cm /${img.name} Do`)
       }
-    } else if (item instanceof paper.PathItem) {
+    } else if (item instanceof paper.PathItem && !item.clipMask) {
       const fill = item.fillColor, stroke = item.strokeColor && item.strokeWidth > 0 ? item.strokeColor : null
       if (fill || stroke) {
         const solid = c => c && !c.gradient ? c.alpha ?? 1 : 1

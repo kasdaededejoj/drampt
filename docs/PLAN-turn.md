@@ -1,6 +1,8 @@
 # Plan: The Turn
 
-Status: **proposed, waiting for the owner's approval.** Four decisions are marked ◆, each with a recommendation. Proposed as **0.13.0**, after 0.12.0 (Cleanse, the brush wheel, Touchpad mode) and before tablet and phone (1.0). Written to be executed by a Claude session from this file and the code alone. Read `CLAUDE.md` first: screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small.
+Status: **built as 0.13.0** (2026-12-08), every recommendation taken, with Kaleidoscope (from `PLAN-whats-left.md`): what turns is the picked strokes, else the layer inside the scope, else the layer (◆1); Clip to scope on when a scope is set (◆2); Live copies with Detach (◆3); Shift+T (◆4). Code: `sketchpad/turn.js`; test: `tools/e2e/turn.js` (25 checks).
+
+**How the build differs:** Turn mode starts with one copy at 45° so there is something to see; Live copies are made again after every change to the original (when the change is committed, as at the end of a stroke), not while the pen is still down; the Turn's buttons are in the Layers panel (a turn icon), the Move options and ⋯. Written to be executed by a Claude session from this file and the code alone. Read `CLAUDE.md` first: screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small.
 
 ## The owner's ask
 

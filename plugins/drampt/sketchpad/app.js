@@ -14,6 +14,7 @@ import { PRESETS, NIBS, FILLED_KINDS, presetSize, buildStroke, outlinePath, offs
 import * as fx from './fx.js'
 import { setupFxPanel } from './fxpanel.js'
 import { createWheel } from './wheel.js'
+import { createTurn } from './turn.js'
 import { sheetToPdf } from './pdf.js'
 import { createVideoWriter, recordLive } from './mp4.js'
 import { setupLayout, placeMenu } from './layout.js'
@@ -214,8 +215,8 @@ const redoStack = []
 // Effect parts are left out (they're rebuilt from each stroke on restore), so undo and the
 // autosave stay the size of the strokes themselves.
 function snapshot() {
-  return fx.withoutParts(contentLayers(), () => JSON.stringify({ layers: contentLayers().map(l => l.exportJSON({ asString: false })),
-    active: leafLayers().indexOf(activeLayer), mode: doc.mode, scope: doc.scope }))
+  return turn.withoutLiveCopies(() => fx.withoutParts(contentLayers(), () => JSON.stringify({ layers: contentLayers().map(l => l.exportJSON({ asString: false })),
+    active: leafLayers().indexOf(activeLayer), mode: doc.mode, scope: doc.scope })))
 }
 
 function restore(text) {
@@ -231,6 +232,7 @@ function restore(text) {
   let below = boardLayer
   for (const l of layers) { l.insertAbove(below); below = l }
   fx.refreshAll(layers)
+  turn.rebuildAll()                         // Live turns: their copies are made again
   layers = leafLayers()
   if (layers.length === 0) layers = [addLayer('Layer 1', contentLayers().at(-1) || boardLayer)]
   activeLayer = layers[Math.max(0, Math.min(data.active, layers.length - 1))] || layers[0]
@@ -243,6 +245,7 @@ function restore(text) {
 
 function commit() {
   fx.settle(g => { if (g.data.twin) syncTwin(g) })      // grain for strokes drafted while dragging
+  turn.update()                                          // Live turns follow their original
   if (current !== null) undoStack.push(current)
   if (undoStack.length > HISTORY_LIMIT) undoStack.shift()
   current = snapshot()
@@ -289,12 +292,12 @@ let cleansing = null
 function cleanse({ instant = false } = {}) {
   if (is3d) { studio?.cleanse({ instant }); return }
   if (cleansing) return
-  const targets = leafLayers().filter(l => !lockedNow(l) && l.children.length)
+  const targets = leafLayers().filter(l => !lockedNow(l) && l.children.length)      // (Live Turn copies follow their original)
   if (!targets.length) { say(hasContent() ? 'Everything left is on locked layers.' : 'Nothing to cleanse.'); return }
   finishPen(); if (ft.active) ftCommit(); if (state.tool === 'hover') tools.hover.split()
   clearSelection()
   try { localStorage.setItem(CLEANSED_KEY, current) } catch (_) { /* full or blocked */ }
-  const locked = leafLayers().some(l => lockedNow(l) && l.children.length)
+  const locked = leafLayers().some(l => lockedNow(l) && l.children.length && !l.data.turnCopy)
   const finish = () => {
     for (const l of targets) l.removeChildren()
     commit()
@@ -1274,6 +1277,7 @@ const TOOL_LIST = [
 
 function setTool(id) {
   if (ft.active) ftCommit()
+  if (turn.active) turn.apply()
   if (state.tool === 'pen' && id !== 'pen') finishPen()
   if (state.tool === 'hover' && id !== 'hover') tools.hover.stop()
   const starting = id === 'hover' && state.tool !== 'hover'
@@ -1299,6 +1303,10 @@ function toggleTouchpad() {
 
 // ---- pointer input -----------------------------------------------------------------
 const stage = $('stage')
+// The Turn (turn.js): turned, layered copies (Shift+T)
+const turn = createTurn({ paper, fx, nextUid, findByUid, overlay, view, ACCENT, say, commit, refresh, renderOptions, fitView, editableLayer, stage,
+  selection: () => selection.slice(), scope: () => doc.scope ? { ...doc.scope } : null, contentLayers,
+  above: layer => groupOf(layer) || layer })
 let pointerDown = false
 let spacePan = false
 let panFrom = null
@@ -1383,7 +1391,7 @@ let wheelKey = null          // { time, x, y } while Q is held
 let wheelRight = false       // opened by holding the right button on the canvas
 
 // While Free Transform is on, the pointer works its box whatever the tool.
-const activeTool = () => ft.active ? ftTool : tools[state.tool]
+const activeTool = () => ft.active ? ftTool : turn.active ? turn.tool : tools[state.tool]
 
 // ---- brush size on the canvas: Alt + right-drag, as in Photoshop --------------------------
 // Alt + right button or the pen's side button (Ctrl+Option-drag on a Mac, Alt+Shift-drag on a
@@ -1573,6 +1581,8 @@ document.addEventListener('keydown', ev => {
   }
 
   if (sizeDrag.on) { ev.preventDefault(); if (ev.key === 'Escape') sizeDragEnd(true); return }
+  if (turn.active && turn.keydown(ev)) return
+  if (key === 't' && ev.shiftKey && !mod && !ev.altKey) { ev.preventDefault(); if (ft.active) ftCommit(); turn.start(); return }   // The Turn
   if (key === ' ' && !spacePan) { spacePan = true; refreshCursor(); ev.preventDefault(); return }
   // Free Transform: T always (browser tabs keep Ctrl/Cmd+T for a new tab), Ctrl/Cmd+T where it reaches the page.
   if ((mod && key === 't') || (key === 't' && !mod && !ev.altKey && !ev.shiftKey)) { ev.preventDefault(); ft.active ? ftCommit() : ftStart(); return }
@@ -2083,6 +2093,7 @@ const ICONS = {
   folder: '<path d="M1.5 4.5a1 1 0 011-1h3.5l1.5 1.5h6a1 1 0 011 1v6.5a1 1 0 01-1 1h-11a1 1 0 01-1-1z" fill="none" stroke="currentColor" stroke-width="1.3"/>',
   merge: '<path d="M4 2.5v3.5l4 3 4-3V2.5M8 9v4.5M5.5 11.5L8 14l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>',
   down: '<path d="M8 13l-4.5-5h3V3h3v5h3z" fill="currentColor"/>',
+  turn: '<path d="M12.6 5.2A5.5 5.5 0 1 0 13.5 9" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M13.6 2.2l-.6 3.6-3.5-1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="8" cy="8.5" r="1.3" fill="currentColor"/>',
 }
 const icon = (name, box = 24) => `<svg viewBox="0 0 ${box} ${box}" aria-hidden="true">${ICONS[name]}</svg>`
 
@@ -2158,6 +2169,7 @@ function renderOptions() {
   const bar = $('options')
   bar.innerHTML = ''
   if (ft.active) { renderTransformOptions(bar); return }
+  if (turn.active) { turn.renderBar(bar); return }
   const t = TOOL_LIST.find(x => x.id === state.tool)
   const add = html => { bar.insertAdjacentHTML('beforeend', html); return bar.lastElementChild }
   const slider = (label, id, value, min, max, unit, onInput, step = min < 1 ? 0.5 : 1) => {
@@ -2277,6 +2289,8 @@ function renderOptions() {
   if (t.id === 'move' || t.id === 'direct') {
     add('<button id="opt-transform" class="text" title="Free Transform: move, scale, rotate (T, or Ctrl/Cmd+T)">Free Transform</button>')
       .addEventListener('click', ftStart)
+    add('<button id="opt-turn" class="text" title="The Turn: copies turned around a pivot, layered (Shift+T)">The Turn</button>')
+      .addEventListener('click', () => turn.start())
   }
   if (t.id === 'pen') {
     const b = add(`<button id="opt-fill" class="text" aria-pressed="${state.pen.fill}" title="Fill closed shapes with the current colour">Fill</button>`)
@@ -2373,8 +2387,9 @@ function layerRow(layer, depth) {
     <button class="vis ${layer.visible ? '' : 'off'}" title="${layer.visible ? 'Hide' : 'Show'} ${group ? 'group' : 'layer'}" aria-label="Toggle visibility">${icon('eye', 16)}</button>
     <button class="lock ${layer.locked ? '' : 'off'}" title="${layer.locked ? 'Unlock' : 'Lock'} ${group ? 'group' : 'layer'}" aria-label="Toggle lock">${icon('lock', 16)}</button>
     ${group ? `<span class="folder">${icon('folder', 16)}</span>` : '<canvas class="thumb" width="72" height="54" aria-hidden="true"></canvas>'}
-    <span class="name"></span>${blend ? `<span class="tag">${blend}</span>` : ''}`
+    <span class="name"></span>${blend ? `<span class="tag">${blend}</span>` : ''}${layer.data.turn ? `<span class="tag turn" title="The Turn${layer.data.turn.live ? ': Live, the copies follow the original' : ''}">${layer.data.turn.live ? 'Live' : 'Turn'}</span>${layer.data.turn.live ? '<button class="detach" title="Make the copies ordinary layers you can edit">Detach</button>' : ''}` : ''}`
   li.querySelector('.name').textContent = layer.name
+  li.querySelector('.detach')?.addEventListener('click', ev => { ev.stopPropagation(); turn.detach(layer) })
   li.querySelector('.twisty')?.addEventListener('click', ev => { ev.stopPropagation(); layer.data.collapsed = !layer.data.collapsed; refresh() })
   li.querySelector('.vis').addEventListener('click', ev => { ev.stopPropagation(); layer.visible = !layer.visible; commit() })
   li.querySelector('.lock').addEventListener('click', ev => { ev.stopPropagation(); layer.locked = !layer.locked; commit() })
@@ -2444,6 +2459,7 @@ function renderLayers() {
     make('layerDuplicate', 'duplicate', 'Duplicate layer', duplicateLayer)
     make('layerGroup', 'folder', 'Group layer (or ungroup a group)', groupLayer)
     make('layerMerge', 'merge', 'Merge down', mergeDown)
+    make('layerTurn', 'turn', 'The Turn: turned copies of this layer\'s design (Shift+T)', () => turn.start())
     make('layerUp', 'up', 'Move layer up', () => moveLayer(1))
     make('layerDown', 'down', 'Move layer down', () => moveLayer(-1))
     make('layerDelete', 'trash', 'Delete layer', deleteLayer)
@@ -2648,6 +2664,7 @@ function say(text) { $('status').textContent = text }
 function refreshStatus() {
   if (is3d) return
   if (ft.active) ftDraw()
+  turn.redraw()
   $('zoomLabel').textContent = `${Math.round(view.zoom * 100)}%`
   const a = exportArea()
   $('sizeLabel').textContent = doc.scope ? `Scope ${a.w} × ${a.h} px`
@@ -2956,6 +2973,7 @@ async function set3D(on) {
   if (on) {
     finishPen()
     if (ft.active) ftCommit()
+    if (turn.active) turn.apply()
     if (state.tool === 'hover') tools.hover.stop()
     say('Loading 3D…')
     try {
@@ -3029,6 +3047,7 @@ layout = setupLayout({
       { head: 'Sheet' },
       { id: 'more-new', label: 'New sheet', fn: () => $('newSheet').click() },
       { id: 'more-cleanse', label: 'Cleanse: wipe everything drawn (Ctrl/Cmd+E)', fn: () => cleanse() },
+      { id: 'more-turn', label: 'The Turn: turned, layered copies (Shift+T)', fn: () => turn.start() },
       ...(hasCleansed() ? [{ id: 'more-bring-back', label: 'Bring back the cleansed sheet', fn: bringBackCleansed }] : []),
       { id: 'more-sheet', label: 'Sheet (1200 × 1600 px)', checked: doc.mode === 'sheet', fn: () => setMode('sheet') },
       { id: 'more-infinite', label: 'Infinite canvas', checked: doc.mode === 'infinite', fn: () => setMode('infinite') },
@@ -3079,7 +3098,7 @@ function start() {
 let stampCount = 0
 
 // For the test page and for automated checks.
-window.drampt = { exportAs, sheetToPdf: () => toPdf(), toSvg, fx, toPngBlob, hasContent, setTool, state, doc, project, say, commit, undo, redo, exportArea,
+window.drampt = { exportAs, sheetToPdf: () => toPdf(), toSvg, fx, turn: () => turn, toPngBlob, hasContent, setTool, state, doc, project, say, commit, undo, redo, exportArea,
   layer: () => activeLayer, set3D, is3d: () => is3d, select: items => select(items),
   spineInfo: () => spineEdit && { points: spineEdit.proxy.segments.length, anchors: spineEdit.proxy.segments.map(sg => [sg.point.x, sg.point.y]) },
   pointsOfSelected: () => directPath ? pathPoints(topItem(directPath)) : 0,

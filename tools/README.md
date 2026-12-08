@@ -57,6 +57,10 @@ node tools/e2e/touchpad.js /path/to/out
 ```
 
 ```bash
+node tools/e2e/turn.js /path/to/out
+```
+
+```bash
 node tools/e2e/sets-camera.js /path/to/out
 ```
 
