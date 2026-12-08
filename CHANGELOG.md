@@ -5,10 +5,11 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-08
 
 ### Added
+- [Claude] Plan for **The Turn** (`docs/PLAN-turn.md`, four decisions for Adam): Shift+T duplicates the design onto new layers and turns each copy around a pivot in the scope (angle, copies, Full circle, fade, scale, hue, blend, clip to scope), for layered rosettes and spirals; Live copies follow the motif as you draw; planned as 0.13.0.
 - [Claude] Plan for **Touchpad mode** (`docs/PLAN-touchpad-mode.md`, five decisions for Adam): Ctrl/Cmd+B turns it on; the current brush draws as soon as the cursor is on the canvas, with no button held; Enter (or a click) freezes and resumes; each run of ink is one undoable stroke; guards against drawing on the way to a toolbar; a Steady stabiliser for fingers; works with the Eraser too. Planned for 0.12.0 with Cleanse and the brush wheel.
 
 ### Improved
-- [Claude] Roadmap: 0.12.0 now holds Cleanse, the brush wheel and Touchpad mode.
+- [Claude] Roadmap: 0.12.0 now holds Cleanse, the brush wheel and Touchpad mode; The Turn follows as 0.13.0, before tablet and phone (1.0).
 
 ## 2026-12-02
 

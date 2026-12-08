@@ -14,6 +14,7 @@ What's done, what's next, and in what order. Each step has its own plan in this 
 | 0.10.0 | **Lite interface**, the default: the canvas fills the window; tools, options (at the bottom) and panels float as pills and cards; Focus mode; Full layout one click away | [PLAN-lite-interface.md](PLAN-lite-interface.md) | ✅ Built |
 | 0.11.0 | **Effects and enhancements**, built into the brushes: drop shadow, glow, echo, grain, outline, gradient; on a brush, a stroke or a layer; effect brushes (Glow pen, Neon tube, Shadow marker, Grain pencil, Spray, Echo brush); Adjust for pictures | [PLAN-effects-brushes.md](PLAN-effects-brushes.md) | ✅ Built (moved ahead of tablet and phone by the owner; planned as 1.1) |
 | 0.12.0 | **Cleanse** (Ctrl/Cmd+E wipes the whole canvas or 3D scene, undoable), the **brush wheel** (hold a key: every brush in a ring around the cursor; move to choose) and **Touchpad mode** (Ctrl/Cmd+B: the brush draws as soon as the cursor is on the canvas, no button; Enter freezes and resumes) | [PLAN-cleanse-and-brush-wheel.md](PLAN-cleanse-and-brush-wheel.md), [PLAN-touchpad-mode.md](PLAN-touchpad-mode.md) | 📝 Planned: **next** |
+| 0.13.0 | **The Turn** (Shift+T): duplicates the design onto new layers and turns each copy around a pivot in the scope, with fade, scale, hue and blend per copy, for layered rosettes, spirals and prints; Live copies follow the motif as you draw | [PLAN-turn.md](PLAN-turn.md) | 📝 Planned: after 0.12.0 |
 | 1.0 | Tablet and phone layouts on the Lite interface, Pencil and touch gestures, on-screen controls for every shortcut | [PLAN-mobile-tablet.md](PLAN-mobile-tablet.md) | 📝 Planned: after 0.12.0 (the Effects card and the brush wheel get touch versions) |
 
 ## Order and why
@@ -29,6 +30,7 @@ What's done, what's next, and in what order. Each step has its own plan in this 
 - **0.8.0:** none blocking. "Bake relief to surface" (for 3D printing) is phase 2, not built yet.
 - **0.11.0 (effects):** decided by the owner: grain as vector dots, layer effects as one piece, blurs in the PDF as a picture, effects before tablet and phone.
 - **0.12.0 (cleanse, brush wheel, touchpad mode):** see each plan's ◆.
+- **0.13.0 (The Turn):** what turns, clip to scope, Live or plain copies, the shortcut (see the plan's ◆).
 - **0.10.0 (Lite):** decided: Lite is the default, tool options at the bottom, the tool column as in the mockup.
 - **1.0:** whether to add drawing on an iPad and sending straight into the computer's project over Wi-Fi (opens the server to the local network; off by default; needs a clear yes; the same yes would let a VR headset open the 3D studio).
 - **0.9.0 (sets, camera, video):** decided: built now, drampt's own MP4 writer, Send saves videos, no watermark.
