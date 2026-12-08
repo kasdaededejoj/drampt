@@ -203,6 +203,7 @@ studio3d_bundle = "window.drampt3dModule = (() => {\nconst __m = {};\n" + "".joi
 studio3d_bundle = studio3d_bundle.replace("</script", "<\\/script")
 
 page = f"""<title>drampt sketchpad</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 {css}{extra_css}
 </style>

@@ -319,7 +319,7 @@ export function mount(ctx) {
   const wrap = $('stageWrap')
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, document.body.classList.contains('phone') ? 1.5 : 2))   // (a phone: less to draw, cooler)
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 0.85
   renderer.shadowMap.enabled = true
@@ -834,13 +834,38 @@ export function mount(ctx) {
     downAt = ev.button === 0 && !gizmo.dragging && gizmo.axis === null && !edit?.active ? { x: ev.clientX, y: ev.clientY } : null
   })
   // Double-click an object to shape it (Edit mode); inside Edit mode the editor decides.
-  canvas.addEventListener('dblclick', ev => {
+  function doubleClick(ev) {
     if (edit.dblclick(ev)) return
     if (['orbit', 'pan', 'dolly'].includes(tool)) return
     const id = pickAt(ev)
     if (id && descs.find(d => d.id === id)?.type === 'camera') cameraTools.look(id)
     else if (id) edit.enter(id)
+  }
+  // Touch: a double tap is the double-click (not every touch browser sends one); two fingers
+  // tapped undo, three redo.
+  let lastTap = null, tapDone = 0, taps = null
+  const fingers = new Map()
+  canvas.addEventListener('dblclick', ev => { if (performance.now() - tapDone > 600) doubleClick(ev) })
+  canvas.addEventListener('pointerdown', ev => {
+    if (ev.pointerType !== 'touch') return
+    fingers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY })
+    taps = { n: Math.max(fingers.size, taps?.n || 0), t: taps?.t ?? performance.now(), moved: !!taps?.moved }
   })
+  canvas.addEventListener('pointermove', ev => {
+    const f = fingers.get(ev.pointerId)
+    if (f && taps && Math.hypot(ev.clientX - f.x, ev.clientY - f.y) > 10) taps.moved = true
+  })
+  const fingerUp = ev => {
+    if (!fingers.delete(ev.pointerId) || fingers.size) return
+    const t = taps; taps = null
+    const quick = t && !t.moved && performance.now() - t.t < 350
+    if (quick && t.n >= 2) { t.n === 2 ? undo() : redo(); ctx.say(t.n === 2 ? 'Undone.' : 'Redone.'); lastTap = null; return }
+    if (!quick || t.n !== 1 || ev.type === 'pointercancel') { lastTap = null; return }
+    const now = performance.now()
+    if (lastTap && now - lastTap.t < 350 && Math.hypot(ev.clientX - lastTap.x, ev.clientY - lastTap.y) < 30) { lastTap = null; tapDone = now; doubleClick(ev) }
+    else lastTap = { t: now, x: ev.clientX, y: ev.clientY }
+  }
+  canvas.addEventListener('pointerup', fingerUp); canvas.addEventListener('pointercancel', fingerUp)
   function pickAt(ev) {
     const r = canvas.getBoundingClientRect()
     raycaster.setFromCamera(new THREE.Vector2((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1), camera)
@@ -1583,6 +1608,6 @@ export function mount(ctx) {
     edit: () => edit, cameraTools: () => cameraTools, addCamera, addModel, exportFile, importFile, relief, groupSelected, rebuildAll, commit, isolate: id => isolate(descs.find(d => d.id === id)), moveToFolder }
 
   return { show, hide, resize, renderTools, renderOptions, keydown, keyup, setColor, pasteImage, toPngBlob, toSvg, toGlb, hasContent, placeFrame,
-    cleanse, bringBackCleansed, hasCleansed, get cleansing() { return cleansing },
+    cleanse, bringBackCleansed, hasCleansed, get cleansing() { return cleansing }, undo, redo,
     exportFile, importPicker }
 }

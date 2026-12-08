@@ -1,6 +1,16 @@
 # Plan: drampt on tablet and phone (1.0), on the Lite layout
 
-Status: **proposed, waiting for the owner's approval** (rewritten 2026-12-08 on the Lite layout; the first version predated it). Six decisions are marked ◆, each with a recommendation. Ships as **1.0**. Written to be executed by a Claude session from this file and the code alone. Read `CLAUDE.md` first: screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small.
+Status: **built as 1.0.0** (2026-12-08), every recommendation taken: layout by input and width (◆1); pencil draws, fingers navigate, automatic after the first pencil stroke, with ⋯ → Fingers draw too (◆2); the phone dock (◆3); hold the Brush button for the wheel (◆4); ↶ ↷ plus two- and three-finger taps (◆5); the full 3D studio on phones (◆6). Test: `tools/e2e/tablet-phone.js` (56 checks, iPad and iPhone profiles, real and synthetic touches).
+
+**How the build differs:**
+- **The phone's options row** holds every option and scrolls sideways (as the tablet's does) instead of one setting plus a sheet with the rest; the Turn bar and Free Transform bar scroll the same way.
+- **Focus** comes back with a tap on its chip, not a two-finger long press.
+- **A touch beside a sheet** closes it and draws nothing, as well as the swipe down.
+- **Copy PNG / Copy SVG** are in ⋯ on phones only (tablets keep Copy ▾); Import and Take a photo are in ⋯ on every touch screen.
+- **Left for later:** the Shots strip and Video panel as full-width sheets on phones (they keep their Lite place, full width), and a soft fade at the end of the scrolling options bar.
+- **Not tested on real hardware here:** the gestures are checked with Playwright's iPad and iPhone profiles and Chrome's touch events; Safari on a real iPad may still need small fixes.
+
+Six decisions are marked ◆, each with a recommendation. Ships as **1.0**. Written to be executed by a Claude session from this file and the code alone. Read `CLAUDE.md` first: screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small.
 
 ## The ask
 

@@ -14,6 +14,13 @@ Draw beside the chat in Claude Code and send your work to Claude as visual refer
 - **While your pen is down,** everything steps back.
 - **Tab hides it all** (Focus; in 3D Shift+Tab, since Tab opens Edit mode).
 
+**On a tablet or phone** (1.0): touch screens get Lite with finger-sized buttons, **↶ ↷** in the top pill and an options bar that scrolls sideways. On a phone (under 700 px) the tools become a **dock along the bottom**, the options sit in one row above it, Colour, Layers and Effects open as **bottom sheets** (swipe down, or touch beside one, to close), and **Send** opens a sheet with the note.
+- **Pencil draws, fingers navigate:** until a pencil is used, a finger draws; after the first pencil stroke one finger pans, and a palm resting while the pencil draws is ignored. **⋯ → Fingers draw too** switches it.
+- **Two fingers** pinch to zoom and drag to pan; a **two-finger tap undoes**, a **three-finger tap redoes**; **touch and hold** picks the colour under the finger.
+- **Hold the Brush button** for the brush wheel; drag toward a brush and lift.
+- Buttons stand in for keys: **⟋ Straight** (Shift) in the Brush and Eraser options, **🗑 Delete** in Move and Direct Selection, **↶ Point** and **✓ Done** for the Pen, **Free proportions** and **From centre** in Free Transform; **⋯ → Import an image** and **Take a photo** (fabric swatches). Touchpad mode shows once a hovering pencil is seen.
+- **3D:** a double tap edits a piece, two- and three-finger taps undo and redo, and walking shows an on-screen stick.
+
 **⋯ → Full layout** gives the Photoshop and Illustrator frame instead: tools on the left, options along the top, Colour, Layers and Effects panels on the right. Its **Lite** button switches back. drampt remembers your choice.
 
 ## Tools

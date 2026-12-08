@@ -516,6 +516,29 @@ export function createCameraTools(api) {
 
   // ---- Walk mode: W/A/S/D at eye height, the mouse looks around (` to start, Esc to stop)
   const keysDown = new Set()
+  // (touch) an on-screen stick moves; a drag on the view looks round
+  const stick = { x: 0, y: 0, el: null }
+  function showStick() {
+    if (!matchMedia('(pointer: coarse)').matches || stick.el) return
+    const el = stick.el = document.createElement('div')
+    el.className = 'walkstick'; el.id = 'walkStick'; el.setAttribute('aria-label', 'Walk: drag to move')
+    el.innerHTML = '<span class="knob"></span>'
+    document.body.appendChild(el)
+    const knob = el.firstChild
+    let id = null
+    const at = ev => {
+      const r = el.getBoundingClientRect(), R = r.width / 2
+      let dx = ev.clientX - r.left - R, dy = ev.clientY - r.top - R
+      const d = Math.hypot(dx, dy); if (d > R) { dx *= R / d; dy *= R / d }
+      stick.x = dx / R; stick.y = dy / R
+      knob.style.transform = `translate(${dx}px, ${dy}px)`
+    }
+    el.addEventListener('pointerdown', ev => { ev.stopPropagation(); id = ev.pointerId; try { el.setPointerCapture(id) } catch (_) { /* gone already */ } at(ev) })
+    el.addEventListener('pointermove', ev => { if (ev.pointerId === id) at(ev) })
+    const off = () => { id = null; stick.x = stick.y = 0; knob.style.transform = '' }
+    el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off)
+  }
+  function hideStick() { stick.el?.remove(); stick.el = null; stick.x = stick.y = 0 }
   function walkTarget() { return persp.position.clone().add(new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(walking.pitch, walking.yaw, 0, 'YXZ')).multiplyScalar(200)) }
   function startWalk() {
     if (lookId) unlook()
@@ -533,20 +556,23 @@ export function createCameraTools(api) {
       if (keysDown.has('s') || keysDown.has('arrowdown')) move.sub(fwd)
       if (keysDown.has('d') || keysDown.has('arrowright')) move.add(right)
       if (keysDown.has('a') || keysDown.has('arrowleft')) move.sub(right)
-      if (move.lengthSq()) { persp.position.addScaledVector(move.normalize(), speed); api.invalidate() }
+      if (stick.x || stick.y) move.addScaledVector(fwd, -stick.y).addScaledVector(right, stick.x)
+      if (move.lengthSq()) { persp.position.addScaledVector(move.clampLength(0, 1), speed); api.invalidate() }
       persp.position.y = api.eyeHeight()
       persp.rotation.set(walking.pitch, walking.yaw, 0, 'YXZ')
       walking.raf = requestAnimationFrame(step)
     }
     walking.raf = requestAnimationFrame(step)
+    showStick()
     try { canvas.requestPointerLock?.()?.catch?.(() => {}) } catch (_) { /* drag to look instead */ }
-    api.say('Walk: W/A/S/D to move (Shift faster), the mouse looks around (or drag). Esc stops. ＋ Shot keeps the view for a selected camera.')
+    api.say(stick.el ? 'Walk: the stick moves you, a drag on the view looks round. Another tool stops. ＋ Shot keeps the view for a selected camera.'
+      : 'Walk: W/A/S/D to move (Shift faster), the mouse looks around (or drag). Esc stops. ＋ Shot keeps the view for a selected camera.')
     api.invalidate(); refresh()
   }
   function stopWalk() {
     if (!walking) return
     cancelAnimationFrame(walking.raf)
-    controls.target.copy(walkTarget()); walking = null; keysDown.clear()
+    controls.target.copy(walkTarget()); walking = null; keysDown.clear(); hideStick()
     if (document.pointerLockElement === canvas) document.exitPointerLock()
     controls.enabled = true; controls.update(); api.invalidate()
   }
@@ -582,7 +608,7 @@ export function createCameraTools(api) {
   const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 
   return {
-    look, unlook, get looking() { return lookId }, get walking() { return !!walking }, get playing() { return !!playing },
+    look, unlook, get looking() { return lookId }, get walking() { return !!walking }, stick, get playing() { return !!playing },
     startWalk, stopWalk, renderView, fitView, refresh, renderProperties, keydown, keyup, openVideo, record, preview, stopPreview,
     addShot, applyMove, jumpTo, viewMoved, viewCam,
   }

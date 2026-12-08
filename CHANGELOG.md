@@ -5,6 +5,12 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-08
 
 ### Added
+- [Claude] drampt 1.0.0, **tablet and phone on the Lite layout** (every recommendation taken):
+  - **Layouts by input and width:** a touch screen gets Lite with 46 px tools, ↶ ↷ in the top pill and a one-row options bar that scrolls; a phone (under 700 px) gets a dock along the bottom, the options row above it, Colour, Layers and Effects as bottom sheets (swipe down or touch beside to close), and a Send sheet with the note; safe areas for the notch and home bar.
+  - **Pencil draws, fingers navigate:** automatic after the first pencil stroke (⋯ → Fingers draw too switches it); two-finger pinch and pan; two-finger tap undoes, three-finger tap redoes; touch and hold picks a colour; a palm resting while the pencil draws is ignored.
+  - **Touch for every shortcut:** hold the Brush button for the brush wheel; ⟋ Straight; 🗑 Delete; ↶ Point and ✓ Done for the Pen; Free proportions and From centre in Free Transform; ⋯ → Import an image and Take a photo; Touchpad mode shows once a hovering pencil is seen; larger handles; a tap stops a Cleanse.
+  - **3D on touch:** double tap to edit, two- and three-finger taps, an on-screen walk stick, 1.5× pixels on phones.
+  - New test `tools/e2e/tablet-phone.js` (56 checks).
 - [Claude] **The tablet and phone plan (1.0), rewritten on the Lite layout** (`docs/PLAN-mobile-tablet.md`, six decisions for Adam): touch-sized Lite on tablets with ↶ ↷ and a one-row options bar; a dock, a slim options row and bottom sheets on phones; pencil draws and fingers navigate; pinch, two- and three-finger taps; a touch control for every shortcut (the brush wheel from the Brush button, Cleanse, the Turn, Touchpad mode with a hovering pencil); 3D on touch. Measured what breaks today on iPad and iPhone; mockups from the real page.
 - [Claude] drampt 0.13.0, **The Turn** (Shift+T; every recommendation taken): turned, layered copies of a design around a pivot in the scope: drag to turn (Shift 15°, arrows 1°), Copies, Full circle, Fade, Scale each, Hue each, Blend, **Kaleidoscope** (every other copy mirrored), Clip to scope (kept in SVG and PDF); the copies are layers in a "Turn of" group; **Live** copies follow the original and are made again after each change (left out of undo snapshots and the autosave), Detach makes them ordinary layers; effects keep their light. New `sketchpad/turn.js`, test `tools/e2e/turn.js` (25). The PDF export learned clip paths.
 - [Claude] drampt 0.12.0 (every recommendation taken):
@@ -18,6 +24,10 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 - [Claude] Plan for **Touchpad mode** (`docs/PLAN-touchpad-mode.md`, five decisions for Adam): Ctrl/Cmd+B turns it on; the current brush draws as soon as the cursor is on the canvas, with no button held; Enter (or a click) freezes and resumes; each run of ink is one undoable stroke; guards against drawing on the way to a toolbar; a Steady stabiliser for fingers; works with the Eraser too. Planned for 0.12.0 with Cleanse and the brush wheel.
 
 ### Improved
+- [Claude] Lite's Colour, Layers and Effects cards open again in windows narrower than 760 px (an older Full-layout rule hid them).
+- [Claude] The brush wheel lights nothing until the pointer moves, so letting go where it opened keeps the brush.
+- [Claude] Roadmap: 1.0 built.
+- [Claude] The one-file test page sets the phone viewport, so phones get the phone layout there too.
 - [Claude] Roadmap: 0.13.0 built; tablet and phone (1.0) is next, its plan now rewritten on the Lite layout.
 - [Claude] Hover Draw became Touchpad mode: it draws with the current Brush (no separate brush), starts by itself, and Enter or a click freezes it; `tools/e2e/brushes.js` follows the new rules.
 - [Claude] Roadmap: 0.12.0 built; The Turn (0.13.0) is next.

@@ -346,7 +346,7 @@ body.lite #panels { display: none; }
 body.lite.card-open #panels { display: flex; position: fixed; z-index: 11; right: 62px; top: 64px; width: min(290px, calc(100vw - 90px)); max-height: calc(100vh - 150px);
   background: var(--glass); backdrop-filter: blur(14px); border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 10px 34px rgba(0, 0, 0, .45); overflow: auto; }
 body.lite.card-open #panels .panel { border-bottom: 0; }
-body.lite.card-color #panels > section:not(:first-child), body.lite.card-main #panels > section:first-child { display: none; }
+body.lite.card-color #panels > section:not(:first-of-type), body.lite.card-main #panels > section:first-of-type { display: none; }
 body.lite.card-main #panelFx, body.lite.card-fx #panels > section:not(#panelFx) { display: none; }
 body.lite.card-fx #panelFx { max-height: none; overflow: visible; }
 body.lite .rail button.fx { font: italic 600 14px/1 Georgia, "Times New Roman", serif; color: #dccdff; }
@@ -373,3 +373,74 @@ body.lite.focus .focuschip { display: block; position: fixed; z-index: 10; right
   body.lite #options { max-width: calc(100vw - 24px); bottom: 56px; }
   body.lite .zoomchip { bottom: 12px; }
 }
+
+/* ---- 1.0: touch screens (body.touch) and phones (body.phone), set by layout.js ---- */
+button, select, input, label { touch-action: manipulation; }
+html, body { overscroll-behavior: none; -webkit-touch-callout: none; }
+.undo { display: none; }
+body.lite.touch .lpill .undo { display: inline-grid; place-items: center; width: 42px; height: 40px; padding: 0; color: var(--text); }
+.undo svg { width: 22px; height: 22px; }
+/* finger-sized: 44 px and up */
+body.touch.lite #tools button, body.touch.lite .rail button { width: 46px; height: 46px; }
+body.touch.lite #tools button svg { width: 24px; height: 24px; }
+body.touch.lite .lpill button, body.touch.lite .lpill .seg button { min-height: 40px; padding: 6px 14px; }
+body.touch.lite .lpill .more { padding: 6px 12px; }
+body.touch #options button, body.touch #options select, body.touch #options input:not([type="range"]) { min-height: 40px; }
+body.touch #options input[type="range"], body.touch .fx-prop input[type="range"], body.touch #layerOpacity input[type="range"] { height: 30px; }
+body.touch #layerList li { min-height: 46px; }
+body.touch #layerList li button { width: 34px; height: 34px; }
+body.touch .menu button { padding: 12px 14px; }
+body.touch .fx-head { min-height: 44px; }
+body.touch .swatches button { min-height: 26px; }
+/* the options bar stays one row and scrolls sideways */
+body.touch.lite #options { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; max-width: calc(100vw - 24px); scrollbar-width: none; }
+body.touch.lite #options::-webkit-scrollbar { display: none; }
+body.touch.lite #options > * { flex: 0 0 auto; }
+body.touch.lite .zoomchip { bottom: calc(var(--opt-h, 44px) + 24px); }
+body.touch.lite .toast { bottom: calc(var(--opt-h, 44px) + 64px); }
+/* Touchpad mode needs something that hovers: hidden on touch until a hovering pencil is seen */
+body.touch:not(.hover-seen) #tool-hover { display: none !important; }
+
+/* safe areas (notch, home bar, rounded corners) */
+body.lite .tl { top: calc(12px + env(safe-area-inset-top)); left: calc(12px + env(safe-area-inset-left)); }
+body.lite .tr { top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); }
+
+/* phones: a dock along the bottom, a slim options row above it, cards as bottom sheets */
+body.phone .lpill .mark, body.phone .lpill.tr #note, body.phone #copyMenuBtn, body.phone .zoomchip { display: none !important; }
+body.phone.lite #tools { top: auto; bottom: calc(10px + env(safe-area-inset-bottom)); left: 10px; right: 118px; transform: none; max-height: none;
+  flex-direction: row; align-items: center; overflow-x: auto; overflow-y: hidden; padding: 6px 8px; scrollbar-width: none; }
+body.phone.lite #tools::-webkit-scrollbar { display: none; }
+body.phone.lite #tools > * { flex: 0 0 auto; }
+body.phone.lite #tools .divider { width: 1px; height: 28px; margin: 0 4px; }
+body.phone.lite #tools .chip { margin: 0 4px; }
+body.phone.lite .rail { top: auto; bottom: calc(10px + env(safe-area-inset-bottom)); right: 10px; transform: none; flex-direction: row; padding: 6px; gap: 2px; }
+body.phone.lite .rail button { width: 46px; height: 46px; }
+body.phone.lite .rail #railColor { display: none; }      /* (the colour chip is in the dock) */
+body.phone.lite #options { left: 10px; right: 10px; transform: none; width: auto; max-width: none; bottom: calc(76px + env(safe-area-inset-bottom)); padding: 6px 10px; }
+body.phone.lite .toast { bottom: calc(var(--opt-h, 44px) + 92px); max-width: calc(100vw - 24px); border-radius: 14px; }
+body.phone.lite.card-open #panels { left: 0; right: 0; top: auto; bottom: 0; width: 100%; max-height: 72vh; border-radius: 18px 18px 0 0;
+  padding-bottom: env(safe-area-inset-bottom); transition: transform .15s; z-index: 15; }
+#panels > .grab { display: none; }
+body.phone.lite.card-open #panels > .grab { display: block; flex: 0 0 auto; width: 100%; height: 26px; background: linear-gradient(#555, #555) center 12px / 44px 5px no-repeat; touch-action: none; cursor: grab; }   /* (a pull-down handle: no scrolling)*/
+body.phone.lite #shots { left: 0; right: 0; transform: none; max-width: none; bottom: calc(var(--opt-h, 44px) + 84px); border-radius: 14px; margin: 0 8px; flex-wrap: nowrap; overflow-x: auto; }
+body.phone .ask { max-width: calc(100vw - 20px); width: calc(100vw - 20px); }
+body.phone .menu { min-width: 0; max-width: calc(100vw - 20px); }
+.sendsheet { display: none; }
+body.phone .sendsheet:not([hidden]) { display: grid; gap: 10px; position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; padding: 10px 16px calc(18px + env(safe-area-inset-bottom));
+  background: #1f1f1f; border-top: 1px solid var(--edge); border-radius: 18px 18px 0 0; box-shadow: 0 -10px 34px rgba(0, 0, 0, .5); }
+.sendsheet .grab { width: 44px; height: 5px; border-radius: 3px; background: #555; margin: 0 auto; }
+.sendsheet label { color: var(--dim); }
+.sendsheet textarea { font: 15px var(--font); background: var(--well); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; resize: none; }
+.sendsheet .row { display: flex; gap: 10px; justify-content: flex-end; }
+.sendsheet .row button { min-height: 44px; padding: 0 18px; }
+/* the 3D walk stick (touch) */
+.walkstick { position: fixed; z-index: 6; left: 24px; bottom: calc(var(--opt-h, 44px) + 40px); width: 120px; height: 120px; border-radius: 50%;
+  background: rgba(34, 34, 34, .6); border: 1px solid rgba(255, 255, 255, .15); touch-action: none; }
+.walkstick .knob { position: absolute; left: 40px; top: 40px; width: 40px; height: 40px; border-radius: 50%; background: rgba(255, 255, 255, .8); }
+
+/* 1.0: the brush wheel fits a phone */
+body.phone #brushWheel { transform: scale(.86); }
+body.phone .walkstick { bottom: calc(var(--opt-h, 44px) + 120px); }
+body.touch #tool-brush { touch-action: none; }     /* (hold it for the wheel: no scroll steals the drag) */
+/* (beats the narrow-window rule that hides the Full layout's panels) */
+@media (max-width: 760px) { body.lite.card-open #app #panels { display: flex; } }

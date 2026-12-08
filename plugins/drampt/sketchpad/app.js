@@ -39,7 +39,9 @@ const state = {
   recent: [],
   brush: { preset: 'round', pressure: true },
   touchpad: { steady: 12, pressure: false, start: 'settle', trim: true, erase: false },
-  penSeen: false,          // a stylus has been used here: Pressure feel shows in the options
+  penSeen: false,
+  straight: false,         // (touch) strokes keep straight, as Shift does
+  fingers: 'auto',         // (touch) 'auto': once a pencil is used fingers navigate; 'draw'; 'navigate'          // a stylus has been used here: Pressure feel shows in the options
   presets: JSON.parse(JSON.stringify(PRESETS)),   // each preset keeps its own settings
   eraser: { size: 30, mode: 'area', pressure: true },
   stitchPath: { distance: 6, side: 1 },
@@ -60,7 +62,7 @@ function saveBrushesNow() {
   const mine = Object.fromEntries(Object.entries(PRESETS).filter(([, v]) => v.mine))
   try {
     localStorage.setItem(BRUSH_KEY, JSON.stringify({ presets: state.presets, mine, brush: state.brush,
-      eraser: state.eraser, pen: state.pen, touchpad: state.touchpad, penSeen: state.penSeen, color: state.color, recent: state.recent }))
+      eraser: state.eraser, pen: state.pen, touchpad: state.touchpad, penSeen: state.penSeen, fingers: state.fingers, color: state.color, recent: state.recent }))
   } catch (_) { /* full or blocked: fine */ }
 }
 const saveBrushes = () => { clearTimeout(brushTimer); brushTimer = setTimeout(saveBrushesNow, 300) }
@@ -78,6 +80,7 @@ function loadBrushes() {
   for (const k of ['eraser', 'pen', 'touchpad']) if (saved[k]) Object.assign(state[k], saved[k])
   if (typeof saved.color === 'string') state.color = saved.color
   state.penSeen = !!saved.penSeen
+  if (['auto', 'draw', 'navigate'].includes(saved.fingers)) state.fingers = saved.fingers
   if (Array.isArray(saved.recent)) state.recent = saved.recent.slice(0, 10)
 }
 loadBrushes()
@@ -97,7 +100,7 @@ const currentAxis = () => doc.scope ? doc.scope.x + doc.scope.w / 2 : SHEET.w / 
 
 paper.setup($('stage'))
 fx.install()      // effects: blur parts, grain dots, layer styles, adjusted pictures (fx.js)
-paper.settings.handleSize = 7
+paper.settings.handleSize = matchMedia('(pointer: coarse)').matches ? 12 : 7   // (touch: easier to hit)
 paper.settings.hitTolerance = 4
 const project = paper.project
 
@@ -500,6 +503,7 @@ function strokeSession(layer, presetName, isPen, pressureOn = state.brush.pressu
       render(false)
     },
     drop(n) { if (n > 0) pts.splice(-n) },        // Touchpad mode: take back a dash off the canvas
+    cancel() { live?.remove(); liveTwin?.remove(); live = liveTwin = null },     // a second finger landed: no stroke
     finish() { render(true); return live !== null },
   }
 }
@@ -548,7 +552,7 @@ tools.brush = (() => {
     get lastEnd() { return lastEnd },
     down(e) {
       const layer = editableLayer(); if (!layer) return
-      if (e.shift) { pending = e; return }
+      if (e.shift || state.straight) { pending = e; return }      // (Straight: the touch screen's Shift)
       session = strokeSession(layer, state.brush.preset, e.isPen)
       session.add(e.samples)
     },
@@ -561,6 +565,7 @@ tools.brush = (() => {
       }
       session?.add(lock ? lock(e.samples) : e.samples)
     },
+    cancel() { session?.cancel(); session = null; pending = null; lock = null },
     up() {
       if (pending) {
         const p = pending; pending = null
@@ -787,6 +792,7 @@ tools.eraser = (() => {
   }
   return {
     cursor: 'none',
+    cancel() { preview?.remove(); preview = null; points = null; pending = null; lock = null; target = null },
     down(e) {
       layer = editableLayer(); if (!layer) return
       isPen = e.isPen
@@ -795,7 +801,7 @@ tools.eraser = (() => {
         target = pathTarget(e.point)
         if (!target) { say('Start on a line to erase part of it.'); layer = null; return }
       }
-      if (e.shift) { pending = e; return }
+      if (e.shift || state.straight) { pending = e; return }
       points = e.samples.slice(); showPreview()
     },
     drag(e) {
@@ -913,6 +919,17 @@ tools.pen = (() => {
   }
 })()
 function finishPen() { tools.pen.finish() }
+// Delete (the key, or 🗑 on a touch screen): the picked strokes, a picked point, or the scope.
+function removePicked() {
+  if (ft.active) return
+  if (state.tool === 'scope') { clearScope(); renderOptions(); return }
+  if (state.tool === 'pen' && tools.pen.drawing) { tools.pen.undoPoint(); return }
+  if (tools.move.remove()) return
+  if (state.tool === 'direct' && tools.direct.removePoint()) return
+  tools.direct.remove()
+}
+const touchLite = () => !!layout?.touch && document.body.classList.contains('lite')
+
 
 // ---- Direct Selection --------------------------------------------------------------------
 // Drag points and handles. A brush stroke shows its spine (its few core points) instead
@@ -1471,7 +1488,71 @@ function sizeDragEnd(cancel) {
 
 stage.addEventListener('contextmenu', ev => ev.preventDefault())
 
+// ---- touch (1.0): a pencil draws; fingers navigate once a pencil has been used -------------------
+// Two fingers pinch to zoom and drag to pan, and a pan or zoom never draws. A two-finger tap
+// undoes, a three-finger tap redoes. With a pencil in use, one finger pans, a touch and hold picks
+// a colour, and a palm resting while the pencil draws is ignored (⋯ → Fingers draw too switches it).
+const touch = { pts: new Map(), pinch: null, tap: null, pan: null, hold: 0, pen: false }
+const fingersNavigate = () => state.fingers === 'navigate' || (state.fingers === 'auto' && state.penSeen)
+const viewPointOf = (x, y) => { const r = stage.getBoundingClientRect(); return new paper.Point(x - r.left, y - r.top) }
+function cancelStroke() { if (!pointerDown) return; pointerDown = false; activeTool().cancel?.(); document.body.classList.remove('drawing') }
+function touchMid() { const p = [...touch.pts.values()]; return { mid: viewPointOf((p[0].x + p[1].x) / 2, (p[0].y + p[1].y) / 2), dist: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) } }
+function touchDown(ev) {                         // true: the touch is handled here, not by the tool
+  if (ev.pointerType === 'pen') { touch.pen = true; return false }
+  if (ev.pointerType !== 'touch') return false
+  if (touch.pen) return true                     // a palm while the pencil draws
+  touch.pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY })
+  capture(ev)
+  const n = touch.pts.size
+  touch.tap = { count: Math.max(n, touch.tap?.count || 0), time: touch.tap?.time ?? performance.now(), moved: !!touch.tap?.moved }
+  if (n >= 2) {
+    cancelStroke(); clearTimeout(touch.hold); touch.pan = null
+    const { mid, dist } = touchMid()
+    touch.pinch = { dist, zoom: view.zoom, anchor: view.viewToProject(mid) }
+    return true
+  }
+  if (fingersNavigate()) {
+    touch.pan = { x: ev.clientX, y: ev.clientY }
+    const e = toEvent(ev)
+    touch.hold = setTimeout(() => { if (touch.pan && !touch.tap?.moved) { tools.eyedropper.down(e); say('Colour picked.') } }, 550)
+    return true
+  }
+  return false
+}
+function touchMove(ev) {
+  if (ev.pointerType !== 'touch' || !touch.pts.has(ev.pointerId)) return false
+  const t = touch.pts.get(ev.pointerId)
+  if (Math.hypot(ev.clientX - t.x0, ev.clientY - t.y0) > 10 && touch.tap) touch.tap.moved = true
+  const dx = ev.clientX - t.x, dy = ev.clientY - t.y
+  t.x = ev.clientX; t.y = ev.clientY
+  if (touch.pinch && touch.pts.size >= 2) {
+    const { mid, dist } = touchMid()
+    view.zoom = Math.min(32, Math.max(0.05, touch.pinch.zoom * dist / (touch.pinch.dist || 1)))
+    view.center = view.center.add(touch.pinch.anchor.subtract(view.viewToProject(mid)))
+    refreshStatus(); return true
+  }
+  if (touch.pan) { view.center = view.center.subtract(new paper.Point(dx, dy).divide(view.zoom)); return true }
+  return false
+}
+function touchUp(ev) {
+  if (ev.pointerType === 'pen') { touch.pen = false; return false }
+  if (ev.pointerType !== 'touch' || !touch.pts.has(ev.pointerId)) return false
+  const navigating = !!(touch.pinch || touch.pan || touch.pts.size > 1)
+  touch.pts.delete(ev.pointerId)
+  clearTimeout(touch.hold)
+  if (touch.pts.size < 2) touch.pinch = null
+  if (touch.pts.size === 0) {
+    touch.pan = null
+    const tap = touch.tap; touch.tap = null
+    if (tap && tap.count >= 2 && !tap.moved && performance.now() - tap.time < 350) { tap.count === 2 ? undo() : redo(); say(tap.count === 2 ? 'Undone.' : 'Redone.') }
+  }
+  return navigating
+}
+
 stage.addEventListener('pointerdown', ev => {
+  if (cleansing && ev.pointerType !== 'mouse') { cancelCleanse(); return }      // (a tap stops a Cleanse)
+  if (document.body.classList.contains('phone') && document.body.classList.contains('card-open')) { layout.closeCard(); ev.stopImmediatePropagation(); return }   // (a phone: a tap beside a sheet closes it, and draws nothing)
+  if (touchDown(ev)) { ev.stopImmediatePropagation(); return }     // (navigating: the tools don't step back)
   if (sizeDrag.on) return
   if (sizeDragWanted(ev)) { ev.preventDefault(); capture(ev); sizeDragStart(ev); return }
   if (ev.button === 2 && ['brush', 'hover', 'eraser'].includes(state.tool) && !ft.active) {   // hold: the brush wheel
@@ -1487,6 +1568,8 @@ stage.addEventListener('pointerdown', ev => {
 })
 
 stage.addEventListener('pointermove', ev => {
+  if (ev.pointerType === 'pen' && !ev.buttons && !document.body.classList.contains('hover-seen')) { document.body.classList.add('hover-seen') }   // a hovering pencil: Touchpad mode can work
+  if (touchMove(ev)) return
   const e = toEvent(ev, ev.getCoalescedEvents ? ev.getCoalescedEvents() : null)
   $('cursorLabel').textContent = `X ${Math.round(e.point.x)}  Y ${Math.round(e.point.y)}`
   lastViewPoint = e.viewPoint; lastClientY = ev.clientY
@@ -1501,6 +1584,7 @@ stage.addEventListener('pointermove', ev => {
 })
 
 function endPointer(ev) {
+  if (touchUp(ev)) return
   if (wheelRight) { wheelRight = false; ev.type === 'pointercancel' ? wheel.close() : wheel.release(); return }
   if (sizeDrag.on) { sizeDragEnd(ev.type === 'pointercancel'); return }
   if (panFrom) { panFrom = null; return }
@@ -1619,16 +1703,7 @@ document.addEventListener('keydown', ev => {
     else { clearSelection(); refresh() }
     return
   }
-  if (ev.key === 'Delete' || ev.key === 'Backspace') {
-    ev.preventDefault()
-    if (ft.active) return
-    if (state.tool === 'scope') { clearScope(); renderOptions(); return }
-    if (state.tool === 'pen' && tools.pen.drawing) { tools.pen.undoPoint(); return }
-    if (tools.move.remove()) return
-    if (state.tool === 'direct' && tools.direct.removePoint()) return
-    tools.direct.remove()
-    return
-  }
+  if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); removePicked(); return }
   const arrows = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }
   if (arrows[key]) {
     const [dx, dy] = arrows[key], step = ev.shiftKey ? 10 : 1
@@ -1780,6 +1855,15 @@ document.addEventListener('paste', ev => {
   if (typing()) return
   if (SVG_TEXT.test(text)) { ev.preventDefault(); place(() => placeSvg(text)) }
 })
+
+// Import an image, or take a photo (phones: the ⋯ menu, where there is no paste or drop).
+function pickImage(camera) {
+  const input = document.createElement('input')
+  input.type = 'file'; input.accept = 'image/*,.svg'
+  if (camera) input.setAttribute('capture', 'environment')
+  input.addEventListener('change', () => { const file = input.files?.[0]; if (file) place(() => placeFile(file)) })
+  input.click()
+}
 
 const wrap = $('stageWrap')
 wrap.addEventListener('dragover', ev => { ev.preventDefault(); wrap.classList.add('dropping') })
@@ -1934,7 +2018,8 @@ function ftStart() {
     originals: items.map(it => it.clone({ insert: false })),
     p: { cx: box.center.x, cy: box.center.y, sx: 1, sy: 1, deg: 0 } })
   ftDraw(); renderOptions(); refreshCursor()
-  say('Free Transform: drag inside to move, a handle to scale (Shift: free, Alt: from centre), outside to rotate (Shift: 15°). Enter applies, Esc cancels.')
+  say(layout?.touch ? 'Free Transform: drag inside to move, a handle to scale (Free proportions and From centre are in the bar), outside to rotate. ✓ Apply or ✕ Cancel.'
+    : 'Free Transform: drag inside to move, a handle to scale (Shift: free, Alt: from centre), outside to rotate (Shift: 15°). Enter applies, Esc cancels.')
 }
 
 function ftApply() {
@@ -2000,10 +2085,10 @@ const ftTool = (() => {
         const b = ft.box, [u, v] = HANDLES[grab.index]
         const local = m0.inverted().transform(e.point)
         const handle = new paper.Point(b.x + u * b.width, b.y + v * b.height)
-        const pivot = e.alt ? b.center : new paper.Point(b.x + (1 - u) * b.width, b.y + (1 - v) * b.height)
+        const pivot = (e.alt || ft.centre) ? b.center : new paper.Point(b.x + (1 - u) * b.width, b.y + (1 - v) * b.height)
         let sx = u === 0.5 ? 1 : (local.x - pivot.x) / (handle.x - pivot.x || 1)
         let sy = v === 0.5 ? 1 : (local.y - pivot.y) / (handle.y - pivot.y || 1)
-        if (u !== 0.5 && v !== 0.5 && !e.shift) {   // corners keep proportions unless Shift
+        if (u !== 0.5 && v !== 0.5 && !e.shift && !ft.free) {   // corners keep proportions unless Shift (or Free)
           const d = handle.subtract(pivot), t = local.subtract(pivot).dot(d) / (d.dot(d) || 1)
           sx = sy = t
         }
@@ -2056,6 +2141,12 @@ function renderTransformOptions(bar) {
   add(`<button id="ft-link" class="text" aria-pressed="${ft.link}" title="Keep width and height in proportion">🔗</button>`)
     .addEventListener('click', () => { ft.link = !ft.link; renderOptions() })
   field('ft-h', 'H', '%'); field('ft-a', 'Angle', '°')
+  if (layout?.touch) {           // a touch screen has no Shift or Alt: these stand in
+    add(`<button id="ft-free" class="text" aria-pressed="${!!ft.free}" title="Corners scale width and height freely (Shift)">Free proportions</button>`)
+      .addEventListener('click', () => { ft.free = !ft.free; renderOptions() })
+    add(`<button id="ft-centre" class="text" aria-pressed="${!!ft.centre}" title="Scale from the centre (Alt)">From centre</button>`)
+      .addEventListener('click', () => { ft.centre = !ft.centre; renderOptions() })
+  }
   add('<span class="sep"></span>')
   add('<button id="ft-commit" class="text" title="Apply (Enter)">✓ Apply</button>').addEventListener('click', ftCommit)
   add('<button id="ft-cancel" class="text" title="Cancel (Esc)">✕ Cancel</button>').addEventListener('click', ftCancel)
@@ -2109,15 +2200,32 @@ function renderTools() {
     b.title = `${t.name} (${t.key.toUpperCase()})`
     b.setAttribute('aria-label', t.name)
     b.setAttribute('aria-pressed', String(state.tool === t.id))
-    b.addEventListener('click', () => setTool(t.id))
+    b.addEventListener('click', () => { if (wheelFromButton) { wheelFromButton = false; return } setTool(t.id) })
+    if (t.id === 'brush') holdForWheel(b)
     strip.appendChild(b)
   })
   const chip = document.createElement('button')
   chip.className = 'chip'
   chip.title = 'Colour (D black, X black/white)'
   chip.style.background = state.color
-  chip.addEventListener('click', () => $('colorInput')?.click())
+  chip.addEventListener('click', () => touchLite() ? layout.openCard('color') : $('colorInput')?.click())   // (touch: the Colour sheet)
   strip.appendChild(chip)
+}
+
+// Touch: hold the Brush button and the wheel opens; drag toward a brush and let go to pick it.
+let wheelFromButton = false
+function holdForWheel(b) {
+  let timer = 0
+  b.addEventListener('pointerdown', ev => {
+    if (ev.pointerType === 'mouse') return
+    clearTimeout(timer)
+    timer = setTimeout(() => { const r = b.getBoundingClientRect(); wheelFromButton = true; wheel.open(r.left + r.width / 2, r.top + r.height / 2) }, 450)
+  })
+  // (the tap that may follow a hold must not switch tools again)
+  const end = () => { clearTimeout(timer); if (wheel.isOpen && wheelFromButton) { wheel.release(); setTimeout(() => { wheelFromButton = false }, 400) } }
+  b.addEventListener('pointerup', end)
+  b.addEventListener('pointercancel', () => { clearTimeout(timer); wheel.close(); wheelFromButton = false })
+  b.addEventListener('contextmenu', ev => ev.preventDefault())
 }
 
 // ---- UI: options bar -----------------------------------------------------------------------
@@ -2267,6 +2375,19 @@ function renderOptions() {
     brushButtons(add, holder.preset)
   }
   if (t.id === 'pen') slider('Stroke', 'opt-stroke', state.pen.width, 0.5, 40, 'px', v => { state.pen.width = v })
+  if (layout?.touch) {           // touch stand-ins for keys
+    if (t.id === 'brush' || t.id === 'eraser') {
+      add(`<button id="opt-straight" class="text" aria-pressed="${state.straight}" title="Straight lines: each stroke goes straight from where it starts (Shift)">⟋ Straight</button>`)
+        .addEventListener('click', () => { state.straight = !state.straight; renderOptions() })
+    }
+    if (t.id === 'pen') {
+      add('<button id="opt-pen-back" class="text" title="Take back the last point (Backspace)">↶ Point</button>').addEventListener('click', () => tools.pen.undoPoint())
+      add('<button id="opt-pen-done" class="text" title="Finish the path (Enter)">✓ Done</button>').addEventListener('click', finishPen)
+    }
+    if (t.id === 'move' || t.id === 'direct') {
+      add('<button id="opt-delete" class="text" title="Delete what is picked (Delete)">🗑 Delete</button>').addEventListener('click', removePicked)
+    }
+  }
   if (t.id === 'direct' && directPath) {
     const owner = topItem(directPath), spine = owner.data.spine
     if (spine && spineEdit) {
@@ -3064,10 +3185,23 @@ layout = setupLayout({
       { id: 'more-hand', label: 'Hand (H, or hold Space)', fn: () => setTool('hand') },
       { id: 'more-zoom', label: 'Zoom (Z, or hold Z and move)', fn: () => setTool('zoom') },
     ]),
+    ...(layout?.touch && !is3d ? [
+      { head: layout.phone ? 'Share and import' : 'Import' },
+      ...(layout.phone ? [{ id: 'more-copy-png', label: 'Copy PNG', fn: copyPng }, { id: 'more-copy-svg', label: 'Copy SVG', fn: copySvg }] : []),   // (Copy ▾ has no room on a phone)
+      { id: 'more-import', label: 'Import an image…', fn: () => pickImage(false) },
+      { id: 'more-photo', label: 'Take a photo…', fn: () => pickImage(true) },
+    ] : []),
+    ...(layout?.touch ? [
+      { head: 'Touch' },
+      { id: 'more-fingers', label: 'Fingers draw too', checked: state.fingers === 'draw',
+        fn: () => { state.fingers = state.fingers === 'draw' ? 'navigate' : 'draw'; saveBrushes(); say(state.fingers === 'draw' ? 'Fingers draw; two fingers still pinch and pan.' : 'Fingers move the view; the pencil draws.') } },
+    ] : []),
     { head: 'View' },
     { id: 'more-focus', label: `Focus: hide the tools (${is3d ? 'Shift+Tab' : 'Tab'})`, fn: () => layout.toggleFocus() },
-    { id: 'more-full', label: 'Full layout (Photoshop style)', fn: () => layout.apply('full') },
+    ...(layout?.phone ? [] : [{ id: 'more-full', label: 'Full layout (Photoshop style)', fn: () => layout.apply('full') }]),
   ],
+  undo: () => is3d ? studio?.undo?.() : undo(),
+  redo: () => is3d ? studio?.redo?.() : redo(),
 })
 
 fxPanel = setupFxPanel($('fxPanel'), fxContext)

@@ -11,7 +11,7 @@
 const PER_PAGE = 12, R = 210, HOLE = 54, DEAD = 28
 
 export function createWheel({ items, current, choose, preview, onOpen, onClose }) {
-  let el = null, center = null, page = 0, lit = -1, sticky = false, list = []
+  let el = null, center = null, origin = null, moved = false, dwell = 0, page = 0, lit = -1, sticky = false, list = []
   const pages = () => Math.max(1, Math.ceil(list.length / PER_PAGE))
   const onPage = () => list.slice(page * PER_PAGE, page * PER_PAGE + PER_PAGE)
 
@@ -37,21 +37,31 @@ export function createWheel({ items, current, choose, preview, onOpen, onClose }
     })
     const hot = lit >= 0 ? shown[lit] : list.find(it => it.id === cur)
     html += `<div class="mid"><b>${escape(hot ? hot.name : '')}</b><span>${lit >= 0 ? (sticky ? 'click to pick' : 'let go to pick') : sticky ? 'click a brush' : 'move toward a brush'}</span>` +
-      `${pages() > 1 ? `<span class="page">${page + 1} / ${pages()} · scroll</span>` : ''}</div>`
+      `${pages() > 1 ? `<span class="page">${page + 1} / ${pages()} · ${coarse() ? 'rest here' : 'scroll'}</span>` : ''}</div>`
     el.innerHTML = html
   }
 
   // The slice the pointer points toward, or -1 in the middle.
+  // Until the pointer has moved from where it opened the wheel nothing is lit (on a phone the wheel
+  // is centred, away from the finger, so letting go without moving keeps the brush).
   function aim(x, y) {
+    if (!sticky && !moved) return -1
     const dx = x - center.x, dy = y - center.y
-    if (Math.hypot(dx, dy) < DEAD) return -1
+    if (Math.hypot(dx, dy) < (coarse() ? 44 : DEAD)) return -1   // (a finger: a bigger middle)
     const n = onPage().length
     let a = Math.atan2(dy, dx) + Math.PI / 2
     if (a < 0) a += 2 * Math.PI
     return Math.round(a / (2 * Math.PI / n)) % n
   }
 
-  const onMove = ev => { if (!el) return; const i = aim(ev.clientX, ev.clientY); if (i !== lit) { lit = i; render() } }
+  const onMove = ev => {
+    if (!el) return
+    if (!moved && Math.hypot(ev.clientX - origin.x, ev.clientY - origin.y) > 8) moved = true
+    const i = aim(ev.clientX, ev.clientY); if (i !== lit) { lit = i; render() }
+    // (touch has no scroll wheel: resting in the middle turns the page)
+    if (i < 0 && moved && pages() > 1 && coarse()) { if (!dwell) dwell = setTimeout(() => { dwell = 0; if (el) { page = (page + 1) % pages(); render() } }, 700) }
+    else { clearTimeout(dwell); dwell = 0 }
+  }
   const onWheel = ev => {
     if (!el) return
     ev.preventDefault()
@@ -62,6 +72,7 @@ export function createWheel({ items, current, choose, preview, onOpen, onClose }
   const onClick = ev => {
     if (!el || !sticky) return
     ev.preventDefault(); ev.stopPropagation()
+    moved = true
     const i = aim(ev.clientX, ev.clientY)
     if (i < 0) close(); else pick(i)
   }
@@ -72,7 +83,9 @@ export function createWheel({ items, current, choose, preview, onOpen, onClose }
     const curIndex = list.findIndex(it => it.id === current())
     page = curIndex >= PER_PAGE ? Math.floor(curIndex / PER_PAGE) : 0
     // stay whole near the window's edges
-    center = { x: Math.min(Math.max(x, R + 8), innerWidth - R - 8), y: Math.min(Math.max(y, R + 8), innerHeight - R - 8) }
+    const fit = (v, size) => size < 2 * R + 16 ? size / 2 : Math.min(Math.max(v, R + 8), size - R - 8)   // (a phone: centred, scaled down by the CSS)
+    center = { x: fit(x, innerWidth), y: fit(y, innerHeight) }
+    origin = { x, y }; moved = false
     el = document.createElement('div'); el.id = 'brushWheel'; el.setAttribute('role', 'menu'); el.setAttribute('aria-label', 'Brushes')
     Object.assign(el.style, { left: `${center.x - R}px`, top: `${center.y - R}px`, width: `${2 * R}px`, height: `${2 * R}px` })
     document.body.appendChild(el)
@@ -86,7 +99,7 @@ export function createWheel({ items, current, choose, preview, onOpen, onClose }
 
   function close() {
     if (!el) return
-    el.remove(); el = null; lit = -1; sticky = false
+    el.remove(); el = null; lit = -1; sticky = false; clearTimeout(dwell); dwell = 0
     removeEventListener('pointermove', onMove, true)
     removeEventListener('wheel', onWheel, { capture: true })
     removeEventListener('pointerdown', onClick, true)
@@ -110,4 +123,5 @@ export function createWheel({ items, current, choose, preview, onOpen, onClose }
   }
 }
 
+const coarse = () => matchMedia('(pointer: coarse)').matches
 const escape = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])

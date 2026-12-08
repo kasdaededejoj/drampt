@@ -463,7 +463,7 @@ const scaleOf = T => Math.sqrt(Math.abs(T.a * T.d - T.b * T.c))
 // share a memory budget (the least recently used go first); off-screen parts aren't drawn.
 const blurCache = new Map()
 let blurBytes = 0
-const BLUR_BUDGET = 160e6
+const BLUR_BUDGET = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && innerWidth < 700 ? 64e6 : 160e6   // (a phone: less memory)
 function drawBlur(item, draw, ctx, param, strokeMatrix) {
   const d = item._data, T = ctx.getTransform(), k = scaleOf(T), b = item.getBounds()
   const xs = [], ys = []
