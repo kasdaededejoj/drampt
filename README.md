@@ -9,12 +9,12 @@ Draw beside the chat in Claude Code and send your work to Claude as visual refer
 - **Top right:** Copy ▾, your note, Send.
 - **Left:** the tools, in a column.
 - **Bottom:** the tool options, in one bar. **ⓘ** shows the tool's tips.
-- **Right edge:** a slim rail that opens **Colour** and **Layers** (in 3D, **Outliner and Properties**) as cards; click away or press Esc to close them.
+- **Right edge:** a slim rail that opens **Colour**, **Layers** (in 3D, **Outliner and Properties**) and **fx**, the Effects panel, as cards; click away or press Esc to close them.
 - **Messages** show for a moment above the bar.
 - **While your pen is down,** everything steps back.
 - **Tab hides it all** (Focus; in 3D Shift+Tab, since Tab opens Edit mode).
 
-**⋯ → Full layout** gives the Photoshop and Illustrator frame instead: tools on the left, options along the top, Colour and Layers panels on the right. Its **Lite** button switches back. drampt remembers your choice.
+**⋯ → Full layout** gives the Photoshop and Illustrator frame instead: tools on the left, options along the top, Colour, Layers and Effects panels on the right. Its **Lite** button switches back. drampt remembers your choice.
 
 ## Tools
 
@@ -23,7 +23,7 @@ Draw beside the chat in Claude Code and send your work to Claude as visual refer
 | Move | V | Select (Shift-click for more), drag to move, arrows to nudge, Delete to remove. **T** (or Ctrl/Cmd+T) Free Transform |
 | Direct Selection | A | Drag anchor points and curve handles. Alt-drag a handle for a corner. A brush stroke shows its few **core points** (the line you drew), not its outline; dragging them redraws the stroke in the same brush, and **Stroke width** thickens or thins it. **Simplify** thins out the points of any other path. Delete removes the picked point (or, with none picked, the path). With **⟷ Symmetry** on, a point's mirror partner in the same path moves with it. **Stitch along path** adds a topstitch beside the selected path |
 | Pen | P | Click for corners, drag for curves, click the first point to close, Backspace takes back the last point, Enter or Esc to finish |
-| Brush | B | Five presets (below). Pressure and tilt with a stylus; with a mouse, speed stands in for pressure. **Shift-click** draws a straight line from the end of the last stroke; **Shift-drag** keeps the stroke straight (level, upright or 45°) |
+| Brush | B | Five presets and six effect brushes (below). Pressure and tilt with a stylus; with a mouse, speed stands in for pressure. **Shift-click** draws a straight line from the end of the last stroke; **Shift-drag** keeps the stroke straight (level, upright or 45°) |
 | Hover Draw | N | Draw without holding a button (touchpad or mouse): click to start, then just move. **Hold D** to lift the pen, release to keep drawing; Shift-click draws straight from where the ink stopped. Esc or a click stops |
 | Eraser | E | **Area** cuts strokes and shapes where you rub (size follows pressure); **Path** erases only the line you start on; **Object** removes whatever you touch. Shift works as with the Brush |
 | Eyedropper | I | Takes the colour of a line, shape or picture |
@@ -41,6 +41,17 @@ Draw beside the chat in Claude Code and send your work to Claude as visual refer
 | Chisel Marker | Flat nib that follows how you hold the pen; see-through ink darkens where strokes overlap | Nib angle from the **Angle** slider |
 | Topstitch | Single needle, double needle or zigzag seams; stitch length, gap and weight in the options bar | Same as stylus |
 
+**Effect brushes**, under their own heading in the Brush menu: ordinary brushes that wear effects (below), so choosing one and opening **fx** shows exactly what it is.
+
+| Brush | Built from | Looks like |
+| --- | --- | --- |
+| Glow pen | Fineliner + Glow in your colour | A lit line, LED piping |
+| Neon tube | A thin white line + two glows in your colour | A real neon tube |
+| Shadow marker | Chisel Marker (solid) + Drop shadow | Cut paper or appliqué lifting off the page |
+| Grain pencil | Sketch Pencil + Grain | Charcoal, chalk on toothy paper |
+| Spray | A soft Round + grain beyond the stroke's edge | Spray paint, airbrush overspray |
+| Echo brush | Round + Echo | Motion trails, after-images |
+
 **Brush size on the canvas**, as in Photoshop: hold **Alt and right-drag** (on a Wacom pen, Alt and the lower side button; on a Mac, Ctrl+Option and drag; on a trackpad, Alt+Shift and drag). Up and down change the size, left and right the opacity (the Fineliner steps through its nibs). A ring shows the size where you started and a readout the numbers; nothing is drawn, and Esc puts the old size back. It works for the Brush, Hover Draw, the Eraser, and in 3D for Sculpt and Relief.
 
 **Free Transform (T, or Ctrl/Cmd+T)**, as in Photoshop: drag inside to move, a corner to scale in proportion (Shift for free, Alt from the centre), a side to stretch, outside the box to rotate (Shift snaps to 15°). X, Y, W %, H % and Angle can be typed in the options bar. Enter applies, Esc cancels, one undo reverses it. It works on the selection, else the Direct Selection path, else the whole layer. In a normal Chrome or Safari tab, Ctrl/Cmd+T opens a new browser tab instead: press **T** there (it always works), or the **Free Transform** button in the Move options.
@@ -54,6 +65,30 @@ Draw beside the chat in Claude Code and send your work to Claude as visual refer
 **Sheet or Infinite.** Switch in the top bar. *Sheet* is a 1200 × 1600 px page. *Infinite* has no edges: draw anywhere and pan as far as you like. Copy and Send take the scope if you've set one, otherwise the sheet (Sheet) or everything you've drawn (Infinite). With a scope set, symmetry mirrors across the scope's centre line.
 
 Your work is kept in the browser between visits; **New** starts a fresh sheet (undoable).
+
+## Effects (fx)
+
+Photoshop keeps effects on layers. drampt puts them in one **Effects** panel (**fx** on the right rail; in the Full layout, under Layers) and lets them go on three things:
+- **Brush:** every new stroke with the current brush wears them. A noise brush is a brush with Grain on; a glow brush, one with Glow on.
+- **Selection:** the strokes Move or Direct Selection has picked. Picking something points the panel at it.
+- **Layer:** the whole layer, as one piece (a shadow of everything on it, not one per stroke), as Photoshop's layer styles are. Drop shadow and Glow.
+
+| Effect | What it does | Settings |
+| --- | --- | --- |
+| Drop shadow | A soft copy of the stroke under it, offset away from the light | Colour, opacity, light angle (Photoshop's: 120° lights from the upper left), distance, softness |
+| Glow | A soft halo in the stroke's colour (or any colour) | Colour or **Ink** (the stroke's own), opacity, size, strength |
+| Echo | Copies of the stroke trailing behind it (or at an angle), fading | Echoes (up to 12), spacing, direction, fade, scale and turn each, hue shift |
+| Outline | A line around the outside | Colour, opacity, width |
+| Grain | Light and dark dots inside the stroke, or dots in its colour reaching beyond its edge | Amount, grain size, dots, light dots, beyond the edge |
+| Gradient | The stroke runs from its colour to another | To colour, along the stroke or across it |
+
+- **Presets** set several at once: Neon, Soft shadow, Cut paper, Grain, Chalk, Echo trail. **＋ Save** keeps your own (in this browser; Alt-click one to remove it). **None** takes every effect off.
+- **Live:** shadow, glow and echo show as you draw; grain fills in when you lift the pen. Change a slider and the strokes wearing it change.
+- **They stay editable:** Direct Selection still shows the stroke's core points and reshaping it reshapes its effects; the eraser cuts the stroke and its effects follow; recolouring keeps them in step; Free Transform turns the stroke and the light still falls the same way; a mirrored twin is lit from the mirrored side.
+- **Shift+[ and Shift+]** change the brush's first effect's main amount (glow size, shadow distance, echoes, grain amount).
+- **Adjust** shows when a pasted picture is picked: brightness, contrast, saturation, hue, warmth, black & white, and Reset. The original is kept; exports carry the adjusted picture.
+
+**In exports:** SVG gets real filters for shadows and glows (and the PNG and JPEG made from it show them exactly); echo, outline, grain and gradient stay editable vector paths. PDF has no blur, so a shadow or glow goes in as a picture with transparency under the vector lines, and the rest stays vector.
 
 ## 3D studio (2D | 3D switch)
 
@@ -152,7 +187,7 @@ What 3D isn't: there's no cloth simulation or draping, no automatic remeshing wh
 
 | | Formats | For |
 | --- | --- | --- |
-| 2D | PNG (optionally transparent), SVG, **PDF** (vector), JPEG | Illustrator and Figma (SVG, PDF), print and tech packs (PDF), anything (PNG, JPEG) |
+| 2D | PNG (optionally transparent), SVG, **PDF** (vector), JPEG | Illustrator and Figma (SVG, PDF), print and tech packs (PDF), anything (PNG, JPEG). Effects: see Effects above |
 | 3D | **GLB**, **OBJ** (a .zip with maps when there's relief), **STL**, **USDZ**, PNG render | Blender and the web (GLB), CLO3D, Marvelous Designer, ZBrush (OBJ), 3D printing (STL), Apple AR on iPhone and iPad (USDZ) |
 | 3D import | OBJ, GLB / glTF, STL | Bring in a mannequin, a scan or a CLO3D export to sculpt and deform |
 | Video | **MP4** (H.264 or VP9), WebM where the browser can't encode frame by frame | 3D: a camera's shots (● Video… in the Shots strip). 2D: **Export ▾ → Timelapse video**, the sheet drawing itself stroke by stroke, a mirrored pair together (9:16, 4:5, 1:1, 16:9 or the sheet's shape) |
@@ -224,7 +259,7 @@ Mods run unsandboxed, so here is the whole list. All the code is in [`plugins/dr
 
 - **`hooks/register.tsx`**: adds the `/drampt` command and the pane. It starts `sketchpad/server.py` with your Python, reads the SVG files that script saved so the pane can preview them, and submits one message to the conversation per sheet. It reads no other files and makes no network requests.
 - **`sketchpad/server.py`**: Python standard library only, about 160 lines. It listens on `127.0.0.1` (your computer only, never the network), serves a fixed list of files from its own folder, and writes the PNG, SVG, (from 3D) `.glb` and (from a video) `.mp4` or `.webm` you send into `./drampt-sketches/`. A video must really be one (the file's own signature is checked) and at most 60 MB. It only accepts sheets from its own page: other websites open in your browser cannot post to it. It stops when the Claude Code session ends.
-- **`sketchpad/app.js`, `brushes.js`, `app.css`, `index.html`**: the drawing studio. It runs inside the browser, which keeps it away from your files; the only request it makes is Send to the server above.
+- **`sketchpad/app.js`, `brushes.js`, `fx.js`, `fxpanel.js`, `app.css`, `index.html`**: the drawing studio (`fx.js` and `fxpanel.js` are the effects and their panel). It runs inside the browser, which keeps it away from your files; the only request it makes is Send to the server above.
 - **`sketchpad/studio3d.js`, `editmode3d.js`, `shape3d.js`, `relief3d.js`, `sets3d.js`, `camera3d.js`**: the 3D studio, its shaping tools, relief, sets and camera, loaded only when you switch to 3D. **`mp4.js`** writes video files (the browser's own encoder compresses the frames). Relief maps are kept in the browser's own storage (IndexedDB), never on disk. **`pdf.js`** writes the PDF export. Like the drawing studio they run inside the browser.
 - **`sketchpad/vendor/`**: three open-source libraries, bundled so nothing is loaded from the internet: [Paper.js](https://github.com/paperjs/paper.js) 0.12.18 (vector drawing), [perfect-freehand](https://github.com/steveruizok/perfect-freehand) 1.2.2 (pressure-sensitive strokes) and [three.js](https://github.com/mrdoob/three.js) 0.186.1 (3D, with its controls, exporters, loaders and the fflate compression library it ships), all MIT. Their licences are in `vendor/LICENSES.txt`.
 

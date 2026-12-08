@@ -125,6 +125,43 @@ input[type="range"] { accent-color: var(--accent); width: 96px; }
 #layerButtons button { padding: 4px 5px; }
 #layerButtons button svg { width: 15px; height: 15px; display: block; }
 
+/* the Effects panel (fxpanel.js) */
+#panelFx { flex: 0 1 auto; max-height: 46%; overflow-y: auto; }
+#panelFx[hidden] { display: none; }
+#fxPanel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.fx-targets { margin: 0; display: flex; }
+.fx-targets button { flex: 1 1 0; min-width: 0; padding: 4px 6px; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.fx-presets .chip { padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; color: var(--text); }
+.fx-presets .chip.mine { border-color: #7d5bd0; }
+.fx-presets input { width: 96px; padding: 2px 6px; font-size: 11px; }
+.fx-list { list-style: none; margin: 0; padding: 0; border: 1px solid #111; background: var(--well); }
+.fx-row { border-bottom: 1px solid #262626; }
+.fx-row:last-child { border-bottom: 0; }
+.fx-head { display: flex; align-items: center; gap: 4px; padding: 3px 4px 3px 8px; }
+.fx-head label { flex: 1; display: flex; align-items: center; gap: 7px; cursor: pointer; min-height: 22px; }
+.fx-head input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
+.fx-row.open .fx-head { background: #23395c; }
+.fx-head .twisty { width: 22px; padding: 2px 0; color: var(--dim); font-size: 10px; }
+.mini { padding: 1px 6px; font-size: 11px; border: 1px solid var(--line); border-radius: 3px; color: var(--dim); }
+.mini[aria-pressed="true"] { color: var(--text); border-color: var(--accent); }
+.fx-controls, .fx-adjust { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 6px 8px 8px; }
+.fx-on { margin: -2px 0 0; color: var(--dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-on b { color: var(--text); font-weight: 600; }
+.fx-prop { display: flex; align-items: center; gap: 8px; color: var(--dim); }
+.fx-prop > span:first-child { flex: 0 0 82px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-prop input[type="range"] { flex: 1 1 auto; min-width: 0; width: auto; }
+.fx-prop select { flex: 1 1 auto; min-width: 0; }
+.fx-prop .val { flex: 0 0 40px; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+.fx-prop input[type="color"] { width: 40px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 3px; background: none; }
+.fx-adjust { border: 1px solid #111; background: var(--well); }
+.fx-adjust h3 { margin: 0 0 2px; font-size: 11px; font-weight: 600; color: var(--text); }
+.fx-buttons { display: flex; gap: 6px; justify-content: flex-end; }
+.fx-note { margin: 0; color: var(--dim); font-size: 11px; line-height: 1.4; }
+#options .fxchip { border-color: #7d5bd0; color: #dccdff; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+optgroup { color: var(--dim); font-style: normal; }
+optgroup option { color: var(--text); }
+
 /* status bar */
 #statusbar { grid-area: status; display: flex; align-items: center; gap: 14px; padding: 0 10px;
   background: var(--chrome); border-top: 1px solid #111; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
@@ -277,6 +314,10 @@ body.lite.card-open #panels { display: flex; position: fixed; z-index: 11; right
   background: var(--glass); backdrop-filter: blur(14px); border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 10px 34px rgba(0, 0, 0, .45); overflow: auto; }
 body.lite.card-open #panels .panel { border-bottom: 0; }
 body.lite.card-color #panels > section:not(:first-child), body.lite.card-main #panels > section:first-child { display: none; }
+body.lite.card-main #panelFx, body.lite.card-fx #panels > section:not(#panelFx) { display: none; }
+body.lite.card-fx #panelFx { max-height: none; overflow: visible; }
+body.lite .rail button.fx { font: italic 600 14px/1 Georgia, "Times New Roman", serif; color: #dccdff; }
+body.lite .rail button[hidden] { display: none; }
 body.lite.card-main #panelLayers { min-height: 260px; }
 /* the zoom chip, the toast, and what sits above the options bar */
 body.lite .zoomchip { display: block; position: fixed; z-index: 10; left: 12px; bottom: 12px; padding: 5px 10px; border-radius: 999px; color: var(--dim); font-variant-numeric: tabular-nums; cursor: pointer; }

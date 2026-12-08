@@ -14,19 +14,38 @@ const paper = window.paper
 export const NIBS = [[0.05, 1], [0.1, 1.5], [0.3, 2.5], [0.5, 3.5], [0.8, 5], [1.2, 7]]
 const nibPx = mm => (NIBS.find(([n]) => n === mm) || NIBS[2])[1]
 
+// Effect brushes (after Topstitch) draw with one of the five builders and wear effects
+// (fx.js): `builder` names the builder, `fx` the effects every stroke gets, `core` a fixed
+// colour for the line itself (the Neon tube's white; its glow takes your colour).
+const fxOf = (type, o) => ({ type, on: true, ...o })
 export const PRESETS = {
   round: { name: 'Round', kind: 'brush', size: 8, opacity: 100, smoothing: 50 },
   fineliner: { name: 'Fineliner', kind: 'fineliner', nib: 0.3, smoothing: 60 },
   pencil: { name: 'Sketch Pencil', kind: 'pencil', size: 3, opacity: 85, smoothing: 40, shade: 0 },
   marker: { name: 'Chisel Marker', kind: 'marker', size: 14, opacity: 60, smoothing: 50, angle: 45 },
   stitch: { name: 'Topstitch', kind: 'stitch', type: 'single', stitch: 6, gap: 3, needle: 6, weight: 1.2 },
+  glowpen: { name: 'Glow pen', kind: 'fineliner', builder: 'fineliner', nib: 0.5, smoothing: 60, effectBrush: true,
+    fx: [fxOf('glow', { color: null, opacity: 90, size: 12, strength: 2 })] },
+  neon: { name: 'Neon tube', kind: 'brush', builder: 'round', size: 4, opacity: 100, smoothing: 70, core: '#ffffff', effectBrush: true,
+    fx: [fxOf('glow', { color: null, opacity: 100, size: 6, strength: 3 }), fxOf('glow', { color: null, opacity: 80, size: 30, strength: 2 })] },
+  shadowmarker: { name: 'Shadow marker', kind: 'marker', builder: 'marker', size: 18, opacity: 100, smoothing: 50, angle: 45, blend: 'normal', effectBrush: true,
+    fx: [fxOf('shadow', { color: '#000000', opacity: 40, angle: 120, distance: 7, softness: 8 })] },
+  grainpencil: { name: 'Grain pencil', kind: 'pencil', builder: 'pencil', size: 7, opacity: 90, smoothing: 40, shade: 35, effectBrush: true,
+    fx: [fxOf('grain', { amount: 70, size: 1.2, tone: 'mixed', light: 75, spread: 0 })] },
+  spray: { name: 'Spray', kind: 'brush', builder: 'round', size: 26, opacity: 30, smoothing: 55, effectBrush: true,
+    fx: [fxOf('grain', { amount: 40, size: 1.3, tone: 'ink', light: 0, spread: 22 })] },
+  echobrush: { name: 'Echo brush', kind: 'brush', builder: 'round', size: 10, opacity: 100, smoothing: 50, effectBrush: true,
+    fx: [fxOf('echo', { count: 4, spacing: 16, dir: 'behind', angle: 0, fade: 80, scale: 100, turn: 0, hue: 0 })] },
 }
+// The builder a preset draws with (an effect brush's base brush).
+export const baseOf = name => PRESETS[name]?.builder || name
 
 // Kinds drawn as filled outlines (recolouring sets their fill, not a stroke).
 export const FILLED_KINDS = new Set(['brush', 'fineliner', 'pencil', 'marker'])
 
 // The width the cursor ring shows for a preset.
 export function presetSize(name, s) {
+  name = baseOf(name)
   if (name === 'fineliner') return nibPx(s.nib)
   if (name === 'stitch') return s.type === 'single' ? s.weight * 3 : s.needle + s.weight
   return name === 'pencil' ? s.size * (1 + 2 * s.shade / 100) : s.size
@@ -165,7 +184,7 @@ function marker(pts, s, c) {
   const item = new paper.CompoundPath({ children: quads, fillRule: 'nonzero', insert: false })
   item.fillColor = c.color
   item.opacity = s.opacity / 100
-  item.blendMode = 'multiply'
+  item.blendMode = s.blend || 'multiply'
   return item
 }
 
@@ -219,7 +238,8 @@ const BUILDERS = { round, fineliner, pencil, marker, stitch }
 
 export function buildStroke(name, pts, settings, context) {
   if (!pts.length) return null
-  return BUILDERS[name](pts, settings, context)
+  if (settings.core) context = { ...context, color: settings.core }
+  return BUILDERS[settings.builder || baseOf(name)](pts, settings, context)
 }
 
 // ---- spines: a stroke's core points ----------------------------------------------------
@@ -233,6 +253,7 @@ const r2 = v => Math.round(v * 100) / 100
 
 // The pressure each input point was drawn with (mice: from speed, as the presets do).
 function drawnPressures(name, pts, c) {
+  name = baseOf(name)
   const fromSpeed = !c.isPen && (name === 'pencil' || (c.pressureOn && (name === 'round' || name === 'marker')))
   return fromSpeed ? speedPressure(pts).map(p => p.pressure) : pts.map(p => c.isPen ? p.pressure : 0.5)
 }
@@ -250,7 +271,8 @@ export function spineOf(name, pts, settings, c) {
     let sum = 0; for (let i = from; i < to; i++) sum += pressures[i]
     return r2(sum / (to - from))
   })
-  return { preset: name, settings: { ...settings }, isPen: c.isPen, pressureOn: c.pressureOn, seed: c.seed, closed: false, k: 1,
+  const { fx: _effects, ...kept } = settings      // a stroke's effects live on the stroke (fx.js)
+  return { preset: name, settings: kept, isPen: c.isPen, pressureOn: c.pressureOn, seed: c.seed, closed: false, k: 1,
     segs: path.segments.map(s => [s.point.x, s.point.y, s.handleIn.x, s.handleIn.y, s.handleOut.x, s.handleOut.y].map(r2)), w }
 }
 

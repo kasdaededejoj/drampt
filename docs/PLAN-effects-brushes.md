@@ -1,6 +1,17 @@
 # Plan: effects and enhancements, built into the brushes
 
-Status: **proposed, waiting for the owner's approval.** Four decisions are marked ◆. Proposed as **1.1**, after 1.0 (tablet and phone), unless the owner moves it ahead. Written to be executed by a Claude session from this file and the code alone. Read `CLAUDE.md` first: screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small.
+Status: **built as 0.11.0** (2026-12-02). The owner moved it ahead of tablet and phone and took every recommendation: grain as vector dots, layer effects as one piece, blurs in the PDF as a picture. Code: `sketchpad/fx.js` (the effects) and `sketchpad/fxpanel.js` (the panel); test: `tools/e2e/effects.js` (45 checks).
+
+**How the build differs from this plan:**
+- **Blurs use the canvas's own shadow, not its `filter`.** The part's shape is drawn off the canvas and only its shadow lands. Every browser does this (older Safari included), so neither stroke nor layer effects need the per-stroke fallback ◆2 described.
+- **Each blur is kept as a picture** at screen resolution and copied each frame until the zoom or the stroke changes (a memory budget of 160 MB, least recently used first). This replaces the "cached picture per layer over 400 strokes" fallback: 200 glowing strokes redraw in about 11 ms on the test machine, which has no graphics card.
+- **Outline sits under the stroke**, so only its outside shows (the order list below said over).
+- **Grain has no Draft/Final setting.** It fills in when the pen lifts (and after a drag) and is remembered across undo; at most 4,000 dots a stroke, bigger dots for big strokes.
+- **A layer's style is Drop shadow and Glow**; the other effects go on its strokes.
+- **Saved presets live in this browser** (brush settings themselves aren't kept between visits).
+- **Adjust works the pixels itself** (not a canvas filter), so every browser shows the same picture and the exports match it.
+
+Written to be executed by a Claude session from this file and the code alone. Read `CLAUDE.md` first: screenshots of every changed screen, validate and test before each commit, vendor everything, keep the server small.
 
 ## The owner's ask
 

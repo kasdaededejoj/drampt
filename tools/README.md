@@ -41,6 +41,10 @@ node tools/e2e/3d-relief.js /path/to/out
 ```
 
 ```bash
+node tools/e2e/effects.js /path/to/out
+```
+
+```bash
 node tools/e2e/sets-camera.js /path/to/out
 ```
 

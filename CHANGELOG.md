@@ -5,7 +5,13 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-02
 
 ### Added
+- [Claude] drampt 0.11.0, **effects built into the brushes** (`docs/PLAN-effects-brushes.md`, every recommendation taken): an Effects panel (**fx** on the Lite rail; under Layers in Full) puts Drop shadow, Glow, Echo, Outline, Grain and Gradient on the brush, the selection or a whole layer (a layer's shadow and glow made of the layer as one piece); presets (Neon, Soft shadow, Cut paper, Grain, Chalk, Echo trail) and your own (＋ Save); six effect brushes (Glow pen, Neon tube, Shadow marker, Grain pencil, Spray, Echo brush); Shift+[ ]; Adjust for pasted pictures (brightness, contrast, saturation, hue, warmth, black & white). Effects stay live and editable (core points, eraser, colour, Free Transform, symmetry, undo, reload); SVG gets real filters, PDF a picture of each blur, grain and echo stay vector. New `sketchpad/fx.js`, `sketchpad/fxpanel.js`, `tools/e2e/effects.js` (45 checks).
+- [Claude] Plan for 0.12.0: **Cleanse** (Ctrl/Cmd+E wipes the canvas or the 3D scene, undoable, with a sweep) and the **brush wheel** (hold Q: every brush in a ring around the cursor; move toward one and release) (`docs/PLAN-cleanse-and-brush-wheel.md`, five decisions for Adam).
 - [Claude] The drampt plugin, 0.1 to 0.10.0, from the build branch (pull request #1): `/drampt` opens a 2D drawing studio (vector brushes, pen, layers, scope, Free Transform, symmetry, core points) and a 3D studio (forms from your drawings, Edit mode, keris-style Relief, sets, a camera with shots, MP4 video, walk mode, a measured model), in the Lite layout by default; Send puts PNG, SVG, GLB or MP4 into the project and the chat. See `README.md`.
 - [Claude] Plans in `docs/` (`docs/ROADMAP.md` orders them): built through 0.10.0; next, effects and enhancements built into the brushes (1.1, moved ahead by Adam), then tablet and phone (1.0).
 - [Claude] Browser tests in `tools/e2e/` and the one-file test page build in `tools/`.
 - `START_HERE.md` (for any AI: the master, Adam's essential preferences, what to note), `CLAUDE.md`, `AGENTS.md` and this changelog.
+
+### Improved
+- [Claude] Roadmap: effects ship as 0.11.0, ahead of tablet and phone (Adam's call); Cleanse and the brush wheel are next (0.12.0), then tablet and phone (1.0).
+- [Claude] The PDF export compresses its content and writes gradient fills as PDF shadings; the test-page build links the effects modules.

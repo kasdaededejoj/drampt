@@ -3,8 +3,8 @@
 // Lite: the drawing fills the window and the controls float over it: a small pill at the
 // top left (the studio switch and a ⋯ menu), one at the top right (Copy, the note, Send),
 // the tools in a column on the left, the tool options in one bar along the bottom, and
-// Colour and Layers (in 3D, Outliner and Properties) as cards from a slim rail on the
-// right. Messages show for a moment as a toast. While the pen is down everything steps
+// Colour, Layers (in 3D, Outliner and Properties) and Effects as cards from a slim rail on
+// the right. Messages show for a moment as a toast. While the pen is down everything steps
 // back; Tab (3D: Shift+Tab) hides it all (Focus).
 // Full: the Photoshop-style frame of bars and panels.
 // The page's own buttons move between the two (nothing is copied), so every handler
@@ -37,7 +37,8 @@ export function setupLayout({ $, is3d, fit, color, menu }) {
   more.title = 'New, Sheet or Infinite, Export, more tools, Focus, Full layout'; more.setAttribute('aria-label', 'Menu')
   const copy = document.createElement('button'); copy.id = 'copyMenuBtn'; copy.className = 'text'; copy.textContent = 'Copy ▾'
   copy.title = 'Copy the sheet (or scope, or 3D view) as PNG or SVG'
-  const rail = make('rail', `<button id="railColor" title="Colour"><span class="dot"></span></button><button id="railPanel" title="Layers">${LAYERS_ICON}</button>`)
+  const rail = make('rail', `<button id="railColor" title="Colour"><span class="dot"></span></button><button id="railPanel" title="Layers">${LAYERS_ICON}</button>` +
+    '<button id="railFx" class="fx" title="Effects: shadow, glow, echo, grain, outline, gradient">fx</button>')
   const zoom = make('zoomchip'); zoom.id = 'zoomChip'; zoom.title = 'Fit the view'
   const toast = make('toast'); toast.id = 'toast'; toast.hidden = true
   const focusChip = make('focuschip'); focusChip.textContent = 'Tab: show the tools'
@@ -86,19 +87,21 @@ export function setupLayout({ $, is3d, fit, color, menu }) {
     if (body.classList.contains('card-open') && !ev.target.closest('#panels, .rail, .menu, input[type="color"]')) closeCard()
   })
 
-  // ---- cards: Colour, and Layers (3D: Outliner and Properties)
+  // ---- cards: Colour, Layers (3D: Outliner and Properties), and Effects
+  const CARD_BUTTONS = { color: '#railColor', main: '#railPanel', fx: '#railFx' }
   function openCard(kind) {
     if (body.classList.contains(`card-${kind}`)) { closeCard(); return }
     closeCard()
     body.classList.add('card-open', `card-${kind}`)
-    rail.querySelector(kind === 'color' ? '#railColor' : '#railPanel').setAttribute('aria-pressed', 'true')
+    rail.querySelector(CARD_BUTTONS[kind]).setAttribute('aria-pressed', 'true')
   }
   function closeCard() {
-    body.classList.remove('card-open', 'card-color', 'card-main')
+    body.classList.remove('card-open', 'card-color', 'card-main', 'card-fx')
     rail.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', 'false'))
   }
   $('railColor').addEventListener('click', () => openCard('color'))
   $('railPanel').addEventListener('click', () => openCard('main'))
+  $('railFx').addEventListener('click', () => openCard('fx'))
 
   // ---- chips and the toast follow the (hidden) status bar
   let toastTimer = 0
@@ -111,6 +114,7 @@ export function setupLayout({ $, is3d, fit, color, menu }) {
     zoom.textContent = $('zoomLabel').textContent
     rail.querySelector('.dot').style.background = color()
     $('railPanel').title = is3d() ? 'Outliner and Properties' : 'Layers'
+    $('railFx').hidden = is3d()
   }
   new MutationObserver(() => showToast($('status').textContent)).observe($('status'), { childList: true, characterData: true, subtree: true })
   new MutationObserver(syncChips).observe($('zoomLabel'), { childList: true, characterData: true, subtree: true })

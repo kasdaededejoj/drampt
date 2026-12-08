@@ -10,7 +10,9 @@
 // (POST /send) when you press Send, or, in the test page, Claude.
 
 import { PRESETS, NIBS, FILLED_KINDS, presetSize, buildStroke, outlinePath, offsetPath, stitchAlong, speedPressure,
-  spineOf, spinePath, spineFromPath, transformSpine, strokeFromSpine } from './brushes.js'
+  spineOf, spinePath, spineFromPath, transformSpine, strokeFromSpine, baseOf } from './brushes.js'
+import * as fx from './fx.js'
+import { setupFxPanel } from './fxpanel.js'
 import { sheetToPdf } from './pdf.js'
 import { createVideoWriter, recordLive } from './mp4.js'
 import { setupLayout, placeMenu } from './layout.js'
@@ -52,6 +54,7 @@ const scopeRect = () => new paper.Rectangle(doc.scope.x, doc.scope.y, doc.scope.
 const currentAxis = () => doc.scope ? doc.scope.x + doc.scope.w / 2 : SHEET.w / 2
 
 paper.setup($('stage'))
+fx.install()      // effects: blur parts, grain dots, layer styles, adjusted pictures (fx.js)
 paper.settings.handleSize = 7
 paper.settings.hitTolerance = 4
 const project = paper.project
@@ -138,6 +141,7 @@ const findByUid = uid => uid ? project.getItem({ match: it => it.data && it.data
 function addTwin(item) {
   const twin = mirrored(item, axisOf(item))
   twin.data = { ...twin.data, uid: nextUid(), twin: item.data.uid }
+  if (fx.isFx(twin)) twin.data.fxMirror = !item.data.fxMirror     // lit from the mirrored side
   item.data.twin = twin.data.uid
   twin.insertAbove(item)
   return twin
@@ -148,7 +152,9 @@ function syncTwin(item) {
   const twin = findByUid(item.data.twin)
   if (!twin) { delete item.data.twin; return }
   const fresh = mirrored(item, axisOf(item))
-  fresh.data = { ...twin.data, spine: fresh.data.spine }
+  const { fx: _list, ink: _ink, fxMirror: _mirror, ...kept } = twin.data
+  fresh.data = { ...kept, spine: fresh.data.spine,
+    ...(fx.isFx(fresh) ? { fx: fresh.data.fx, ink: fresh.data.ink, fxMirror: !item.data.fxMirror } : {}) }
   fresh.selected = false
   twin.replaceWith(fresh)
 }
@@ -164,9 +170,11 @@ let current = null
 const undoStack = []
 const redoStack = []
 
+// Effect parts are left out (they're rebuilt from each stroke on restore), so undo and the
+// autosave stay the size of the strokes themselves.
 function snapshot() {
-  return JSON.stringify({ layers: contentLayers().map(l => l.exportJSON({ asString: false })),
-    active: leafLayers().indexOf(activeLayer), mode: doc.mode, scope: doc.scope })
+  return fx.withoutParts(contentLayers(), () => JSON.stringify({ layers: contentLayers().map(l => l.exportJSON({ asString: false })),
+    active: leafLayers().indexOf(activeLayer), mode: doc.mode, scope: doc.scope }))
 }
 
 function restore(text) {
@@ -181,6 +189,7 @@ function restore(text) {
   })
   let below = boardLayer
   for (const l of layers) { l.insertAbove(below); below = l }
+  fx.refreshAll(layers)
   layers = leafLayers()
   if (layers.length === 0) layers = [addLayer('Layer 1', contentLayers().at(-1) || boardLayer)]
   activeLayer = layers[Math.max(0, Math.min(data.active, layers.length - 1))] || layers[0]
@@ -192,6 +201,7 @@ function restore(text) {
 }
 
 function commit() {
+  fx.settle(g => { if (g.data.twin) syncTwin(g) })      // grain for strokes drafted while dragging
   if (current !== null) undoStack.push(current)
   if (undoStack.length > HISTORY_LIMIT) undoStack.shift()
   current = snapshot()
@@ -349,7 +359,7 @@ function hitItem(point, options = {}) {
     tolerance: 6 / view.zoom,
     match: res => {
       const layer = res.item.layer
-      return layer && layer.data.content && layer.visible && !layer.locked
+      return layer && layer.data.content && layer.visible && !layer.locked && !fx.inPart(res.item)
     },
   })
   return hit
@@ -375,10 +385,13 @@ function strokeSession(layer, presetName, isPen) {
   function render(last) {
     live?.remove(); liveTwin?.remove(); live = liveTwin = null
     const context = { color: state.color, isPen, last, pressureOn: state.brush.pressure, seed }
-    const item = buildStroke(presetName, pts, settings, context)
-    if (!item) return
-    item.data = { kind: PRESETS[presetName].kind, uid: nextUid(), axis: currentAxis(), seed }
-    if (last) { const spine = spineOf(presetName, pts, settings, context); if (spine) item.data.spine = spine }
+    const body = buildStroke(presetName, pts, settings, context)
+    if (!body) return
+    const data = { kind: PRESETS[presetName].kind, uid: nextUid(), axis: currentAxis(), seed }
+    if (last) { const spine = spineOf(presetName, pts, settings, context); if (spine) data.spine = spine }
+    // A brush with effects: the stroke wears them (grain once the pen lifts).
+    if (settings.fx?.length) { data.fx = fx.copyFx(settings.fx); data.ink = state.color }
+    const item = fx.dress(body, data, { draft: !last })
     layer.addChild(item)
     live = item
     if (state.symmetry) liveTwin = addTwin(item)
@@ -536,9 +549,10 @@ tools.eraser = (() => {
   const touches = (item, shape) => item instanceof paper.Raster ||
     (item.intersects ? item.intersects(shape) : true) || shape.contains(item.bounds.center)
   let skippedPicture = false
+  const touched = new Set()     // strokes with effects whose body was cut
   function eraseWith(shape, container = layer) {
     for (const item of [...container.children]) {
-      if (!item.bounds.intersects(shape.bounds)) continue
+      if (fx.partKind(item) || !item.bounds.intersects(shape.bounds)) continue
       if (state.eraser.mode === 'object') {
         if (touches(item, shape)) { unlinkTwin(item); item.remove() }
         continue
@@ -551,6 +565,7 @@ tools.eraser = (() => {
   // Cuts one path: filled outlines lose the eraser's area; stroked lines are split.
   function eraseOne(item, shape) {
     if (!item.bounds.intersects(shape.bounds)) return
+    const owner = fx.ownerOf(item); if (owner) touched.add(owner)
     unlinkTwin(topItem(item))
     delete topItem(item).data.spine   // a cut stroke is no longer the line it was drawn as
     if (item.fillColor && item.closed !== false) {
@@ -635,6 +650,11 @@ tools.eraser = (() => {
         eraseWith(shape)
         if (state.symmetry) eraseWith(mirrored(shape, currentAxis()))
       }
+      for (const g of touched) {
+        if (!g.isInserted()) continue
+        if (fx.bodyItems(g).length) fx.refresh(g); else g.remove()
+      }
+      touched.clear()
       points = null; target = null
       commit()
       if (skippedPicture) say('Area erasing skips pictures. Switch the eraser to Object to remove one.')
@@ -733,20 +753,20 @@ function showSpine(item) {
   spineEdit = { item, proxy }
 }
 
-const colorOf = item => (item.fillColor || item.strokeColor)?.toCSS(true) || state.color
+const colorOf = item => fx.isFx(item) ? fx.inkOf(item) : (item.fillColor || item.strokeColor)?.toCSS(true) || state.color
 
 // Draws a stroke's outline again from a changed spine; returns the new item.
 function rebuildStroke(item, spine) {
-  const fresh = strokeFromSpine(spine, colorOf(item))
-  if (!fresh) return item
-  fresh.data = { ...item.data, spine }
+  const body = strokeFromSpine(spine, colorOf(item))
+  if (!body) return item
+  const fresh = fx.dress(body, { ...item.data, spine }, { draft: true })
   item.replaceWith(fresh)
   if (fresh.data.twin) syncTwin(fresh)
   return fresh
 }
 
 const pathPoints = item => item instanceof paper.Path ? item.segments.length
-  : (item.getItems?.({ class: paper.Path }) || []).reduce((n, p) => n + p.segments.length, 0)
+  : (item.getItems?.({ class: paper.Path, match: p => !fx.inPart(p) }) || []).reduce((n, p) => n + p.segments.length, 0)
 
 tools.direct = (() => {
   let target = null, kind = null, segment = null, last = null, moved = false
@@ -845,6 +865,7 @@ tools.direct = (() => {
         directPath = spineEdit.item
       } else {
         const owner = topItem(target)
+        if (fx.isFx(owner)) fx.refresh(owner, { draft: true })
         if (owner.data.twin) syncTwin(owner)
       }
     },
@@ -876,7 +897,9 @@ tools.direct = (() => {
         spineEdit.item = rebuildStroke(spineEdit.item, spineFromPath(spine, path, spine.w.filter((_, j) => j !== index)))
         directPath = spineEdit.item
       } else {
-        const owner = topItem(path); if (owner.data.twin) syncTwin(owner)
+        const owner = topItem(path)
+        if (fx.isFx(owner)) fx.refresh(owner)
+        if (owner.data.twin) syncTwin(owner)
       }
       commit(); renderOptions(); say('Point removed.')
       return true
@@ -894,7 +917,8 @@ tools.direct = (() => {
       const paths = owner instanceof paper.Path ? [owner]
         : owner instanceof paper.CompoundPath || owner instanceof paper.Group ? owner.getItems({ class: paper.Path }) : []
       const before = pathPoints(owner)
-      for (const p of paths) if (p.segments.length > 3) p.simplify(tolerance)
+      for (const p of paths) if (p.segments.length > 3 && !fx.inPart(p)) p.simplify(tolerance)
+      if (fx.isFx(owner)) fx.refresh(owner)
       if (owner.data.twin) syncTwin(owner)
       commit(); renderOptions()
       say(`Simplified: ${before} points → ${pathPoints(owner)}.`)
@@ -1134,23 +1158,24 @@ function sizeKnob() {
   const eraser = state.tool === 'eraser'
   const name = eraser ? 'eraser' : state.tool === 'hover' ? state.hover.preset : state.brush.preset
   const s = eraser ? state.eraser : state.presets[name], start = { ...s }
+  const base = eraser ? 'eraser' : baseOf(name)
   return {
     apply(dx, dy) {                       // dy > 0: the pointer went up
-      if (name === 'fineliner') {
+      if (base === 'fineliner') {
         const i = NIBS.findIndex(([n]) => n === start.nib)
         s.nib = NIBS[clamp(i + Math.round(dy / 40), 0, NIBS.length - 1)][0]
-      } else if (name === 'stitch') {
+      } else if (base === 'stitch') {
         s.weight = clamp(Math.round(start.weight * 2 ** (dy / 150) * 10) / 10, 0.5, 4)
       } else {
-        const [lo, hi] = SIZE_LIMITS[name] || [1, 300]
+        const [lo, hi] = SIZE_LIMITS[base] || [1, 300]
         s.size = clamp(Math.round(start.size * 2 ** (dy / 150)), lo, hi)
-        if (!eraser) s.opacity = clamp(Math.round(start.opacity + dx / 2), name === 'marker' ? 10 : 5, 100)
+        if (!eraser) s.opacity = clamp(Math.round(start.opacity + dx / 2), base === 'marker' ? 10 : 5, 100)
       }
     },
     restore() { Object.assign(s, start) },
     label() {
-      if (name === 'fineliner') return `Nib ${s.nib} mm`
-      if (name === 'stitch') return `Weight ${s.weight} px`
+      if (base === 'fineliner') return `Nib ${s.nib} mm`
+      if (base === 'stitch') return `Weight ${s.weight} px`
       return eraser ? `Size ${s.size} px` : `Size ${s.size} px · Opacity ${s.opacity} %`
     },
   }
@@ -1334,6 +1359,7 @@ document.addEventListener('keydown', ev => {
     if (tools.move.nudge(dx * step, dy * step)) ev.preventDefault()
     return
   }
+  if ((key === '[' || key === ']' || key === '{' || key === '}') && ev.shiftKey) { fxAmount(key === ']' || key === '}' ? 1 : -1); return }
   if (key === '[' || key === ']') { resize(key === ']' ? 1 : -1); renderOptions(); return }
   // X: in the Scope tool it clears the scope; elsewhere it swaps black and white, as in Adobe apps.
   // Shift+X clears the scope from any tool.
@@ -1366,16 +1392,29 @@ function resize(dir) {
     e.size = Math.max(1, Math.min(300, e.size + dir * step)); return
   }
   const name = state.tool === 'hover' ? state.hover.preset : state.brush.preset
-  const s = state.presets[name]
-  if (name === 'fineliner') {
+  const s = state.presets[name], base = baseOf(name)
+  if (base === 'fineliner') {
     const i = NIBS.findIndex(([n]) => n === s.nib)
     s.nib = NIBS[Math.max(0, Math.min(NIBS.length - 1, i + dir))][0]
-  } else if (name === 'stitch') {
+  } else if (base === 'stitch') {
     s.weight = Math.max(0.5, Math.min(4, Math.round((s.weight + dir * 0.2) * 10) / 10))
   } else {
     const step = s.size < 10 ? 1 : s.size < 50 ? 5 : 10
     s.size = Math.max(1, Math.min(300, s.size + dir * step))
   }
+}
+
+// Shift+[ and Shift+]: the brush's first effect's main amount (glow size, shadow distance, echoes…).
+function fxAmount(dir) {
+  const ps = state.presets[state.tool === 'hover' ? state.hover.preset : state.brush.preset]
+  const e = fx.activeFx(ps.fx)[0]
+  const main = e && fx.EFFECTS[e.type].main
+  if (!main) { say('This brush has no effects. Add some in the Effects panel (fx).'); return }
+  const [, label, lo, hi, unit, step = 1] = fx.EFFECTS[e.type].controls.find(c => c[0] === main)
+  const by = Math.max(step, Math.round((hi - lo) / 40 / step) * step)
+  e[main] = clamp(Math.round((e[main] + dir * by) / step) * step, lo, hi)
+  fxPanel?.render()
+  say(`${fx.EFFECTS[e.type].label}: ${label} ${e[main]}${unit}`)
 }
 
 // ---- paste and drop -------------------------------------------------------------------
@@ -1480,14 +1519,19 @@ function toSvg({ transparent = false, pick = item => item.clone({ insert: false 
     }
     return copy.children.length ? copy : null
   }
-  const parts = []
-  for (const layer of contentLayers()) {
-    if (!layer.visible) continue
-    const copy = exportLayer(layer)
-    if (copy) parts.push(copy.exportSVG({ asString: true, precision: 2 }))
+  const copies = contentLayers().filter(l => l.visible).map(exportLayer).filter(Boolean)
+  let body = '', defs = ''
+  if (copies.length) {
+    // One export for the whole sheet (gradients get one set of ids); then the effects: blur
+    // filters, grain dots as paths, layer shadows and glows (fx.js).
+    const root = new paper.Layer({ children: copies.map(c => fx.forExport(c)), insert: false })
+    const node = root.exportSVG({ asString: false, precision: 2 })
+    defs = fx.svgEffects(node, area)
+    const ser = new XMLSerializer()
+    body = (node.nodeName.toLowerCase() === 'svg' ? [...node.childNodes] : [node]).map(n => ser.serializeToString(n)).join('')
   }
   // Drop Paper.js bookkeeping so the file opens cleanly in Illustrator and Figma.
-  const body = parts.join('')
+  body = (defs ? `<defs>${defs}</defs>` : '') + body
     .replace(/ data-paper-data="[^"]*"/g, '')
     .replace(/ xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '')
     .replace(/ stroke-width="none"/g, '')
@@ -1615,6 +1659,7 @@ function ftApply() {
     const fresh = ft.originals[i].clone({ insert: false })
     fresh.transform(m)
     it.replaceWith(fresh)
+    if (fx.isFx(fresh)) fx.refresh(fresh, { draft: true })
     return fresh
   })
   for (const it of ft.items) if (it.data?.twin && !inSet.has(it.data.twin)) syncTwin(it)
@@ -1820,9 +1865,17 @@ function renderOptions() {
       const st = tools.hover.status
       add(`<span id="opt-ink" class="pill ${st}">${st === 'inking' ? '● Inking' : st === 'lifted' ? '❚❚ Paused: release D' : 'Paused: click to draw'}</span>`)
     }
-    select('Brush', 'opt-preset', holder.preset, Object.entries(PRESETS).map(([k, v]) => [k, v.name]),
-      v => { holder.preset = v; renderOptions() })
-    const name = holder.preset, ps = state.presets[name]
+    const menu = add(`<label for="opt-preset">Brush <select id="opt-preset">
+      ${Object.entries(PRESETS).filter(([, v]) => !v.effectBrush).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('')}
+      <optgroup label="Effect brushes">${Object.entries(PRESETS).filter(([, v]) => v.effectBrush).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('')}</optgroup>
+      </select></label>`).querySelector('select')
+    menu.value = holder.preset
+    menu.addEventListener('change', () => { holder.preset = menu.value; renderOptions(); fxPanel?.render(); menu.blur() })
+    const name = baseOf(holder.preset), ps = state.presets[holder.preset]
+    if (fx.activeFx(ps.fx).length) {
+      add(`<button id="opt-fx" class="text fxchip" title="This brush's effects: open the Effects panel">fx ${fx.activeFx(ps.fx).map(e => fx.EFFECTS[e.type].label).filter((l, i, a) => a.indexOf(l) === i).join(' · ')}</button>`)
+        .addEventListener('click', () => openFx('brush'))
+    }
     if (name === 'round') {
       slider('Size', 'opt-size', ps.size, 1, 300, 'px', v => { ps.size = v })
       slider('Opacity', 'opt-opacity', ps.opacity, 5, 100, '%', v => { ps.opacity = v })
@@ -1922,6 +1975,8 @@ function setColor(css) {
   const items = selection.length ? selection : directPath ? [directPath] : []
   if (items.length) {
     for (const it of items) {
+      const owner = fx.ownerOf(it)
+      if (owner) { fx.recolor(owner, state.color); if (owner.data.twin) syncTwin(owner); continue }
       if (FILLED_KINDS.has(it.data.kind) || (it.fillColor && !it.strokeColor)) it.fillColor = state.color
       else { it.strokeColor = state.color; if (it.fillColor) it.fillColor = state.color }
       if (it.data.twin) syncTwin(it)
@@ -2196,6 +2251,56 @@ function drawThumbs() {
   }
 }
 
+// ---- UI: Effects panel (fxpanel.js) ---------------------------------------------------------------
+// Effects go on the brush (its preset), on the selection (each stroke wears them), or on the layer.
+let fxPanel = null
+const repaint = item => item._changed(1)      // Paper: redraw (data changed, not geometry)
+const selectedTops = () => (selection.length ? selection : directPath ? [topItem(directPath)] : []).filter(it => it.isInserted())
+const fxContext = {
+  say, ink: () => state.color,
+  brush: () => { const name = state.tool === 'hover' ? state.hover.preset : state.brush.preset; return { label: PRESETS[name].name, list: state.presets[name].fx } },
+  setBrush(list) { state.presets[state.tool === 'hover' ? state.hover.preset : state.brush.preset].fx = fx.copyFx(list); renderOptions() },
+  selection: selectedTops,
+  selectionFx: () => selectedTops().find(fx.isFx)?.data.fx || [],
+  // Each picked item wears the list (a plain stroke becomes a group; an empty list takes it off).
+  setSelection(list, final) {
+    const swapped = new Map()
+    for (const it of selectedTops()) {
+      if (!it.isInserted()) continue
+      const next = fx.setFx(it, list, { draft: !final })
+      if (next !== it) swapped.set(it, next)
+      if (next.data.twin) syncTwin(next)
+    }
+    const now = it => swapped.get(it) || (it.isInserted() ? it : findByUid(it.data.uid))
+    if (selection.length) { const keep = selection.map(now).filter(Boolean); select(keep) }
+    else if (directPath && swapped.has(directPath)) directPath = swapped.get(directPath)
+    if (spineEdit && swapped.has(spineEdit.item)) spineEdit.item = swapped.get(spineEdit.item)
+    if (final) commit()
+  },
+  layer: () => { const l = rowTarget(); return l ? { label: l.name, list: l.data.layerFx } : null },
+  setLayer(list, final) {
+    const l = rowTarget(); if (!l) return
+    if (list.length) l.data.layerFx = fx.copyFx(list); else delete l.data.layerFx
+    repaint(l)
+    if (final) commit()
+  },
+  picture: () => { const t = selectedTops(); return t.length === 1 && t[0] instanceof paper.Raster ? t[0] : null },
+  setAdjust(adjust, final) {
+    const pic = fxContext.picture(); if (!pic) return
+    if (fx.adjustNeutral(adjust)) delete pic.data.adjust; else pic.data.adjust = { ...adjust }
+    repaint(pic)
+    if (final) commit()
+  },
+}
+
+function openFx(target) {
+  if (!fxPanel) return
+  if (layout?.lite) { if (!document.body.classList.contains('card-fx')) layout.openCard('fx') }
+  else { $('app').classList.remove('no-panels'); setTimeout(() => view.viewSize = new paper.Size(stage.clientWidth, stage.clientHeight), 0) }
+  fxPanel.show()
+  if (target) { fxPanel.target = target; fxPanel.render() }
+}
+
 // ---- refresh ------------------------------------------------------------------------------------
 function say(text) { $('status').textContent = text }
 
@@ -2211,6 +2316,7 @@ function refreshStatus() {
 function refresh() {
   if (is3d) return
   renderLayers()
+  fxPanel?.render()
   refreshStatus()
   const any = hasContent()
   for (const id of ['copyPng', 'copySvg', 'send']) $(id).disabled = !any
@@ -2219,6 +2325,10 @@ function refresh() {
 // ---- Export ▾ (save as a file) -------------------------------------------------------------------
 // Copy stays PNG and SVG (what browsers can put on the clipboard); everything else is saved.
 let exportTransparent = false
+
+// The PDF: vector lines, grain as vector dots, and shadows and glows as pictures under them.
+const pdfEffects = { blurImage: fx.blurImage, layerStyleImage: fx.layerStyleImage, dotsOf: fx.dotsOf, picture: fx.adjustedPicture }
+const toPdf = ({ transparent = false } = {}) => sheetToPdf(paper, contentLayers(), exportArea(), { transparent, effects: pdfEffects })
 
 async function saveFile(name, blob) {
   if (window.dramptSave) return window.dramptSave(name, blob)   // the test page
@@ -2244,7 +2354,7 @@ async function exportAs(format) {
     } else if (format === 'png') blob = await new Promise(async r => (await toPngCanvas({ transparent: exportTransparent })).toBlob(r, 'image/png'))
     else if (format === 'jpeg') { blob = await new Promise(async r => (await toPngCanvas()).toBlob(r, 'image/jpeg', 0.92)); ext = 'jpg' }
     else if (format === 'svg') blob = new Blob([toSvg({ transparent: exportTransparent })], { type: 'image/svg+xml' })
-    else if (format === 'pdf') blob = await sheetToPdf(paper, contentLayers(), exportArea(), { transparent: exportTransparent })
+    else if (format === 'pdf') blob = await toPdf({ transparent: exportTransparent })
     await saveFile(`${is3d ? 'drampt-3d' : 'drampt'}-${stampNow()}.${ext}`, blob)
     say(`Exported ${src.name} as ${ext.toUpperCase()}.`)
   } catch (err) {
@@ -2333,7 +2443,7 @@ function partOf(item, f) {
       path.splitAt(length * f)
       const widths = path.segments.map((_, i) => spine.w[Math.min(i, spine.w.length - 1)])   // (the new end takes the next anchor's width)
       const part = strokeFromSpine(spineFromPath(spine, path, widths), colorOf(item))
-      if (part) return part
+      if (part) return fx.isFx(item) ? fx.dress(part, { ...item.data }, { draft: true }) : part
     }
   }
   const c = item.clone({ insert: false })
@@ -2447,7 +2557,7 @@ let is3d = false
 
 // The closed outline of a 2D item as sheet points, for 3D's "From your drawing".
 function shapePointsOf(item) {
-  let path = item
+  let path = fx.bodyOf(item)
   if (path instanceof paper.Group) {
     const paths = path.getItems({ match: it => it instanceof paper.Path || it instanceof paper.CompoundPath })
     path = paths.sort((a, b) => Math.abs(b.area) - Math.abs(a.area))[0]
@@ -2522,7 +2632,7 @@ async function set3D(on) {
   }
   $('app').classList.toggle('is3d', is3d)
   $('stage').hidden = is3d; $('stage3d').hidden = !is3d
-  $('panelLayers').hidden = is3d; $('panel3d').hidden = !is3d
+  $('panelLayers').hidden = is3d; $('panelFx').hidden = is3d; $('panel3d').hidden = !is3d
   $('mode2d').setAttribute('aria-pressed', String(!is3d)); $('mode3d').setAttribute('aria-pressed', String(is3d))
   try { localStorage.setItem('drampt.mode', is3d ? '3d' : '2d') } catch (_) { /* fine */ }
   if (is3d) {
@@ -2592,6 +2702,9 @@ layout = setupLayout({
   ],
 })
 
+fxPanel = setupFxPanel($('fxPanel'), fxContext)
+$('railFx')?.addEventListener('click', () => fxPanel.show())
+
 // ---- start ------------------------------------------------------------------------------------------
 function start() {
   let restored = false
@@ -2615,7 +2728,7 @@ function start() {
 let stampCount = 0
 
 // For the test page and for automated checks.
-window.drampt = { exportAs, sheetToPdf: () => sheetToPdf(paper, contentLayers(), exportArea()), toSvg, toPngBlob, hasContent, setTool, state, doc, project, say, commit, undo, redo, exportArea,
+window.drampt = { exportAs, sheetToPdf: () => toPdf(), toSvg, fx, toPngBlob, hasContent, setTool, state, doc, project, say, commit, undo, redo, exportArea,
   layer: () => activeLayer, set3D, is3d: () => is3d, select: items => select(items),
   spineInfo: () => spineEdit && { points: spineEdit.proxy.segments.length, anchors: spineEdit.proxy.segments.map(sg => [sg.point.x, sg.point.y]) },
   pointsOfSelected: () => directPath ? pathPoints(topItem(directPath)) : 0,

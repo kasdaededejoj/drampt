@@ -12,8 +12,9 @@ What's done, what's next, and in what order. Each step has its own plan in this 
 | 0.8.0 | 2D: Shift straight lines, Alt + right-drag brush size, Direct Selection symmetry, core points, layer upgrades, T for transform, X clears scope. 3D: keris-style relief brushes (stamp, border, engrave, emboss, ground) with patina, 3D layers | [PLAN-2d-polish-and-3d-relief.md](PLAN-2d-polish-and-3d-relief.md) | ✅ Built (ships in the release's pull request; Bake to surface is phase 2) |
 | 0.9.0 | **Sets, a camera and video**: studio cove, runway, concrete, white cube and void sets; a camera with lens, frame, background blur and shots; walk mode; a measured model; MP4 recording (turntable, push-in, light sweep, reveal); 2D sketch timelapse | [PLAN-sets-and-camera.md](PLAN-sets-and-camera.md) | ✅ Built (moved ahead by the owner) |
 | 0.10.0 | **Lite interface**, the default: the canvas fills the window; tools, options (at the bottom) and panels float as pills and cards; Focus mode; Full layout one click away | [PLAN-lite-interface.md](PLAN-lite-interface.md) | ✅ Built |
-| 1.0 | Tablet and phone layouts on the Lite interface, Pencil and touch gestures, on-screen controls for every shortcut | [PLAN-mobile-tablet.md](PLAN-mobile-tablet.md) | 📝 Planned: **next** |
-| 1.1 | **Effects and enhancements**, built into the brushes: drop shadow, glow, echo, grain, outline, gradient; on a brush, a stroke or a layer; effect brushes (Glow pen, Neon tube, Shadow marker, Grain pencil, Spray, Echo brush); Adjust for pictures | [PLAN-effects-brushes.md](PLAN-effects-brushes.md) | 📝 Planned: **after 1.0** (the owner can move it ahead) |
+| 0.11.0 | **Effects and enhancements**, built into the brushes: drop shadow, glow, echo, grain, outline, gradient; on a brush, a stroke or a layer; effect brushes (Glow pen, Neon tube, Shadow marker, Grain pencil, Spray, Echo brush); Adjust for pictures | [PLAN-effects-brushes.md](PLAN-effects-brushes.md) | ✅ Built (moved ahead of tablet and phone by the owner; planned as 1.1) |
+| 0.12.0 | **Cleanse** (Ctrl/Cmd+E wipes the whole canvas or 3D scene, undoable) and the **brush wheel** (hold a key: every brush in a ring around the cursor; move to choose) | [PLAN-cleanse-and-brush-wheel.md](PLAN-cleanse-and-brush-wheel.md) | 📝 Planned: **next** |
+| 1.0 | Tablet and phone layouts on the Lite interface, Pencil and touch gestures, on-screen controls for every shortcut | [PLAN-mobile-tablet.md](PLAN-mobile-tablet.md) | 📝 Planned: after 0.12.0 (the Effects card and the brush wheel get touch versions) |
 
 ## Order and why
 
@@ -26,7 +27,8 @@ What's done, what's next, and in what order. Each step has its own plan in this 
 
 - **Release:** public or private repository; merge commit or squash ([PLAN-release-to-main.md](PLAN-release-to-main.md)).
 - **0.8.0:** none blocking. "Bake relief to surface" (for 3D printing) is phase 2, not built yet.
-- **1.1 (effects):** grain as dots or a texture; layer effects as one piece; blurs in PDF as a picture; when (see the plan's ◆).
+- **0.11.0 (effects):** decided by the owner: grain as vector dots, layer effects as one piece, blurs in the PDF as a picture, effects before tablet and phone.
+- **0.12.0 (cleanse and brush wheel):** see the plan's ◆.
 - **0.10.0 (Lite):** decided: Lite is the default, tool options at the bottom, the tool column as in the mockup.
 - **1.0:** whether to add drawing on an iPad and sending straight into the computer's project over Wi-Fi (opens the server to the local network; off by default; needs a clear yes; the same yes would let a VR headset open the 3D studio).
 - **0.9.0 (sets, camera, video):** decided: built now, drampt's own MP4 writer, Send saves videos, no watermark.
