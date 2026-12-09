@@ -20,6 +20,12 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 - [Claude] A compiled Python cache file that slipped into the 1.1.0 commit; `.gitignore` now leaves out `__pycache__/` and `*.pyc`.
 
 ### Improved
+- [Claude] drampt 1.1.1, **right sizes in every 3D export** (found while planning 1.2; Adam: "go, build 1.1.1"):
+  - **GLB** (and Send's .glb) and **USDZ** are written in metres, as their formats say: a 65 cm dress form opened 65 m tall in Blender and in iPhone AR.
+  - **STL** and **OBJ** are written in millimetres, what slicers read: a 3 cm button printed 3 mm wide. OBJ's message says to choose mm when importing into CLO3D or Marvelous Designer.
+  - The Export menu names each unit, and the message after exporting says it; an STL with relief now says the relief isn't in it (that note was overwritten before).
+  - **Import** reads GLB in metres and STL and OBJ in millimetres, trying metres or centimetres when a size makes no sense (so a GLB from before 1.1.1 still comes in right), and says which it read. A big model is no longer shrunk to 1 m: a 170 cm avatar comes in 170 cm tall.
+  - New test `tools/e2e/3d-print.js` (20 checks), which reads the files the way other apps do.
 - [Claude] drampt 1.0.2, **Alt + right-drag changes one thing at a time** (reported by Adam: it changed two settings at once, oddly): the first 10 px of movement picks the setting, and it stays picked until you let go, so a hand that drifts never changes two. **Up and down: Size** (Fineliner: nib; Stitch: weight); **diagonal: Smoothing** (up is smoother, down less); **left and right: Opacity**. Before you move, the readout lists all three; then it shows only the one you're changing. In 3D Sculpt and Relief: up and down the size, left and right Strength or Depth, one at a time. `tools/e2e/2d-polish.js` checks each direction (45 checks).
 - [Claude] drampt 1.0.1, **pen size and Smoothing** (reported by Adam):
   - **The pen no longer draws bigger than the Size:** full pressure drew 1.6× the Size (a 20 px brush drew 32 px), wider than the cursor ring; a slow mouse line too. Now the Size is the widest a stroke gets and lighter pressure draws thinner, as in Photoshop; the Eraser too. Strokes drawn before keep their width when edited.

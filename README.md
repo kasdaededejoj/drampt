@@ -237,9 +237,11 @@ What 3D isn't: there's no cloth simulation or draping, no automatic remeshing wh
 | | Formats | For |
 | --- | --- | --- |
 | 2D | PNG (optionally transparent), SVG, **PDF** (vector), JPEG | Illustrator and Figma (SVG, PDF), print and tech packs (PDF), anything (PNG, JPEG). Effects: see Effects above |
-| 3D | **GLB**, **OBJ** (a .zip with maps when there's relief), **STL**, **USDZ**, PNG render | Blender and the web (GLB), CLO3D, Marvelous Designer, ZBrush (OBJ), 3D printing (STL), Apple AR on iPhone and iPad (USDZ) |
-| 3D import | OBJ, GLB / glTF, STL | Bring in a mannequin, a scan or a CLO3D export to sculpt and deform |
+| 3D | **GLB** and **USDZ** in metres; **OBJ** (a .zip with maps when there's relief) and **STL** in millimetres; PNG render | Blender and the web (GLB), CLO3D, Marvelous Designer, ZBrush (OBJ: choose mm when importing), 3D printing (STL: slicers read millimetres), Apple AR on iPhone and iPad (USDZ: real size in AR) |
+| 3D import | OBJ, GLB / glTF, STL | Bring in a mannequin, a scan or a CLO3D export to sculpt and deform. GLB is read in metres, OBJ and STL in millimetres; when that gives a size no piece has (under 2 mm or over 10 m), metres or centimetres are tried, and the message says which was used |
 | Video | **MP4** (H.264 or VP9), WebM where the browser can't encode frame by frame | 3D: a camera's shots (● Video… in the Shots strip). 2D: **Export ▾ → Timelapse video**, the sheet drawing itself stroke by stroke, a mirrored pair together (9:16, 4:5, 1:1, 16:9 or the sheet's shape) |
+
+**Sizes:** drampt works in centimetres and writes each 3D file in its format's unit, so a 65 cm dress form opens 65 cm tall in Blender and AR, and a 3 cm button prints 3 cm wide. (Before 1.1.1 every file was written in centimetres: GLB and USDZ opened 100× too big and STL printed 10× too small. Re-export those.)
 
 Illustrator's AI and EPS aren't writable outside Adobe's apps; Illustrator opens drampt's PDF and SVG as editable paths. FBX and CLO3D's or Marvelous Designer's own project files aren't available; use OBJ.
 

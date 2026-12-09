@@ -44,6 +44,15 @@ const FINISHES = {
   ...Object.fromEntries(Object.entries(METALS).map(([k, m]) => [k, { name: m.name, metalness: 1, roughness: m.roughness }])),
 }
 
+// Each file format's own unit (drampt works in centimetres): GLB and USDZ are in metres by their
+// specifications; STL and OBJ carry no unit, and slicers and garment apps read them as millimetres.
+const FILE_UNITS = { glb: { scale: 0.01, name: 'metres' }, usdz: { scale: 0.01, name: 'metres' },
+  stl: { scale: 10, name: 'millimetres' }, obj: { scale: 10, name: 'millimetres' } }
+// Reading a file: its format's unit first; if that gives a size no garment, body or accessory has
+// (under 2 mm or over 10 m), the file used another unit, so the others are tried in turn.
+const READ_UNITS = { glb: [100, 1], gltf: [100, 1], stl: [0.1, 100, 1], obj: [0.1, 100, 1] }
+const UNIT_NAMES = { 100: 'metres', 1: 'centimetres', 0.1: 'millimetres' }
+
 const LIGHTING = { set: 'From the set', studio: 'Studio', sun: 'Sun', runway: 'Runway', flat: 'Flat' }
 
 const PRIMITIVES = {
@@ -708,13 +717,16 @@ export function mount(ctx) {
       const size = geo.boundingBox.getSize(new THREE.Vector3()), centre = geo.boundingBox.getCenter(new THREE.Vector3())
       geo.translate(-centre.x, -geo.boundingBox.min.y, -centre.z)
       const big = Math.max(size.x, size.y, size.z)
-      if (big > 200) geo.scale(100 / big, 100 / big, 100 / big)
-      else if (big < 1) geo.scale(100, 100, 100)   // likely in metres
+      if (!(big > 0)) throw new Error('empty')
+      let f = READ_UNITS[ext].find(u => big * u >= 0.2 && big * u <= 1000), read
+      if (f === undefined) { f = 100 / big; read = 'scaled to 1 m: its size fits no unit' } else read = `read as ${UNIT_NAMES[f]}`
+      geo.scale(f, f, f)
+      const dims = [size.x, size.y, size.z].map(v => +(v * f).toFixed(v * f < 10 ? 1 : 0)).join(' × ')
       const { pos, idx } = mergeByPosition(geo)
       addDesc({ id: uid(), name: nameFor(file.name.replace(/\.[^.]+$/, '')), type: 'imported',
         mesh: { pos: b64(new Float32Array(pos)), idx: b64(new Uint32Array(idx)) },
         position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], material: neutral(), mirror: false, hidden: false, locked: false })
-      ctx.say(`Imported ${file.name}: ${(pos.length / 3).toLocaleString()} points. Double-click it to sculpt or deform.`)
+      ctx.say(`Imported ${file.name}: ${dims} cm (${read}), ${(pos.length / 3).toLocaleString()} points. Double-click it to sculpt or deform.`)
     } catch (err) {
       ctx.say(`${file.name} couldn't be read as an OBJ, GLB or STL model.`)
       console.error(err)
@@ -745,30 +757,38 @@ export function mount(ctx) {
     g.updateMatrixWorld(true)
     return g
   }
+  // The scene's pieces scaled from centimetres into a file's unit.
+  function inUnits(g, scale) {
+    const root = new THREE.Group(); root.scale.setScalar(scale); root.add(g); root.updateMatrixWorld(true)
+    return root
+  }
   async function exportFile(format) {
     if (!hasContent()) return null
     if (format === 'png') return { blob: await toPngBlob(), ext: 'png' }
-    if (format === 'glb') return { blob: new Blob([await toGlb()], { type: 'model/gltf-binary' }), ext: 'glb' }
-    const g = exportGroup()
+    if (format === 'glb') return { blob: new Blob([await toGlb()], { type: 'model/gltf-binary' }), ext: 'glb', note: 'in metres.' }
+    const g = inUnits(exportGroup(), FILE_UNITS[format]?.scale ?? 1)
     if (format === 'obj') {
       // With relief: the model, a material file and the colour and normal maps, zipped together.
       const reliefMeshes = []
       g.traverse(o => { if (o.isMesh && o.material.normalMap?.isDataTexture) { o.name = `relief_${reliefMeshes.length + 1}`; reliefMeshes.push(o) } })
       let text = new OBJExporter().parse(g)
-      if (!reliefMeshes.length) return { blob: new Blob([text], { type: 'text/plain' }), ext: 'obj' }
+      const note = 'in millimetres: choose mm when you import it into CLO3D or Marvelous Designer.'
+      if (!reliefMeshes.length) return { blob: new Blob([text], { type: 'text/plain' }), ext: 'obj', note }
       for (const m of reliefMeshes) text = text.replace(new RegExp(`^o ${m.name}$`, 'm'), `o ${m.name}\nusemtl ${m.name}`)
       const mats = reliefMeshes.map(m => ({ name: m.name, color: relief.canvasOf(m.material.map), normal: relief.canvasOf(m.material.normalMap) }))
-      return { blob: await objZip(text, mats), ext: 'zip' }
+      return { blob: await objZip(text, mats), ext: 'zip', note }
     }
     if (format === 'stl') {
-      if (descs.some(d => d.relief && shown(d))) ctx.say('STL keeps shape only: relief is a surface map, so it isn\'t in the STL (Bake to surface comes later).')
-      return { blob: new Blob([new STLExporter().parse(g, { binary: true })], { type: 'model/stl' }), ext: 'stl' }
+      const note = descs.some(d => d.relief && shown(d))
+        ? 'in millimetres. Relief isn\'t in it: relief is painted on the surface, so an STL keeps the shape only (Bake to surface comes later).'
+        : 'in millimetres, as slicers read it.'
+      return { blob: new Blob([new STLExporter().parse(g, { binary: true })], { type: 'model/stl' }), ext: 'stl', note }
     }
     if (format === 'usdz') {
       // USDZ keeps each object's own transform; bake world matrices into plain clones.
       const flat = new THREE.Group()
       withPictureMaps(g).traverse(o => { if (o.isMesh) flat.add(new THREE.Mesh(o.geometry.clone().applyMatrix4(o.matrixWorld), o.material)) })
-      return { blob: new Blob([await new USDZExporter().parseAsync(flat)], { type: 'model/vnd.usdz+zip' }), ext: 'usdz' }
+      return { blob: new Blob([await new USDZExporter().parseAsync(flat)], { type: 'model/vnd.usdz+zip' }), ext: 'usdz', note: 'in metres, at its real size in AR.' }
     }
     return null
   }
@@ -1065,8 +1085,13 @@ export function mount(ctx) {
   }
   async function toGlb() {
     if (!hasContent()) return null
-    // Each object at its place in the world (objects in folders included), mirrors too.
-    const parts = withPictureMaps(exportGroup()).children.map(c => { c.matrixAutoUpdate = true; c.matrix.decompose(c.position, c.quaternion, c.scale); return c })
+    // Each object at its place in the world (objects in folders included), mirrors too, in metres.
+    const m = FILE_UNITS.glb.scale
+    const parts = withPictureMaps(exportGroup()).children.map(c => {
+      c.matrixAutoUpdate = true; c.matrix.decompose(c.position, c.quaternion, c.scale)
+      c.position.multiplyScalar(m); c.scale.multiplyScalar(m)
+      return c
+    })
     return new GLTFExporter().parseAsync(parts, { binary: true })
   }
   const hasContent = () => descs.some(d => solid(d) && shown(d))

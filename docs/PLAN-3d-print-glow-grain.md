@@ -1,6 +1,6 @@
 # Plan: what's next after Draw in 3D (1.1.1, the release, then 1.2)
 
-Status: **proposed, waiting for the owner's approval** (2026-12-09). Asked for by Adam: "go, plan what's next", adding that he hasn't tested anything yet. Read `CLAUDE.md` first.
+Status: **proposed, waiting for the owner's approval** (2026-12-09). **Step 2, 1.1.1, is built** (Adam: "go, build 1.1.1"; OBJ in millimetres, decision 2's recommendation). Asked for by Adam: "go, plan what's next", adding that he hasn't tested anything yet. Read `CLAUDE.md` first.
 
 Everything from 0.7.0 to 1.1.0 is built and tested by the browser tests, but it's all still on the working branch (pull request #1); `main` holds only the first commit. So the next steps are about **trying it and releasing it** before anything new, then 1.2.
 
@@ -59,6 +59,8 @@ drampt works in centimetres (1 unit = 1 cm), and it writes those numbers into ev
 **Import** reads them back the same way: GLB in metres, STL and OBJ in millimetres (with the size check drampt already does for files from elsewhere), so a drampt file comes back at its own size.
 
 **Tests:** a 10 cm cube exports as 0.1 (GLB, USDZ), 100 (STL) and 100 or 10 (OBJ) across; each re-imports at 10 cm.
+
+**Built (2026-12-09) as 1.1.1:** GLB (the file and Send's .glb) and USDZ in metres, STL and OBJ in millimetres; the Export menu names each unit, and the message after exporting says it (for OBJ: "choose mm when you import it into CLO3D or Marvelous Designer"; for STL with relief, that the relief isn't in it, a note that was overwritten before). Import reads GLB in metres and STL and OBJ in millimetres; when that gives a size under 2 mm or over 10 m it tries metres, then centimetres (so a drampt GLB from before 1.1.1 still comes in right), and says which unit it read. A big model is no longer shrunk to 1 m: a 170 cm avatar comes in 170 cm tall. Test: `tools/e2e/3d-print.js` (20 checks; it reads the files the way other apps do, with no drampt code).
 
 ## 3. Release
 

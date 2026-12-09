@@ -2854,17 +2854,17 @@ async function exportAs(format) {
   if (!src.has()) { say('Nothing to export yet.'); return }
   say('Exporting…')
   try {
-    let blob, ext = format
+    let blob, ext = format, note
     if (is3d) {
       const out = await studio.exportFile(format)
       if (!out) { say('Nothing to export yet.'); return }
-      blob = out.blob; ext = out.ext
+      blob = out.blob; ext = out.ext; note = out.note
     } else if (format === 'png') blob = await new Promise(async r => (await toPngCanvas({ transparent: exportTransparent })).toBlob(r, 'image/png'))
     else if (format === 'jpeg') { blob = await new Promise(async r => (await toPngCanvas()).toBlob(r, 'image/jpeg', 0.92)); ext = 'jpg' }
     else if (format === 'svg') blob = new Blob([toSvg({ transparent: exportTransparent })], { type: 'image/svg+xml' })
     else if (format === 'pdf') blob = await toPdf({ transparent: exportTransparent })
     await saveFile(`${is3d ? 'drampt-3d' : 'drampt'}-${stampNow()}.${ext}`, blob)
-    say(`Exported ${src.name} as ${ext.toUpperCase()}.`)
+    say(`Exported ${src.name} as ${ext.toUpperCase()}${note ? `, ${note}` : '.'}`)
   } catch (err) {
     console.error(err)
     say(err && err.code === 'declined' ? '' : `Couldn't export as ${format.toUpperCase()}.`)
@@ -2880,10 +2880,10 @@ function openExportMenu() {
   const item = (id, label, fn) => { const b = document.createElement('button'); b.id = id; b.textContent = label; b.setAttribute('role', 'menuitem'); b.addEventListener('click', fn); menu.appendChild(b) }
   if (is3d) {
     head('3D model')
-    item('export-glb', 'GLB: Blender, web, AR', () => exportAs('glb'))
-    item('export-obj', 'OBJ: CLO3D, Marvelous, Blender, ZBrush', () => exportAs('obj'))
-    item('export-stl', 'STL: 3D printing', () => exportAs('stl'))
-    item('export-usdz', 'USDZ: Apple AR (iPhone, iPad)', () => exportAs('usdz'))
+    item('export-glb', 'GLB: Blender, web, AR (metres)', () => exportAs('glb'))
+    item('export-obj', 'OBJ: CLO3D, Marvelous, Blender, ZBrush (mm)', () => exportAs('obj'))
+    item('export-stl', 'STL: 3D printing (mm)', () => exportAs('stl'))
+    item('export-usdz', 'USDZ: Apple AR, iPhone and iPad (metres)', () => exportAs('usdz'))
     head('Render')
     item('export-png', 'PNG image of this view', () => exportAs('png'))
     head('Bring in')
