@@ -274,6 +274,24 @@ export function buildStroke(name, pts, settings, context) {
   return BUILDERS[settings.builder || baseOf(name)](pts, settings, context)
 }
 
+// Lines (arrays of points) put end to end, nearest end first, each turned round where that
+// joins it better: the order they were selected in needn't be the order round the outline.
+export function joinLines(lines, dist) {
+  const rest = lines.map(l => l.slice()), out = rest.shift() || []
+  while (rest.length) {
+    const end = out.at(-1)
+    let best = 0, flip = false, bd = Infinity
+    rest.forEach((l, i) => {
+      const a = dist(l[0], end), b = dist(l.at(-1), end)
+      if (a < bd) { bd = a; best = i; flip = false }
+      if (b < bd) { bd = b; best = i; flip = true }
+    })
+    const l = rest.splice(best, 1)[0]
+    out.push(...(flip ? l.reverse() : l))
+  }
+  return out
+}
+
 // ---- spines: a stroke's core points ----------------------------------------------------
 // A brush stroke is stored as its outline, hundreds of points down both sides. Its spine
 // is the line you drew, simplified to a few Bézier anchors, plus the pressure at each

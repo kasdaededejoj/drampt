@@ -1,6 +1,6 @@
 # Plan: what's next after Draw in 3D (1.1.1, the release, then 1.2)
 
-Status: **proposed, waiting for the owner's approval** (2026-12-09). **Step 2, 1.1.1, is built** (Adam: "go, build 1.1.1"; OBJ in millimetres, decision 2's recommendation). Asked for by Adam: "go, plan what's next", adding that he hasn't tested anything yet. Read `CLAUDE.md` first.
+Status: **approved, every recommendation taken** (2026-12-09, Adam: "go, recommended for all"). **Step 2, 1.1.1, is built** (Adam: "go, build 1.1.1"; OBJ in millimetres, decision 2's recommendation). **1.1.2 is built too**, from Adam trying Draw in 3D (see "1.1.2" below). 1.2 is next. Asked for by Adam: "go, plan what's next", adding that he hasn't tested anything yet. Read `CLAUDE.md` first.
 
 Everything from 0.7.0 to 1.1.0 is built and tested by the browser tests, but it's all still on the working branch (pull request #1); `main` holds only the first commit. So the next steps are about **trying it and releasing it** before anything new, then 1.2.
 
@@ -8,7 +8,8 @@ Everything from 0.7.0 to 1.1.0 is built and tested by the browser tests, but it'
 | --- | --- | --- |
 | 1 | **Try what's built** (no install needed, or in Claude Code), with a short checklist below | Your time |
 | 2 | **1.1.1: right sizes in every export.** Found while planning 1.2: GLB and USDZ open 100× too big, and STL prints 10× too small | Small |
-| 3 | **Release:** merge pull request #1 (now 0.7.0 to 1.1.1) into `main`, tag v1.1.1 | Small (your click) |
+| 2b | **1.1.2: outlines in several strokes, and selecting with Draw.** From Adam trying Draw in 3D | Small, built |
+| 3 | **Release:** merge pull request #1 (now 0.7.0 to 1.1.2) into `main`, tag v1.1.2 | Small (your click) |
 | 4 | **1.2: 3D you can make:** Bake relief to surface (for 3D printing), a Glow finish with bloom, Grain on any finish, the brush wheel and Touchpad mode in Edit mode | Medium–large |
 | 5 | 1.3 (2D), as already planned in [PLAN-whats-left.md](PLAN-whats-left.md) | Medium–large |
 
@@ -121,6 +122,16 @@ From the 1.1 plan, held back until you've drawn with it:
 - **3D ink:** lines kept as drawn lines in space, not tubes, for sketching around the dress form.
 - **Front and side silhouettes:** draw a front outline and a side outline; drampt builds the form that matches both.
 - **Cut along a drawn line:** split a piece along a line drawn on it, for seams that separate panels.
+
+## 1.1.2: outlines drawn in several strokes, and selecting with Draw (built)
+
+Adam tried Draw in 3D (2026-12-09): "I need to be able to select the items for 3D", and "how are you supposed to use the extrude / 3D options alongside Draw? It kinda works, but I can't turn it into the 3D shape." His rectangle, drawn in four strokes beside a box, came out as four thin black tubes: only a single stroke that closed on itself made a form, each stroke picked its own plane (strokes starting over the box landed on it), a click with Draw did nothing, and Inflate · Extrude · Revolve in the options bar only chose what the next closed outline would become. Built as 1.1.2:
+
+- A stroke that starts at the open end of the last line (24 px; 34 px for a finger or pen) carries it on, on the same plane or piece. When the line comes back to its start, its strokes become one form or panel in place of the lines; the chip offers the forms and **Keep lines**, and Undo brings the lines back.
+- A click or tap with Draw selects (Shift adds); with any tool, a click within 6 px of a line (14 px with a pen or finger) picks it unless something solid is in front. Lines selected that way get a chip, "N lines → form: Inflate · Extrude · Revolve" (also in Properties): they're joined end to end, nearest ends first, on the plane that fits them best (Newell's normal, facing you); a twin goes with its line.
+- One stroke closes when its ends are within 24 px or 12 % of its size (was 18 px).
+- 2D From your drawing uses a brush stroke's spine (the line drawn) instead of its ink's outline, and joins several open strokes selected together.
+- Tested in `tools/e2e/draw-3d.js` (17 new checks).
 
 ## Decisions for Adam
 

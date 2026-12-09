@@ -201,6 +201,110 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
   const cam1 = await p.evaluate(() => drampt3d.camera().position.toArray().map(v => Math.round(v)))
   check('with a pencil in use, a finger orbits and draws nothing', (await D()).length === n0 && JSON.stringify(cam0) !== JSON.stringify(cam1), `${cam0} → ${cam1}`)
 
+  // ---- 12. (1.1.2) an outline drawn in several strokes: each starts where the last ended and
+  // carries it on, on the same plane, even over a piece; back at the start, one form
+  await p.evaluate(() => { drampt3d.descs().splice(0); drampt3d.rebuildAll(); drampt3d.commit(); drampt3d.setView('persp'); drampt3d.addPrimitive('box'); drampt3d.setTool('draw') })
+  await p.waitForTimeout(300)
+  const boxId = (await D()).at(-1).id
+  await p.evaluate(id => {     // the box on the centre line, the view back far enough to draw round it
+    const T = drampt3d.THREE, d = drampt3d.descs().find(x => x.id === id); d.position[0] = 0; drampt3d.rebuildAll(); drampt3d.commit()
+    drampt3d.select([id]); drampt3d.frame()
+    const cam = drampt3d.camera(), c = new T.Box3().setFromObject(drampt3d.objects.get(id)).getCenter(new T.Vector3())
+    cam.position.sub(c).multiplyScalar(3).add(c); cam.updateMatrixWorld()
+  }, boxId)
+  await p.waitForTimeout(300)
+  const bs = await p.evaluate(id => { const T = drampt3d.THREE, b = new T.Box3().setFromObject(drampt3d.objects.get(id)), r = drampt3d.renderer.domElement.getBoundingClientRect(), xs = [], ys = []
+    for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) { const v = new T.Vector3(x, y, z).project(drampt3d.camera()); xs.push(r.left + (v.x + 1) / 2 * r.width); ys.push(r.top + (1 - v.y) / 2 * r.height) }
+    return { l: Math.min(...xs), t: Math.min(...ys), r: Math.max(...xs), b: Math.max(...ys) } }, boxId)
+  const bc = [(bs.l + bs.r) / 2, (bs.t + bs.b) / 2]
+  const TL = [bs.l - 90, bs.t - 70], TR = [bc[0] - 10, bs.t - 70], BR = [bc[0] - 10, bc[1]], BL = [bs.l - 90, bc[1]]   // BR is over the box
+  const edge = (a, b, n = 14) => Array.from({ length: n + 1 }, (_, i) => [a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n])
+  n0 = (await D()).length
+  await stroke(edge(TL, TR)); await stroke(edge([TR[0] + 3, TR[1] + 2], BR)); await stroke(edge([BR[0] + 2, BR[1] - 3], BL))
+  const three = await p.evaluate(n0 => ({ added: drampt3d.descs().slice(n0).map(d => d.type), chain: drampt3d.draw().chain }), n0)
+  check('strokes that start where the last ended are one line (3 tubes so far)', three.added.join() === 'tube,tube,tube' && three.chain?.ids.length === 3 && three.chain.mode === 'plane', JSON.stringify(three))
+  const onePlane = await p.evaluate(n0 => {
+    const T = drampt3d.THREE, ts = drampt3d.descs().slice(n0), pts = ts.flatMap(d => d.tube.pts.map(q => new T.Vector3(...q).add(new T.Vector3(...d.position))))
+    const pl = new T.Plane().setFromCoplanarPoints(pts[0], pts[Math.floor(pts.length / 2)], pts.at(-1)); return Math.max(...pts.map(q => Math.abs(pl.distanceToPoint(q))))
+  }, n0)
+  check('…on one plane, even where a stroke started over the box', onePlane < 0.3, `${onePlane.toFixed(2)} cm off the plane`)
+  await p.screenshot({ path: out + '/draw3d-8-strokes.png' })
+  await stroke(edge([BL[0] + 2, BL[1] + 2], [TL[0], TL[1] + 4]))
+  list = await D()
+  const joined = list.slice(n0)
+  check('back at the start, the strokes become one form, replacing the lines', joined.length === 1 && joined[0].type === 'inflate' && !!joined[0].drawn && list.find(d => d.id === boxId), JSON.stringify(joined.map(d => d.type)))
+  const jsz = await sizeOf(joined[0].id), cmPerPx = await p.evaluate(([a, b]) => { const T = drampt3d.THREE, d = drampt3d.descs().at(-1); const P = new T.Plane().setFromNormalAndCoplanarPoint(new T.Vector3(...d.drawn.n), new T.Vector3(...d.drawn.o)); const rc = new T.Raycaster(), r = drampt3d.renderer.domElement.getBoundingClientRect(); const at = ([x, y]) => { rc.setFromCamera(new T.Vector2((x - r.left) / r.width * 2 - 1, -(y - r.top) / r.height * 2 + 1), drampt3d.camera()); return rc.ray.intersectPlane(P, new T.Vector3()) }; return at(a).distanceTo(at(b)) / Math.hypot(a[0] - b[0], a[1] - b[1]) }, [TL, TR])
+  const wantW = (TR[0] - TL[0]) * cmPerPx, wantH = (BL[1] - TL[1]) * cmPerPx
+  check('…as big as the outline drawn', Math.abs(jsz[0] - wantW) < wantW * 0.12 && Math.abs(jsz[1] - wantH) < wantH * 0.12, `${jsz[0]}×${jsz[1]} cm, drawn ${wantW.toFixed(1)}×${wantH.toFixed(1)}`)
+  check('the chip offers the forms and Keep lines', await p.isVisible('#draw3d-keep') && await p.isVisible('#draw3d-extrude'))
+  await p.screenshot({ path: out + '/draw3d-9-joined.png' })
+  await p.click('#draw3d-keep'); await p.waitForTimeout(250)
+  check('Keep lines brings the four lines back', (await D()).slice(n0).map(d => d.type).join() === 'tube,tube,tube,tube')
+  await p.keyboard.press('Control+z'); await p.waitForTimeout(250)
+  check('…so does Undo, after the form', (await D()).slice(n0).map(d => d.type).join() === 'inflate')
+  await p.keyboard.press('Control+y'); await p.waitForTimeout(250)
+  if ((await D()).slice(n0).length !== 4) await p.evaluate(() => drampt3d.redo())
+
+  // click or tap with Draw on: select lines (Shift adds), then make a form from them in the chip
+  const lineIds = (await D()).slice(n0).map(d => d.id)
+  const onLine = id => p.evaluate(id => { const T = drampt3d.THREE, d = drampt3d.descs().find(x => x.id === id), o = drampt3d.objects.get(id); o.updateMatrixWorld(); const q = d.tube.pts[Math.floor(d.tube.pts.length / 2)]; const v = new T.Vector3(...q).applyMatrix4(o.matrixWorld).project(drampt3d.camera()); const r = drampt3d.renderer.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height] }, id)
+  { const [lx, ly] = await onLine(lineIds[0]); await p.mouse.click(lx, ly + 4); await p.waitForTimeout(150) }   // (4 px off the line: still the line)
+  const sel1 = await p.evaluate(() => document.querySelector('#draw3dChip .chiplabel')?.textContent)
+  const active1 = await p.evaluate(() => document.querySelectorAll('#outliner li.active').length)
+  check('with Draw on, a click on a line (or 4 px off it) selects it, and the chip offers to make a form', active1 === 1 && sel1 === 'Line → form' && (await D()).slice(n0).length === 4, `${active1} selected, chip ${sel1}`)
+  for (const id of lineIds.slice(1)) { await p.keyboard.down('Shift'); await p.mouse.click(...await onLine(id)); await p.keyboard.up('Shift'); await p.waitForTimeout(120) }
+  const label4 = await p.textContent('#draw3dChip .chiplabel').catch(() => '')
+  check('…Shift-click adds the others (4 lines)', label4 === '4 lines → form' && (await p.$('#prop-lines-extrude')) !== null, label4)
+  await p.screenshot({ path: out + '/draw3d-10-lines-selected.png' })
+  await p.click('#draw3d-lines-extrude'); await p.waitForTimeout(250)
+  const made = (await D()).slice(n0)
+  check('…Extrude: the selected lines, joined end to end, make one form', made.length === 1 && made[0].type === 'extrude', JSON.stringify(made.map(d => d.type)))
+  const esz = await sizeOf(made[0].id)
+  check('…the size of the outline they make', Math.abs(esz[0] - wantW) < wantW * 0.15 && Math.abs(esz[1] - wantH) < wantH * 0.15, `${esz[0]}×${esz[1]} cm`)
+  await p.screenshot({ path: out + '/draw3d-11-lines-to-form.png' })
+  await p.keyboard.press('Control+z'); await p.waitForTimeout(250)
+  check('Undo brings the lines back', (await D()).slice(n0).length === 4)
+  const empty = [bs.r + 160, bs.b + 120]
+  await p.mouse.click(...empty); await p.waitForTimeout(150)
+  check('a click on nothing selects nothing, and draws nothing', (await p.evaluate(() => document.querySelectorAll('#outliner li.active').length)) === 0 && (await D()).slice(n0).length === 4)
+
+  // ---- 13. one stroke that nearly closes is still an outline (its ends 12% of its size apart)
+  n0 = (await D()).length
+  const ring = (cx, cy, r, gap) => Array.from({ length: 41 }, (_, i) => { const a = gap / 2 + (2 * Math.PI - gap) * i / 40; return [cx + r * Math.cos(a), cy + r * Math.sin(a)] })
+  await stroke(ring(bs.r + 260, bc[1] - 60, 110, 0.3))
+  check('a stroke ending a little short of its start (33 px on a 220 px loop) is an outline', (await D()).slice(n0).map(d => d.type).join() === 'inflate')
+  n0 = (await D()).length
+  await stroke(ring(bs.l - 260, bc[1] + 120, 80, 1.6))
+  check('…a C with a wide gap stays a line', (await D()).slice(n0).every(d => d.type === 'tube'))
+
+  // ---- 14. 2D "From your drawing": a brush stroke gives the line drawn (not its ink's outline),
+  // and several open strokes selected together join into one outline
+  await p.click('#mode2d'); await p.waitForTimeout(300)
+  await p.keyboard.press('b')
+  const toScreen2d = pts => p.evaluate(pts => { const r = document.getElementById('stage').getBoundingClientRect(); return pts.map(([x, y]) => { const v = drampt.project.view.projectToView(new paper.Point(x, y)); return [r.left + v.x, r.top + v.y] }) }, pts)
+  const sheetC = await p.evaluate(() => [drampt.project.view.center.x, drampt.project.view.center.y])
+  const area = pts => Math.abs(pts.reduce((a, q, i) => { const n = pts[(i + 1) % pts.length]; return a + q[0] * n[1] - n[0] * q[1] }, 0) / 2)
+  const R = 60
+  await stroke(await toScreen2d(Array.from({ length: 37 }, (_, i) => { const a = 0.25 + (2 * Math.PI - 0.5) * i / 36; return [sheetC[0] + R * Math.cos(a), sheetC[1] + R * Math.sin(a)] })))
+  await p.evaluate(() => drampt.select([drampt.layer().lastChild]))
+  await p.click('#mode3d'); await p.waitForTimeout(600)
+  await p.keyboard.press('Shift+A'); await p.click('#add-inflate'); await p.waitForTimeout(300)
+  let fromDrawing = await p.evaluate(() => drampt3d.descs().at(-1))
+  const a1 = area(fromDrawing.source.points)
+  check('From your drawing: an open brush stroke gives the shape it outlines, not a sliver', fromDrawing.type === 'inflate' && a1 > 0.8 * Math.PI * R * R, `area ${Math.round(a1)} px², circle ${Math.round(Math.PI * R * R)}`)
+  await p.click('#mode2d'); await p.waitForTimeout(300)
+  const top = Array.from({ length: 19 }, (_, i) => [sheetC[0] + 200 - 70 * Math.cos(Math.PI * i / 18), sheetC[1] - 50 * Math.sin(Math.PI * i / 18)])
+  const bottom = Array.from({ length: 19 }, (_, i) => [sheetC[0] + 200 - 70 * Math.cos(Math.PI * i / 18), sheetC[1] + 2 + 50 * Math.sin(Math.PI * i / 18)])
+  await stroke(await toScreen2d(top)); await stroke(await toScreen2d(bottom))
+  await p.evaluate(() => { const c = drampt.layer().children; drampt.select([c[c.length - 2], c[c.length - 1]]) })
+  await p.click('#mode3d'); await p.waitForTimeout(600)
+  await p.keyboard.press('Shift+A'); await p.click('#add-extrude'); await p.waitForTimeout(300)
+  fromDrawing = await p.evaluate(() => drampt3d.descs().at(-1))
+  const a2 = area(fromDrawing.source.points)
+  check('…two open strokes selected together join into one outline', fromDrawing.type === 'extrude' && a2 > 0.8 * Math.PI * 70 * 50 && fromDrawing.source.uid.split('+').length === 2, `area ${Math.round(a2)} px², ellipse ${Math.round(Math.PI * 70 * 50)}, uid ${fromDrawing.source.uid}`)
+  await p.keyboard.press('f'); await p.waitForTimeout(300)
+  await p.screenshot({ path: out + '/draw3d-12-from-2d-strokes.png' })
+
   check('no page errors', errors.length === 0, errors.join(' | '))
   await b.close()
   const failed = results.filter(r => !r).length

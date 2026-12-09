@@ -20,6 +20,14 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 - [Claude] A compiled Python cache file that slipped into the 1.1.0 commit; `.gitignore` now leaves out `__pycache__/` and `*.pyc`.
 
 ### Improved
+- [Claude] drampt 1.1.2, **outlines drawn in several strokes become 3D forms, and you can select what you draw** (reported by Adam: "I need to be able to select the items for 3D" and "it kinda works, but I can't turn it into the 3D shape": his rectangle, drawn in four strokes, came out as four thin black tubes, some on the box beside it):
+  - **Strokes that meet carry on one line.** A stroke that starts at the open end of the last line continues it, on the same plane or piece, even when it starts over another piece. When the line comes back to its start, its strokes become one form (or one panel on a piece), as one closed stroke does. The chip beside it switches Inflate, Extrude or Revolve, or **Keep lines**; Undo also brings the lines back.
+  - **Click or tap selects with Draw on** (Shift adds); a click on nothing selects nothing. Before, a click with Draw did nothing. With any tool, a click within 6 px of a line (14 px with a pen or finger) picks the line, unless something solid is in front of it there: lines are thin targets.
+  - **Lines you've already drawn can become a form:** select them and a chip says "4 lines → form: Inflate · Extrude · Revolve" (also in Properties). They're joined end to end, in whatever order, on the plane that fits them best. A line with a mirrored twin takes its twin along.
+  - **One stroke that nearly closes is an outline:** its ends may be 24 px or 12 % of its size apart (it was 18 px), so big outlines don't need a perfect finish.
+  - The options bar says "Outlines become" before Inflate · Extrude · Revolve, and the Draw tool's hint says how outlines and clicks work.
+  - **2D "From your drawing":** a brush stroke now gives the line you drew (its spine), not the outline of its ink, which for an open stroke was a thin sliver; and several open strokes selected together (Shift-click with Move) join end to end into one outline, which Rebuild from drawing joins again.
+  - `tools/e2e/draw-3d.js` checks all of it (47 checks, 17 new).
 - [Claude] drampt 1.1.1, **right sizes in every 3D export** (found while planning 1.2; Adam: "go, build 1.1.1"):
   - **GLB** (and Send's .glb) and **USDZ** are written in metres, as their formats say: a 65 cm dress form opened 65 m tall in Blender and in iPhone AR.
   - **STL** and **OBJ** are written in millimetres, what slicers read: a 3 cm button printed 3 mm wide. OBJ's message says to choose mm when importing into CLO3D or Marvelous Designer.

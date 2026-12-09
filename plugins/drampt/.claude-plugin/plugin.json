@@ -1,6 +1,6 @@
 {
   "name": "drampt",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Draw and build beside the chat: /drampt opens a Photoshop/Illustrator-style 2D studio with effect brushes (glow, shadow, echo, grain), a brush wheel, Touchpad mode and The Turn, and a 3D studio with shaping, keris-style relief, sets and a camera for video; Send drops PNG + SVG (and .glb or an MP4) into your project and the conversation.",
   "author": { "name": "kasdaededejoj" },
   "license": "MIT",

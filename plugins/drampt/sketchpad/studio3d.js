@@ -66,7 +66,7 @@ const TOOLS = [
   { id: 'move', key: 'w', name: 'Move', hint: 'Drag the arrows or planes to move. Hold Ctrl to snap to 1 cm.' },
   { id: 'rotate', key: 'e', name: 'Rotate', hint: 'Drag a ring to rotate. Hold Ctrl to snap to 15°.' },
   { id: 'scale', key: 'r', name: 'Scale', hint: 'Drag a handle to scale; the centre cube scales evenly. Hold Ctrl to snap to 10 %.' },
-  { id: 'draw', key: 'd', name: 'Draw', hint: 'Draw on the view. A closed outline becomes a form; an outline on a piece, a panel; an open line, a tube. Shift keeps the last plane; Alt + right-drag sizes.' },
+  { id: 'draw', key: 'd', name: 'Draw', hint: 'Draw on the view. A closed outline (one stroke, or strokes end to end) becomes a form; on a piece, a panel; an open line, a tube. Click selects (Shift adds); Shift-draw keeps the plane; Alt + right-drag sizes.' },
   { id: 'orbit', key: 'o', name: 'Orbit', hint: 'Drag to orbit around the scene (good on a touchpad).' },
   { id: 'pan', key: null, name: 'Pan', hint: 'Drag to pan. Hold Space with any tool to pan.' },
   { id: 'walk', key: '`', name: 'Walk', hint: 'W/A/S/D to move at eye height (Shift faster); the mouse looks around, or drag. Esc stops. With a camera selected, ＋ Shot keeps the view.' },
@@ -662,19 +662,34 @@ export function mount(ctx) {
   // A piece made with the Draw tool (draw3d.js), already placed where it was drawn. Tubes and
   // panels take the current colour (cords, piping, patches); forms the neutral fabric. `list` is the piece and,
   // with X symmetry away from the scene's centre line, its mirrored copy; `liveMirror` gives the
-  // first a Mirror X twin instead.
+  // first a Mirror X twin instead. `replace`: pieces these take the place of, in the same step (the
+  // lines an outline was drawn as). A piece that already has an id (lines brought back) keeps it.
   const DRAWN = { inflate: 'Inflate', extrude: 'Extrude', revolve: 'Revolve', panel: 'Panel', tube: 'Tube' }
-  function addDrawn(list, liveMirror) {
+  function addDrawn(list, liveMirror, replace = []) {
+    if (replace?.length) dropPieces(replace)
     for (const desc of list) {
-      Object.assign(desc, { id: uid(), name: nameFor(DRAWN[desc.type]), mirror: false, hidden: false, locked: false,
+      if (!desc.id) Object.assign(desc, { id: uid(), name: nameFor(DRAWN[desc.type]), mirror: false, hidden: false, locked: false,
         material: desc.type === 'tube' ? { ...neutral(), color: ctx.getColor(), finish: 'satin' } : desc.type === 'panel' ? { ...neutral(), color: ctx.getColor() } : neutral() })
       descs.push(desc)
       const o = build(desc); world.add(o); objects.set(desc.id, o)
     }
-    if (liveMirror) { list[0].mirror = true; rebuildOne(list[0].id) }
+    if (liveMirror) list[0].mirror = true
+    for (const d of list) if (d.mirror) rebuildOne(d.id)
     select(list.map(d => d.id))
     commit()
-    return list[0]
+    return list
+  }
+  // Pieces taken out of the scene without a rebuild of everything (no commit: the caller's step does).
+  function dropPieces(ids) {
+    const gone = new Set(ids)
+    for (const id of gone) {
+      const o = objects.get(id); if (o) { o.parent?.remove(o); objects.delete(id) }
+      const m = mirrors.get(id); if (m) { world.remove(m); mirrors.delete(id) }
+      relief.forget(id)
+    }
+    for (const d of descs) if (d.type === 'folder') d.children = d.children.filter(c => !gone.has(c))
+    descs = descs.filter(d => !gone.has(d.id))
+    selected = selected.filter(id => !gone.has(id))
   }
 
   function addLoft() {
@@ -923,19 +938,50 @@ export function mount(ctx) {
   canvas.addEventListener('pointerup', ev => {
     if (edit?.active || !downAt || !['select', 'move', 'rotate', 'scale'].includes(tool) || spaceHeld) return
     if (Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 4) return
+    clickSelect(ev)
+  })
+  // A drawn line (tube) is a thin target: a click this near one (6 px; a pen or finger 14) picks
+  // it, unless something solid is in front of it there.
+  function lineNear(ev, first) {
+    const r = canvas.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top
+    const ray = raycaster.ray, w = new THREE.Vector3(), v = new THREE.Vector3()
+    let best = null, bd = ev.pointerType === 'mouse' ? 6 : 14
+    for (const d of descs) {
+      if (d.type !== 'tube' || d.locked || !shown(d)) continue
+      const o = objects.get(d.id); if (!o?.visible) continue
+      o.updateMatrixWorld()
+      let prev = null
+      for (const q of d.tube.pts) {
+        w.set(...q).applyMatrix4(o.matrixWorld); v.copy(w).project(camera)
+        const cur = { x: (v.x + 1) / 2 * r.width, y: (1 - v.y) / 2 * r.height, depth: w.clone().sub(ray.origin).dot(ray.direction) }
+        if (prev) {
+          const dx = cur.x - prev.x, dy = cur.y - prev.y, t = Math.max(0, Math.min(1, ((x - prev.x) * dx + (y - prev.y) * dy) / (dx * dx + dy * dy || 1)))
+          const dist = Math.hypot(prev.x + dx * t - x, prev.y + dy * t - y), depth = prev.depth + (cur.depth - prev.depth) * t
+          if (dist < bd && depth <= first + Math.max(...d.tube.r) + 0.5) { bd = dist; best = d.id }
+        }
+        prev = cur
+      }
+    }
+    return best
+  }
+  // A click on a piece selects it (Shift adds or takes away); on nothing, selects nothing.
+  // Returns the selection. (The Draw tool calls this for a click or tap that doesn't draw.)
+  function clickSelect(ev) {
     const r = canvas.getBoundingClientRect()
     raycaster.setFromCamera(new THREE.Vector2((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1), camera)
     const hits = raycaster.intersectObjects([...objects.values()], true)
-    let id = null
+    let id = null, first = Infinity
     for (const h of hits) {
       let o = h.object; while (o && !o.userData.id) o = o.parent
       const d = o && descs.find(x => x.id === o.userData.id)
-      if (d && !d.locked && o.visible) { id = d.id; break }
+      if (d && !d.locked && o.visible) { id = d.id; first = h.distance; break }
     }
+    id = lineNear(ev, first) || id
     if (!id) select([])
     else if (ev.shiftKey) select(selected.includes(id) ? selected.filter(x => x !== id) : [...selected, id])
     else select([id])
-  })
+    return selected
+  }
 
   // ---- navigation
   const MOUSE_FOR = { orbit: THREE.MOUSE.ROTATE, pan: THREE.MOUSE.PAN, dolly: THREE.MOUSE.DOLLY }
@@ -1421,6 +1467,15 @@ export function mount(ctx) {
     if (d.drawn) {
       choice('Form', 'prop-form', d.type, [['inflate', 'Inflate'], ['extrude', 'Extrude'], ['revolve', 'Revolve']], v => draw.switchForm(d.id, v))
     }
+    if (d.type === 'tube' && selected.every(id => descs.find(x => x.id === id)?.type === 'tube')) {
+      const n = selected.length
+      const el = row(`<div class="prop stack"><span>${n === 1 ? 'Line' : `${n} lines`} → form</span><div class="seg" role="group" aria-label="Make a form from the selected lines"></div></div>`)
+      for (const [mode, label] of [['inflate', 'Inflate'], ['extrude', 'Extrude'], ['revolve', 'Revolve']]) {
+        const b = document.createElement('button'); b.textContent = label; b.id = `prop-lines-${mode}`
+        b.title = `${label} the selected line${n === 1 ? '' : 's'}, joined end to end, into one form`
+        b.addEventListener('click', () => draw.linesToForm([...selected], mode)); el.querySelector('.seg').appendChild(b)
+      }
+    }
     if (d.type === 'tube') {
       const w = Math.round(Math.max(...d.tube.r) * 20) / 10
       num('Width cm', 'prop-tube-width', w, 0.1, v => { const k = Math.max(0.05, v) / (w || 1); d.tube.r = d.tube.r.map(r => Math.round(r * k * 100) / 100); rebuildOne(d.id); commit() })
@@ -1653,7 +1708,7 @@ export function mount(ctx) {
 
   // ---- the Draw tool (draw3d.js)
   const draw = createDrawTool({
-    canvas, wrap, scene, invalidate, say: ctx.say, steady: ctx.steady,
+    canvas, wrap, scene, invalidate, say: ctx.say, steady: ctx.steady, joinLines: ctx.joinLines,
     camera: () => camera, viewName: () => viewName, target: () => controls.target.clone(),
     active: () => visible && tool === 'draw' && !edit.active && !spaceHeld && !zoomHold && !cameraTools.looking,
     fingersDraw: () => ctx.fingersDraw?.() ?? false,
@@ -1663,6 +1718,7 @@ export function mount(ctx) {
       return one ? new THREE.Box3().setFromObject(one).getCenter(new THREE.Vector3()) : controls.target.clone()
     },
     descs: () => descs, addDrawn, rebuildOne, commit, refreshOptions: () => renderOptions(),
+    clickSelect, objectOf: id => objects.get(id),
     rename: (old, base) => /^(Inflate|Extrude|Revolve) \d+$/.test(old) ? nameFor(base) : old,
   })
 

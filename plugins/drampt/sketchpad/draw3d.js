@@ -4,6 +4,11 @@
 //   a closed outline on a piece  → a panel that follows its surface, with a thickness
 //   an open line                 → a tube (cords, piping, straps), thinner where you pressed lightly
 //
+// An outline can take several strokes: a stroke that starts at the open end of the last line
+// carries on from it, on the same plane or piece, and when the line comes back to its start the
+// lines become one form (or panel). Lines drawn apart can be joined later: select them (click
+// or tap with Draw on, Shift adds) and choose Inflate, Extrude or Revolve in the chip.
+//
 // A stroke starts on the piece under the pen; otherwise it lands on a drawing plane through
 // the selected piece (or the middle of the scene) facing you, or the view's own plane in
 // Front, Back, Left, Right and Top. Shift keeps the last plane, so you can orbit and draw a
@@ -18,7 +23,8 @@ import { simplify } from './shape3d.js'
 
 export const DRAW_DEFAULTS = { form: 'inflate', size: 1.2, thickness: 0.6, smoothing: 50, pressure: true, symmetry: true }
 const KEY = 'drampt.draw3d.v1'
-const CLOSE_PX = 18           // a stroke ending this near its start is an outline
+const CLOSE_PX = 24           // a stroke ending this near its start is an outline (or 12% of its size, if more)
+const JOIN_PX = 24            // a stroke starting this near the open end of the last line carries it on (touch: 34)
 const PX_PER_CM = 10          // outlines are kept in sheet pixels at this scale (source.scale 10)
 const r2 = v => Math.round(v * 100) / 100
 
@@ -121,12 +127,27 @@ export function simplifyLoop(pts, tolerance) {
   return Math.hypot(x1 - x0, y1 - y0) < 1e-6 ? loop.slice(0, -1) : loop
 }
 
+// Whether a line (screen points {x, y}) comes back to its start: its ends within CLOSE_PX, or
+// 12% of its size for a big outline, and the line itself much longer than the gap.
+export function comesBack(pts) {
+  if (pts.length < 3) return false
+  let length = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  pts.forEach((p, i) => {
+    if (i) length += Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y)
+    x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y)
+  })
+  const gap = Math.hypot(pts[0].x - pts.at(-1).x, pts[0].y - pts.at(-1).y)
+  return length > 60 && length > 3 * gap && gap <= Math.max(CLOSE_PX, 0.12 * Math.hypot(x1 - x0, y1 - y0))
+}
+
+const pairKey = () => Math.random().toString(36).slice(2, 8)
+const clone = d => JSON.parse(JSON.stringify(d))
 const b64 = buf => { const bytes = new Uint8Array(buf.buffer || buf); let t = ''; for (let i = 0; i < bytes.length; i += 0x8000) t += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(t) }
 
 // ---- the tool --------------------------------------------------------------------------------
 
 export function createDrawTool(api) {
-  const { canvas, wrap, steady } = api   // steady(): the 2D brushes' smoothing (brushes.js), passed in by app.js
+  const { canvas, wrap, steady, joinLines } = api   // steady(), joinLines(): from brushes.js, passed in by app.js
   const opt = { ...DRAW_DEFAULTS }
   try { Object.assign(opt, JSON.parse(localStorage.getItem(KEY) || '{}')) } catch (_) { /* first visit */ }
   const remember = () => { try { localStorage.setItem(KEY, JSON.stringify(opt)) } catch (_) { /* storage blocked */ } }
@@ -151,6 +172,13 @@ export function createDrawTool(api) {
   api.scene.add(grid)
 
   let stroke = null, lastPlane = null, chip = null
+  // The open line being drawn in strokes: { mode, P (plane) or objId (piece), ids (its tubes and
+  // their twins), w (its points, end to end, in the scene) }. The next stroke can carry it on.
+  let chain = null
+  const toScreen = w => {
+    const q = w.clone().project(api.camera()), r = canvas.getBoundingClientRect()
+    return { x: (q.x + 1) / 2 * r.width, y: (1 - q.y) / 2 * r.height }
+  }
 
   // Pieces a stroke can land on: every shown solid object (the mirrors are reflections, not pieces).
   function surfaceAt(x, y) {
@@ -251,13 +279,35 @@ export function createDrawTool(api) {
     ev.preventDefault(); ev.stopImmediatePropagation()
     closeChip()
     try { canvas.setPointerCapture(ev.pointerId) } catch (_) { /* synthetic events */ }
-    const xy = local(ev), on = surfaceAt(xy.x, xy.y)
-    stroke = { id: ev.pointerId, pts: [], pen: ev.pointerType !== 'mouse', mode: on ? 'surface' : 'plane' }
-    if (on) stroke.obj = on.obj
-    else { stroke.P = ev.shiftKey && lastPlane ? lastPlane : makePlane(); lastPlane = stroke.P; showGrid(stroke.P) }
+    const xy = local(ev), link = linkAt(xy, ev.pointerType === 'mouse' ? JOIN_PX : 34)
+    stroke = { id: ev.pointerId, pts: [], pen: ev.pointerType !== 'mouse' }
+    if (link) {               // carrying the last line on: the same plane, or the same piece
+      Object.assign(stroke, { mode: chain.mode, link: link.end })
+      if (link.obj) stroke.obj = link.obj
+      else { stroke.P = chain.P; showGrid(stroke.P) }
+    } else {
+      const on = surfaceAt(xy.x, xy.y)
+      stroke.mode = on ? 'surface' : 'plane'
+      if (on) stroke.obj = on.obj
+      else { stroke.P = ev.shiftKey && lastPlane ? lastPlane : makePlane(); lastPlane = stroke.P; showGrid(stroke.P) }
+    }
     stroke.cx = mirrorLine(stroke)
     addPoint(ev)
   }, { capture: true })
+
+  // Whether a stroke starting at xy carries on the last line (from its end, or back from its start).
+  function linkAt(xy, near) {
+    const c = chain; if (!c) return null
+    const all = api.descs()
+    if (!c.ids.every(id => all.some(d => d.id === id))) { chain = null; return null }   // (undone or deleted)
+    let obj = null
+    if (c.mode === 'surface') { obj = api.surfaces().find(o => o.userData.id === c.objId); if (!obj) return null }
+    else if (Math.abs(api.camera().getWorldDirection(new THREE.Vector3()).dot(c.P.n)) < 0.25) return null   // its plane is edge on now
+    const a = toScreen(c.w[0]), b = toScreen(c.w.at(-1))
+    const da = Math.hypot(a.x - xy.x, a.y - xy.y), db = Math.hypot(b.x - xy.x, b.y - xy.y)
+    if (Math.min(da, db) > near) return null
+    return { end: db <= da ? 'end' : 'start', obj }
+  }
 
   function addPoint(ev) {
     for (const e of ev.getCoalescedEvents?.().length ? ev.getCoalescedEvents() : [ev]) {
@@ -300,6 +350,8 @@ export function createDrawTool(api) {
     const s = stroke; stroke = null
     clearLine()
     if (ev.type === 'pointercancel') return
+    const p0 = s.pts[0]
+    if (p0 && !s.pts.some(p => Math.hypot(p.x - p0.x, p.y - p0.y) > 5)) { tapped(ev); return }   // a click, not a stroke
     finish(s)
   }
   canvas.addEventListener('pointerup', end, { capture: true })
@@ -308,64 +360,154 @@ export function createDrawTool(api) {
   function clearLine() { lineMain.setAttribute('points', ''); lineTwin.setAttribute('points', ''); grid.visible = false; api.invalidate() }
   function cancel() { if (!stroke) return false; stroke = null; clearLine(); api.say('Stroke cancelled.'); return true }
 
+  // A click or tap with Draw on selects the piece under it (Shift adds), as the Select tool does.
+  // Lines selected this way can be joined into a form, from the chip beside them.
+  function tapped(ev) {
+    const ids = api.clickSelect(ev), all = api.descs()
+    const lines = ids.map(id => all.find(d => d.id === id)).filter(d => d?.type === 'tube')
+    if (lines.length && lines.length === ids.length) openLinesChip(ids, local(ev))
+  }
+
   // ---- turning a stroke into a piece
   function finish(s) {
     const pts = steady(s.pts, opt.smoothing)
     let length = 0
     for (let i = 1; i < pts.length; i++) length += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
     if (pts.length < 3 || length < 8) return
-    const closed = length > 60 && Math.hypot(pts[0].x - pts.at(-1).x, pts[0].y - pts.at(-1).y) <= CLOSE_PX
-    if (closed && s.mode === 'plane') return formFrom(s, pts)
-    if (closed) return panelFrom(s, pts)
-    return tubeFrom(s, pts)
+    if (s.link) return carryOn(s, pts)
+    chain = null
+    if (comesBack(pts)) return s.mode === 'plane' ? formFrom(s, pts.map(p => onPlane(s.P, p.x, p.y)).filter(Boolean), pts.at(-1)) : panelFrom(s, pts)
+    const made = tubeFrom(s, pts)
+    if (made) chain = { mode: s.mode, P: s.P, objId: s.obj?.userData.id, ids: made.list.map(d => d.id), w: made.w }
   }
 
-  // A closed outline in space: Inflate (or the default form chosen in the options bar).
-  function formFrom(s, pts) {
-    const P = s.P
-    let uv = pts.map(p => onPlane(P, p.x, p.y)).filter(Boolean).map(w => { const d = w.clone().sub(P.o); return [d.dot(P.u), d.dot(P.v)] })
-    if (uv.length < 3) return
+  // A stroke that starts at the open end of the last line carries it on. When the line comes
+  // back to where it started, its strokes become one form (in space) or panel (on a piece); the
+  // chip beside it can keep them as lines instead, and Undo brings the lines back too.
+  function carryOn(s, pts) {
+    const c = chain, made = tubeFrom(s, pts)
+    if (!made) return
+    c.w = s.link === 'end' ? [...c.w, ...made.w] : [...made.w.slice().reverse(), ...c.w]
+    c.ids.push(...made.list.map(d => d.id))
+    const scr = c.w.map(toScreen)
+    if (!comesBack(scr)) return
+    chain = null
+    const all = api.descs(), join = { ids: c.ids, lines: c.ids.map(id => all.find(d => d.id === id)).filter(Boolean).map(clone) }
+    if (s.mode === 'plane') formFrom(s, c.w, scr.at(-1), join)
+    else panelFrom(s, scr, join)
+  }
+
+  // The form a closed outline (points in the scene, on the plane P) makes: Inflate, or the form
+  // chosen in the options bar.
+  function formDesc(P, world, mode = opt.form) {
+    let uv = world.map(w => { const d = w.clone().sub(P.o); return [d.dot(P.u), d.dot(P.v)] })
+    if (uv.length < 3) return null
     uv = simplifyLoop(uv, 0.08)
     const points = uv.map(([a, b]) => [r2(a * PX_PER_CM), r2(-b * PX_PER_CM)])
     const w = Math.max(...uv.map(p => p[0])) - Math.min(...uv.map(p => p[0])), h = Math.max(...uv.map(p => p[1])) - Math.min(...uv.map(p => p[1]))
-    if (Math.max(w, h) < 0.5) return
-    const mode = opt.form
+    if (points.length < 3 || Math.max(w, h) < 0.5) return null
     const desc = {
       type: mode, source: { points, scale: PX_PER_CM, depth: defaultDepth(mode, w, h), size: [r2(w), r2(h)] },
       drawn: { o: P.o.toArray().map(r2), u: P.u.toArray(), v: P.v.toArray(), n: P.n.toArray() },
     }
     placeDrawnForm(desc)
-    const xs = uv.map(([a, b]) => P.o.x + P.u.x * a + P.v.x * b)
-    const made = addWithTwin(desc, s, xs, cx => mirroredDrawnForm(desc, cx))
-    openChip(made, pts.at(-1))
-    api.say(`${{ inflate: 'Inflated', extrude: 'Extruded', revolve: 'Revolved' }[mode]} your outline. Switch the form in the chip or Properties; double-click it to edit the outline.`)
+    return desc
+  }
+  const FORMED = { inflate: 'Inflated', extrude: 'Extruded', revolve: 'Revolved' }
+
+  // A closed outline in space. `join`: the lines it was drawn as ({ ids, lines }), which it replaces.
+  function formFrom(s, world, at, join = null) {
+    const desc = formDesc(s.P, world); if (!desc) return
+    const list = addWithTwin(desc, s, world.map(w => w.x), cx => mirroredDrawnForm(desc, cx), join?.ids)
+    openChip(list, at, join?.lines)
+    api.say(`${FORMED[desc.type]} your outline${join ? ` (${join.ids.length > 1 ? 'its strokes joined' : 'joined'})` : ''}. Switch the form in the chip or Properties; double-click it to edit the outline.`)
+  }
+
+  // Selected lines (tubes) joined into one outline and made a form: the plane that fits them best,
+  // facing you. Lines with a mirrored copy give the form one; a live Mirror X stays live.
+  function linesToForm(ids, mode = opt.form) {
+    const all = api.descs(), ds = ids.map(id => all.find(d => d.id === id)).filter(d => d?.type === 'tube')
+    if (!ds.length) { api.say('Select lines (tubes) first: click them with Draw on, Shift-click for more.'); return null }
+    const paths = ds.map(d => {
+      const o = api.objectOf(d.id); o.updateMatrixWorld(true)
+      return d.tube.pts.map(p => new THREE.Vector3(...p).applyMatrix4(o.matrixWorld))
+    })
+    const loop = joinLines(paths, (a, b) => a.distanceTo(b))
+    const P = planeThrough(loop)
+    const desc = formDesc(P, loop, mode)
+    if (!desc) { api.say('Those lines are too small or too straight to make a form.'); return null }
+    const twins = ds.map(d => d.pair && all.find(x => x.pair === d.pair && x !== d && !ids.includes(x.id))).filter(Boolean)
+    const replace = [...ds.map(d => d.id), ...twins.map(d => d.id)]
+    const lines = replace.map(id => clone(all.find(d => d.id === id)))
+    let list
+    if (ds.some(d => d.mirror)) list = api.addDrawn([desc], true, replace)
+    else if (twins.length) {
+      const one = ds.find(d => d.pair === twins[0].pair), cx = (one.position[0] + twins[0].position[0]) / 2
+      const twin = mirroredDrawnForm(desc, cx)
+      desc.pair = twin.pair = pairKey()
+      list = api.addDrawn([desc, twin], false, replace)
+    } else list = api.addDrawn([desc], false, replace)
+    if (api.active()) openChip(list, toScreen(loop.at(-1)), lines)     // (from Properties with another tool: Undo brings the lines back)
+    api.say(`${FORMED[mode]} ${ds.length === 1 ? 'your line' : `${ds.length} lines`} into one form. Keep lines in the chip, or Undo, brings them back.`)
+    return list
+  }
+  // The plane through points in the scene (Newell's normal), turned to face you, its across
+  // axis level with the view; or the view's own plane for a line too straight to have one.
+  function planeThrough(pts) {
+    const c = new THREE.Vector3(), N = new THREE.Vector3(), box = new THREE.Box3().setFromPoints(pts)
+    for (const p of pts) c.add(p)
+    c.divideScalar(pts.length)
+    pts.forEach((a, i) => {
+      const b = pts[(i + 1) % pts.length]
+      N.x += (a.y - b.y) * (a.z + b.z); N.y += (a.z - b.z) * (a.x + b.x); N.z += (a.x - b.x) * (a.y + b.y)
+    })
+    const cam = api.camera(); cam.updateMatrixWorld()
+    const toCam = cam.isPerspectiveCamera ? cam.position.clone().sub(c) : cam.getWorldDirection(new THREE.Vector3()).negate()
+    const size = box.getSize(new THREE.Vector3()).length()
+    if (N.length() < 1e-3 * size * size) N.copy(toCam)
+    N.normalize(); if (N.dot(toCam) < 0) N.negate()
+    const U = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0)
+    U.addScaledVector(N, -U.dot(N))
+    if (U.lengthSq() < 1e-4) U.set(1, 0, 0).addScaledVector(N, -N.x)
+    U.normalize()
+    const V = new THREE.Vector3().crossVectors(N, U).normalize()
+    const T = api.target(), o = T.clone().addScaledVector(N, -N.dot(T.clone().sub(c)))     // through the middle of the view, if it can
+    return { o, u: U, v: V, n: N, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(N, c) }
   }
 
   function switchForm(id, mode) {
-    const d = api.descs().find(x => x.id === id); if (!d?.drawn || d.type === mode) return
-    const [w, h] = d.source.size || [10, 10]
-    d.type = mode; d.source.depth = defaultDepth(mode, w, h)
-    if (d.shape) delete d.shape.sculpt
-    placeDrawnForm(d)
-    d.name = api.rename(d.name, { inflate: 'Inflate', extrude: 'Extrude', revolve: 'Revolve' }[mode])
-    api.rebuildOne(d.id); api.commit()
-    if (chip?.id === id) openChip(d, null)
+    const all = api.descs(), d = all.find(x => x.id === id); if (!d?.drawn || d.type === mode) return
+    const twin = d.pair && all.find(x => x.pair === d.pair && x !== d && x.drawn)   // its mirrored copy changes with it
+    for (const x of [d, twin].filter(Boolean)) {
+      const [w, h] = x.source.size || [10, 10]
+      x.type = mode; x.source.depth = defaultDepth(mode, w, h)
+      if (x.shape) delete x.shape.sculpt
+      placeDrawnForm(x)
+      x.name = api.rename(x.name, { inflate: 'Inflate', extrude: 'Extrude', revolve: 'Revolve' }[mode])
+      api.rebuildOne(x.id)
+    }
+    api.commit()
+    if (chip?.id === id) openChip(chip.list, null, chip.lines)
   }
 
   // X symmetry mirrors across the middle of what you drew on: the piece's centre, or the drawing
   // plane's (the selected piece, or the middle of the scene). Across the scene's centre line it's
   // a live Mirror X twin; elsewhere a mirrored copy. A piece drawn across the middle has no twin.
   function mirrorLine(s) { return s.mode === 'surface' ? new THREE.Box3().setFromObject(s.obj).getCenter(new THREE.Vector3()).x : s.P.o.x }
-  function addWithTwin(desc, s, xs, twinAt) {
-    if (!opt.symmetry) return api.addDrawn([desc], false)
+  // Returns the pieces added. `replace`: pieces they take the place of (in the same step).
+  function addWithTwin(desc, s, xs, twinAt, replace = []) {
+    if (!opt.symmetry) return api.addDrawn([desc], false, replace)
     const cx = mirrorLine(s)
-    if (Math.min(...xs) < cx - 0.5 && Math.max(...xs) > cx + 0.5) return api.addDrawn([desc], false)
-    if (Math.abs(cx) < 0.5) return api.addDrawn([desc], true)
-    return api.addDrawn([desc, twinAt(cx)], false)
+    let lo = Infinity, hi = -Infinity; for (const x of xs) { lo = Math.min(lo, x); hi = Math.max(hi, x) }
+    if (lo < cx - 0.5 && hi > cx + 0.5) return api.addDrawn([desc], false, replace)
+    if (Math.abs(cx) < 0.5) return api.addDrawn([desc], true, replace)
+    const twin = twinAt(cx)
+    desc.pair = twin.pair = pairKey()       // (so a form made from these lines, or its form switched, takes its twin along)
+    return api.addDrawn([desc, twin], false, replace)
   }
 
   // A closed outline on a piece: a panel on its surface.
-  function panelFrom(s, pts) {
+  function panelFrom(s, pts, join = null) {
     let outline = simplifyLoop(pts.map(p => [p.x, p.y]), 1.2)
     if (outline.length > 160) outline = outline.filter((_, i) => i % Math.ceil(outline.length / 160) === 0)
     const cast = nearPart(s.obj, boxOf(outline, 24))
@@ -441,12 +583,13 @@ export function createDrawTool(api) {
     const panel = (pos, idx, at) => ({ type: 'panel', mesh: { pos: b64(pos), idx: b64(new Uint32Array(idx)) }, position: at.map(r2),
       rotation: [0, 0, 0], scale: [1, 1, 1], on: s.obj.userData.id })
     const desc = panel(pos, idx, centre.toArray())
-    addWithTwin(desc, s, used.map(j => hits[j].p.x), cx => {           // mirrored: x flipped, each triangle turned the other way
+    const list = addWithTwin(desc, s, used.map(j => hits[j].p.x), cx => {           // mirrored: x flipped, each triangle turned the other way
       const mpos = pos.slice(); for (let i = 0; i < mpos.length; i += 3) mpos[i] = -mpos[i]
       const midx = []; for (let t = 0; t < idx.length; t += 3) midx.push(idx[t], idx[t + 2], idx[t + 1])
       return panel(mpos, midx, [2 * cx - centre.x, centre.y, centre.z])
-    })
-    api.say('A panel on the piece. Change its finish and colour in Properties; double-click it to sculpt or add relief.')
+    }, join?.ids)
+    if (join) openChip(list, pts.at(-1), join.lines)
+    api.say(`A panel on the piece${join ? ', from your strokes' : ''}. Change its finish and colour in Properties; double-click it to sculpt or add relief.`)
   }
 
   // An open line: a tube. On a piece it floats half its width above the surface.
@@ -466,30 +609,57 @@ export function createDrawTool(api) {
     const centre = new THREE.Vector3(); for (const p of out) centre.add(p.w); centre.divideScalar(out.length)
     const desc = { type: 'tube', tube: { pts: out.map(p => p.w.clone().sub(centre).toArray().map(r2)), r: out.map(p => r2(p.r)) },
       position: centre.toArray().map(r2), rotation: [0, 0, 0], scale: [1, 1, 1] }
-    addWithTwin(desc, s, out.map(p => p.w.x), cx => ({ ...desc, position: [r2(2 * cx - centre.x), desc.position[1], desc.position[2]],
+    const list = addWithTwin(desc, s, out.map(p => p.w.x), cx => ({ ...desc, position: [r2(2 * cx - centre.x), desc.position[1], desc.position[2]],
       tube: { pts: desc.tube.pts.map(([x, y, z]) => [-x, y, z]), r: desc.tube.r } }))
-    api.say(`A tube ${opt.size} cm wide. Size, Smoothing and Pressure are in the options bar.`)
+    api.say(`A tube ${opt.size} cm wide. Start the next stroke at its end to carry the line on: back at the start, it becomes a form.`)
+    return { list, w: out.map(p => p.w) }
   }
 
-  // ---- the chip beside a new form: Inflate · Extrude · Revolve
-  function openChip(desc, at) {
-    const old = chip; closeChip()
+  // ---- the chip beside a new form: Inflate · Extrude · Revolve (and Keep lines, when it was
+  // made from lines); or beside selected lines: Make a form, Inflate · Extrude · Revolve
+  const FORMS = [['inflate', 'Inflate'], ['extrude', 'Extrude'], ['revolve', 'Revolve']]
+  function chipAt(label) {
     const el = document.createElement('div')
-    el.id = 'draw3dChip'; el.className = 'seg'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Form')
-    for (const [mode, label] of [['inflate', 'Inflate'], ['extrude', 'Extrude'], ['revolve', 'Revolve']]) {
+    el.id = 'draw3dChip'; el.className = 'seg'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', label)
+    const button = (text, id, fn, pressed) => {
       const b = document.createElement('button')
-      b.textContent = label; b.id = `draw3d-${mode}`; b.setAttribute('aria-pressed', String(desc.type === mode))
-      b.addEventListener('click', () => switchForm(desc.id, mode))
-      el.appendChild(b)
+      b.textContent = text; b.id = id
+      if (pressed !== undefined) b.setAttribute('aria-pressed', String(pressed))
+      b.addEventListener('click', fn); el.appendChild(b)
     }
-    const xy = at || old?.at || { x: 40, y: 40 }
+    return { el, button }
+  }
+  function openChip(list, at, lines = null) {
+    const desc = list[0], old = chip; closeChip()
+    const { el, button } = chipAt('Form')
+    if (desc.drawn) for (const [mode, label] of FORMS) button(label, `draw3d-${mode}`, () => switchForm(desc.id, mode), desc.type === mode)
+    if (lines) button('Keep lines', 'draw3d-keep', () => keepLines(list, lines))
+    if (!el.children.length) return
+    place(el, at || old?.at)
+    chip = { el, id: desc.id, at: at || old?.at, list, lines }
+  }
+  function openLinesChip(ids, at) {
+    closeChip()
+    const { el, button } = chipAt('Make a form')
+    el.insertAdjacentHTML('beforeend', `<span class="chiplabel">${ids.length === 1 ? 'Line' : `${ids.length} lines`} → form</span>`)
+    for (const [mode, label] of FORMS) button(label, `draw3d-lines-${mode}`, () => { closeChip(); linesToForm(ids, mode) })
+    place(el, at)
+    chip = { el, id: null, at, lines: null }
+  }
+  // Back to the lines a form was made from (they replace it, in one step).
+  function keepLines(list, lines) {
+    closeChip()
+    api.addDrawn(lines.map(clone), false, list.map(d => d.id))
+    api.say('Kept as lines. Click them with Draw on (Shift-click for more) to make a form later.')
+  }
+  function place(el, at) {
+    const xy = at || { x: 40, y: 40 }
     wrap.appendChild(el)
     // beside the end of the stroke; to its left when the right side has no room (the rail is there)
     const w = el.offsetWidth, h = el.offsetHeight, x = canvas.offsetLeft + xy.x, y = canvas.offsetTop + xy.y
     const left = x + 14 + w > wrap.clientWidth - 96 ? x - 14 - w : x + 14
     el.style.left = `${Math.max(8, left)}px`
     el.style.top = `${Math.max(8, Math.min(wrap.clientHeight - h - 90, y + 14))}px`
-    chip = { el, id: desc.id, at: xy }
   }
   function closeChip() { chip?.el.remove(); chip = null }
 
@@ -531,6 +701,7 @@ export function createDrawTool(api) {
 
   // ---- the options bar (while Draw is the tool)
   function renderOptions(add) {
+    add('<span class="optlabel" title="What a closed outline drawn in space becomes: draw it in one stroke, or in several that meet end to end">Outlines become</span>')
     const seg = add('<div class="seg" role="group" aria-label="Outlines become" title="What a closed outline drawn in space becomes"></div>')
     for (const [mode, label] of [['inflate', 'Inflate'], ['extrude', 'Extrude'], ['revolve', 'Revolve']]) {
       const b = document.createElement('button')
@@ -557,14 +728,16 @@ export function createDrawTool(api) {
     if (ev.key === 'Escape' && sizing) { sizeEnd(true); return true }
     if (ev.key === 'Escape' && cancel()) return true
     if (ev.key === 'Escape' && chip) { closeChip(); return true }
+    if (ev.key === 'Escape') chain = null     // (the next stroke starts a new line; Esc goes on to deselect)
     if (ev.key === 'Alt' && sizing?.hover) return true
     return false
   }
   function keyup(ev) { if (ev.key === 'Alt' && sizing?.hover) sizeEnd(false) }
 
   return {
-    options: opt, renderOptions, keydown, keyup, switchForm,
+    options: opt, renderOptions, keydown, keyup, switchForm, linesToForm,
     get drawing() { return !!stroke },
-    stop() { cancel(); closeChip(); if (sizing) sizeEnd(true) },
+    get chain() { return chain && { mode: chain.mode, ids: chain.ids.slice(), points: chain.w.length } },
+    stop() { cancel(); closeChip(); chain = null; if (sizing) sizeEnd(true) },
   }
 }

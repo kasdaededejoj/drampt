@@ -196,6 +196,6 @@ Answer "go with the recommendations", or name the ones to change.
 | 0.13.0 Turn | Kaleidoscope | Add |
 | 1.0 | Rebuild the tablet and phone plan on Lite | Yes |
 | 1.1 Draw in 3D | Six decisions (closed outlines, where strokes land, open lines, symmetry, panels, order) | Decided: every recommendation (built) |
-| 1.1.1, release, 1.2 | Nine decisions (export sizes, OBJ unit, Bake, Detail, bloom add-on, Grain, wheel in Edit mode, Draw in 3D follow-ups, order) | See [PLAN-3d-print-glow-grain.md](PLAN-3d-print-glow-grain.md) |
+| 1.1.1, release, 1.2 | Nine decisions (export sizes, OBJ unit, Bake, Detail, bloom add-on, Grain, wheel in Edit mode, Draw in 3D follow-ups, order): **all taken as recommended**; 1.1.1 and 1.1.2 built | See [PLAN-3d-print-glow-grain.md](PLAN-3d-print-glow-grain.md) |
 | Side | iPad over Wi-Fi | Not now; decide after 1.0 |
 | Suggestions | Text and callouts, measurement lines, repeat tiles, palettes | Your pick |

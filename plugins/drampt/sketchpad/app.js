@@ -10,7 +10,7 @@
 // (POST /send) when you press Send, or, in the test page, Claude.
 
 import { PRESETS, NIBS, FILLED_KINDS, presetSize, buildStroke, outlinePath, offsetPath, stitchAlong, speedPressure,
-  spineOf, spinePath, spineFromPath, transformSpine, strokeFromSpine, baseOf, FEELS, feelPressure, steady } from './brushes.js'
+  spineOf, spinePath, spineFromPath, transformSpine, strokeFromSpine, baseOf, FEELS, feelPressure, steady, joinLines } from './brushes.js'
 import * as fx from './fx.js'
 import { setupFxPanel } from './fxpanel.js'
 import { createWheel } from './wheel.js'
@@ -3063,30 +3063,55 @@ async function recordTimelapse({ width, height, fps, seconds }, progress) {
 let studio = null
 let is3d = false
 
+// The line of a 2D item, for 3D: a brush stroke's spine (the line you drew, not the outline of
+// its ink, which for an open stroke is a thin sliver), else the outline of its largest path.
+// { pts: [[x, y]] in sheet points, closed }
+function lineOf(item) {
+  const spine = topItem(item).data?.spine || item.data?.spine
+  let path
+  if (spine?.segs?.length > 1) path = spinePath(spine)
+  else {
+    path = fx.bodyOf(item)
+    if (path instanceof paper.Group) {
+      const paths = path.getItems({ match: it => it instanceof paper.Path || it instanceof paper.CompoundPath })
+      path = paths.sort((a, b) => Math.abs(b.area) - Math.abs(a.area))[0]
+    }
+    if (path instanceof paper.CompoundPath) path = [...path.children].sort((a, b) => Math.abs(b.area) - Math.abs(a.area))[0]
+    if (!(path instanceof paper.Path)) return null
+    path = path.clone({ insert: false })
+  }
+  const closed = path.closed
+  path.flatten(2)
+  const pts = path.segments.map(seg => [Math.round(seg.point.x * 10) / 10, Math.round(seg.point.y * 10) / 10])
+  return pts.length >= 2 ? { pts, closed } : null
+}
+const fewer = pts => { if (pts.length > 160) { const k = Math.ceil(pts.length / 160); pts = pts.filter((_, i) => i % k === 0) } return pts.length >= 3 ? pts : null }
 // The closed outline of a 2D item as sheet points, for 3D's "From your drawing".
 function shapePointsOf(item) {
-  let path = fx.bodyOf(item)
-  if (path instanceof paper.Group) {
-    const paths = path.getItems({ match: it => it instanceof paper.Path || it instanceof paper.CompoundPath })
-    path = paths.sort((a, b) => Math.abs(b.area) - Math.abs(a.area))[0]
-  }
-  if (path instanceof paper.CompoundPath) path = [...path.children].sort((a, b) => Math.abs(b.area) - Math.abs(a.area))[0]
-  if (!(path instanceof paper.Path)) return null
-  const p = path.clone({ insert: false })
-  p.closed = true
-  p.flatten(2)
-  let pts = p.segments.map(seg => [Math.round(seg.point.x * 10) / 10, Math.round(seg.point.y * 10) / 10])
-  if (pts.length > 160) { const k = Math.ceil(pts.length / 160); pts = pts.filter((_, i) => i % k === 0) }
-  return pts.length >= 3 ? pts : null
+  const line = lineOf(item)
+  return line ? fewer(line.pts) : null
+}
+// Open strokes (an outline drawn in several) joined end to end into one closed outline.
+function joinedPointsOf(items) {
+  const lines = items.map(lineOf)
+  if (lines.length < 2 || lines.some(l => !l || l.closed)) return null
+  return fewer(joinLines(lines.map(l => l.pts), (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])))
 }
 
 const studio3dContext = () => ({
   $, say,
   getColor: () => state.color,
   fingersDraw: () => !fingersNavigate(),
-  steady,
+  steady, joinLines,
   scopeAspect: () => doc.scope ? doc.scope.w / doc.scope.h : null,
+  // The selected shape; or, with several open strokes selected, the outline they make end to end
+  // (its uid names them all, joined with +, so Rebuild joins them again).
   pick2DShape() {
+    const joined = selection.length > 1 && joinedPointsOf(selection)
+    if (joined) {
+      for (const item of selection) if (!item.data.uid) item.data.uid = nextUid()
+      return { uid: selection.map(item => item.data.uid).join('+'), points: joined, joined: selection.length }
+    }
     const item = selection[0] || (directPath ? topItem(directPath) : null)
     if (!item) return null
     const points = shapePointsOf(item)
@@ -3094,7 +3119,11 @@ const studio3dContext = () => ({
     if (!item.data.uid) item.data.uid = nextUid()
     return { uid: item.data.uid, points }
   },
-  find2DShape(uid) { const item = findByUid(uid); return item ? shapePointsOf(item) : null },
+  find2DShape(uid) {
+    const items = String(uid).split('+').map(findByUid)
+    if (items.some(i => !i)) return null
+    return items.length > 1 ? joinedPointsOf(items) : shapePointsOf(items[0])
+  },
   // The selected 2D drawing as a picture (ink on transparent), for 3D Relief's "Use as stamp".
   pick2DStamp() {
     const items = selection.length ? selection : directPath ? [topItem(directPath)] : []

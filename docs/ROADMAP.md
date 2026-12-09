@@ -8,7 +8,7 @@ What's done, what's next, and in what order. Each step has its own plan in this 
 | 0.5.0 | Brush presets (Round, Fineliner, Sketch Pencil, Chisel Marker, Topstitch), Path and pressure erasers, Hover Draw, Free Transform | [PLAN-brushes-erasers-transform.md](PLAN-brushes-erasers-transform.md) | ✅ Built |
 | 0.6.0 | 3D studio: 2D/3D switch, dress form, forms from your drawing, finishes, lighting, Send with .glb | [PLAN-3d-editor.md](PLAN-3d-editor.md) | ✅ Built |
 | 0.7.0 | 3D shape editing: double-click Edit mode (Points, Sculpt, Deform, Curves), Loft; Export/Import formats; Blender keys | [PLAN-3d-shape-editing.md](PLAN-3d-shape-editing.md) | ✅ Built |
-| **→ release** | **Merge into `main`** (pull request #1, open: 0.7.0 to 1.1.1 together) so `/plugin install` gives people the current drampt; tag v1.1.1; set up how later versions ship | [PLAN-release-to-main.md](PLAN-release-to-main.md), updated in [PLAN-3d-print-glow-grain.md](PLAN-3d-print-glow-grain.md) | ⏳ Pull request open: **after you've tried it** |
+| **→ release** | **Merge into `main`** (pull request #1, open: 0.7.0 to 1.1.2 together) so `/plugin install` gives people the current drampt; tag v1.1.2; set up how later versions ship | [PLAN-release-to-main.md](PLAN-release-to-main.md), updated in [PLAN-3d-print-glow-grain.md](PLAN-3d-print-glow-grain.md) | ⏳ Pull request open: **after you've tried it** |
 | 0.8.0 | 2D: Shift straight lines, Alt + right-drag brush size, Direct Selection symmetry, core points, layer upgrades, T for transform, X clears scope. 3D: keris-style relief brushes (stamp, border, engrave, emboss, ground) with patina, 3D layers | [PLAN-2d-polish-and-3d-relief.md](PLAN-2d-polish-and-3d-relief.md) | ✅ Built (ships in the release's pull request; Bake to surface is phase 2) |
 | 0.9.0 | **Sets, a camera and video**: studio cove, runway, concrete, white cube and void sets; a camera with lens, frame, background blur and shots; walk mode; a measured model; MP4 recording (turntable, push-in, light sweep, reveal); 2D sketch timelapse | [PLAN-sets-and-camera.md](PLAN-sets-and-camera.md) | ✅ Built (moved ahead by the owner) |
 | 0.10.0 | **Lite interface**, the default: the canvas fills the window; tools, options (at the bottom) and panels float as pills and cards; Focus mode; Full layout one click away | [PLAN-lite-interface.md](PLAN-lite-interface.md) | ✅ Built |
@@ -19,7 +19,8 @@ What's done, what's next, and in what order. Each step has its own plan in this 
 | 1.0.1–1.0.2 | Fixes from drawing with a Wacom: the pen no longer draws wider than the Size; Alt + side button sizes while hovering; Smoothing without lag; Alt + right-drag changes one setting at a time (up/down Size, diagonal Smoothing, left/right Opacity) | (no plan; reported by the owner) | ✅ Built |
 | 1.1 | **Draw in 3D:** a Draw tool in the 3D view. A closed outline becomes an inflated (or extruded, or revolved) form; an outline on a piece becomes a panel that follows it; an open line becomes a tube (cords, piping, straps); X symmetry; Apple Pencil | [PLAN-draw-in-3d.md](PLAN-draw-in-3d.md) | ✅ Built (every recommendation taken) |
 | 1.1.1 | **Right sizes in every export:** GLB and USDZ in metres (they open 100× too big today), STL in millimetres (it prints 10× too small today), OBJ in millimetres; import reads them back | [PLAN-3d-print-glow-grain.md](PLAN-3d-print-glow-grain.md) | ✅ Built (found while planning 1.2) |
-| 1.2 | **3D you can make:** Bake relief to surface (3D printing), a Glow finish with bloom, Grain on any finish, the brush wheel and Touchpad mode in Edit mode | [PLAN-3d-print-glow-grain.md](PLAN-3d-print-glow-grain.md) | 📝 Planned: nine decisions for the owner |
+| 1.1.2 | **Outlines in several strokes, and selecting with Draw** (from the owner trying 1.1): strokes that meet end to end carry one line and become one form when it closes (Keep lines in the chip); click or tap selects with Draw on; selected lines become a form; a stroke that nearly closes counts; 2D From your drawing uses the line a brush drew and joins several strokes | [PLAN-3d-print-glow-grain.md](PLAN-3d-print-glow-grain.md) | ✅ Built (reported by the owner) |
+| 1.2 | **3D you can make:** Bake relief to surface (3D printing), a Glow finish with bloom, Grain on any finish, the brush wheel and Touchpad mode in Edit mode | [PLAN-3d-print-glow-grain.md](PLAN-3d-print-glow-grain.md) | 🔨 Approved (every recommendation); next |
 | 1.3 | **2D:** more layer styles (inner shadow and glow, bevel & emboss, satin, pattern overlay), adjustment layers, a colour wheel, warp and perspective, arranging the brush wheel | [PLAN-whats-left.md](PLAN-whats-left.md) (brief) | 📝 Planned |
 | — | Suggestions, not asked for: text and callouts, measurement lines, print repeat tiles, saved palettes | [PLAN-whats-left.md](PLAN-whats-left.md) | 💡 If the owner wants them |
 
@@ -29,7 +30,7 @@ What's done, what's next, and in what order. Each step has its own plan in this 
 2. **0.12.0, then 0.13.0:** how the pen and hand reach the canvas (Cleanse, the brush wheel, Touchpad mode, Pressure feel, remembered brushes), then The Turn. Both are desktop features the owner asked for, and both need touch versions, so they come before tablet and phone.
 3. **1.0, tablet and phone,** rebuilt on the Lite layout, once the features it has to carry to touch were settled. Built.
 4. **1.1, Draw in 3D,** came next because the owner wanted to start making 3D forms by drawing, not by drawing in 2D and switching over. Built.
-5. **Try it, 1.1.1, release.** The owner hasn't tried 0.7 to 1.1 yet, and nothing is on `main`: a checklist to try it (no install needed) is in [PLAN-3d-print-glow-grain.md](PLAN-3d-print-glow-grain.md), with 1.1.1, which fixes the export sizes, before the release (1.1.1 is built).
+5. **Try it, 1.1.1, 1.1.2, release.** Nothing is on `main` yet: a checklist to try it (no install needed) is in [PLAN-3d-print-glow-grain.md](PLAN-3d-print-glow-grain.md). 1.1.1 (export sizes) and 1.1.2 (from the owner's first go with Draw in 3D: outlines in several strokes, selecting with Draw) are built; the release waits until the owner has tried it.
 6. **1.2 (3D) and 1.3 (2D)** gather what earlier plans set aside as "later": Bake relief to surface, a Glow finish, more layer styles, adjustment layers and the rest.
 7. **Suggestions** (text and callouts, measurement lines, print repeat tiles, palettes) join wherever the owner wants them.
 
@@ -37,7 +38,7 @@ Earlier versions moved when the owner asked (sets and camera ahead of Lite; effe
 
 ## Decisions still open
 
-- **1.1.1, the release and 1.2:** nine decisions with recommendations at the end of [PLAN-3d-print-glow-grain.md](PLAN-3d-print-glow-grain.md).
+- **1.1.1, the release and 1.2:** nine decisions, all taken as recommended ("go, recommended for all"), at the end of [PLAN-3d-print-glow-grain.md](PLAN-3d-print-glow-grain.md).
 
 All of them, with recommendations, are listed in one table at the end of [PLAN-whats-left.md](PLAN-whats-left.md).
 
