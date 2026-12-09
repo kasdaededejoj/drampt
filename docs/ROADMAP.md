@@ -17,7 +17,7 @@ What's done, what's next, and in what order. Each step has its own plan in this 
 | 0.13.0 | **The Turn** (Shift+T), with Kaleidoscope: duplicates the design onto new layers and turns each copy around a pivot in the scope, with fade, scale, hue and blend per copy, for layered rosettes, spirals and prints; Live copies follow the motif as you draw | [PLAN-turn.md](PLAN-turn.md) | ✅ Built (every recommendation taken) |
 | 1.0 | **Tablet and phone, on the Lite layout:** touch-sized Lite on tablets (↶ ↷, one-row options); a dock, a slim options row and bottom sheets on phones; pencil draws and fingers navigate; pinch, two- and three-finger taps; a touch control for every shortcut, including the brush wheel (hold the Brush button), Cleanse and the Turn | [PLAN-mobile-tablet.md](PLAN-mobile-tablet.md) (rewritten on Lite) | ✅ Built (every recommendation taken) |
 | 1.0.1–1.0.2 | Fixes from drawing with a Wacom: the pen no longer draws wider than the Size; Alt + side button sizes while hovering; Smoothing without lag; Alt + right-drag changes one setting at a time (up/down Size, diagonal Smoothing, left/right Opacity) | (no plan; reported by the owner) | ✅ Built |
-| 1.1 | **Draw in 3D:** a Draw tool in the 3D view. A closed outline becomes an inflated (or extruded, or revolved) form; an outline on a piece becomes a panel that follows it; an open line becomes a tube (cords, piping, straps); X symmetry; Apple Pencil | [PLAN-draw-in-3d.md](PLAN-draw-in-3d.md) | 📝 Planned: six decisions for the owner |
+| 1.1 | **Draw in 3D:** a Draw tool in the 3D view. A closed outline becomes an inflated (or extruded, or revolved) form; an outline on a piece becomes a panel that follows it; an open line becomes a tube (cords, piping, straps); X symmetry; Apple Pencil | [PLAN-draw-in-3d.md](PLAN-draw-in-3d.md) | ✅ Built (every recommendation taken) |
 | 1.2 | **3D:** Bake relief to surface (3D printing), a Glow finish with bloom, a Grain finish, the brush wheel and Touchpad mode in Edit mode | [PLAN-whats-left.md](PLAN-whats-left.md) (brief) | 📝 Planned |
 | 1.3 | **2D:** more layer styles (inner shadow and glow, bevel & emboss, satin, pattern overlay), adjustment layers, a colour wheel, warp and perspective, arranging the brush wheel | [PLAN-whats-left.md](PLAN-whats-left.md) (brief) | 📝 Planned |
 | — | Suggestions, not asked for: text and callouts, measurement lines, print repeat tiles, saved palettes | [PLAN-whats-left.md](PLAN-whats-left.md) | 💡 If the owner wants them |
@@ -27,7 +27,7 @@ What's done, what's next, and in what order. Each step has its own plan in this 
 1. **Release first.** Everything through 0.11.0 is built and tested on one branch, and nobody can install it until it's on `main`. Releasing also starts the routine every later version follows: its own branch and pull request.
 2. **0.12.0, then 0.13.0:** how the pen and hand reach the canvas (Cleanse, the brush wheel, Touchpad mode, Pressure feel, remembered brushes), then The Turn. Both are desktop features the owner asked for, and both need touch versions, so they come before tablet and phone.
 3. **1.0, tablet and phone,** rebuilt on the Lite layout, once the features it has to carry to touch were settled. Built.
-4. **1.1, Draw in 3D,** comes next because the owner wants to start making 3D forms by drawing. Today that means drawing in 2D and switching over.
+4. **1.1, Draw in 3D,** came next because the owner wanted to start making 3D forms by drawing, not by drawing in 2D and switching over. Built.
 5. **1.2 (3D) and 1.3 (2D)** gather what earlier plans set aside as "later": Bake relief to surface, a Glow finish, more layer styles, adjustment layers and the rest.
 6. **Suggestions** (text and callouts, measurement lines, print repeat tiles, palettes) join wherever the owner wants them.
 
@@ -35,15 +35,16 @@ Earlier versions moved when the owner asked (sets and camera ahead of Lite; effe
 
 ## Decisions still open
 
-- **1.1 (Draw in 3D):** six decisions with recommendations at the end of [PLAN-draw-in-3d.md](PLAN-draw-in-3d.md).
+- None blocking for 1.2 and 1.3; their briefs are in [PLAN-whats-left.md](PLAN-whats-left.md).
 
 All of them, with recommendations, are listed in one table at the end of [PLAN-whats-left.md](PLAN-whats-left.md).
 
 - **Release:** public or private repository; merge commit or squash ([PLAN-release-to-main.md](PLAN-release-to-main.md)).
-- **0.8.0:** none blocking. "Bake relief to surface" (for 3D printing) was phase 2; it is now planned in 1.1.
+- **0.8.0:** none blocking. "Bake relief to surface" (for 3D printing) was phase 2; it is now planned in 1.2.
 - **0.11.0 (effects):** decided by the owner: grain as vector dots, layer effects as one piece, blurs in the PDF as a picture, effects before tablet and phone.
 - **0.12.0 (cleanse, brush wheel, touchpad mode):** decided by the owner: every recommendation.
 - **0.13.0 (The Turn):** decided by the owner: every recommendation, with Kaleidoscope.
 - **0.10.0 (Lite):** decided: Lite is the default, tool options at the bottom, the tool column as in the mockup.
 - **1.0 (tablet and phone):** decided by the owner: every recommendation. Still separate: whether to add drawing on an iPad and sending straight into the computer's project over Wi-Fi (opens the server to the local network; off by default; needs a clear yes; the same yes would let a VR headset open the 3D studio).
+- **1.1 (Draw in 3D):** decided by the owner: every recommendation.
 - **0.9.0 (sets, camera, video):** decided: built now, drampt's own MP4 writer, Send saves videos, no watermark.

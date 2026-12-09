@@ -25,6 +25,7 @@ import { createEditMode } from './editmode3d.js'
 import { createReliefManager, METALS, keepOnly, referencedKeys, persist, restorePersisted, objZip } from './relief3d.js'
 import { SETS, MOODS, setDefaults, buildSet } from './sets3d.js'
 import { createCameraTools, cameraBody } from './camera3d.js'
+import { createDrawTool, tubeGeometry } from './draw3d.js'
 
 const STORE_KEY = 'drampt.scene.v1'
 const HISTORY_LIMIT = 50
@@ -56,6 +57,7 @@ const TOOLS = [
   { id: 'move', key: 'w', name: 'Move', hint: 'Drag the arrows or planes to move. Hold Ctrl to snap to 1 cm.' },
   { id: 'rotate', key: 'e', name: 'Rotate', hint: 'Drag a ring to rotate. Hold Ctrl to snap to 15°.' },
   { id: 'scale', key: 'r', name: 'Scale', hint: 'Drag a handle to scale; the centre cube scales evenly. Hold Ctrl to snap to 10 %.' },
+  { id: 'draw', key: 'd', name: 'Draw', hint: 'Draw on the view. A closed outline becomes a form; an outline on a piece, a panel; an open line, a tube. Shift keeps the last plane; Alt + right-drag sizes.' },
   { id: 'orbit', key: 'o', name: 'Orbit', hint: 'Drag to orbit around the scene (good on a touchpad).' },
   { id: 'pan', key: null, name: 'Pan', hint: 'Drag to pan. Hold Space with any tool to pan.' },
   { id: 'walk', key: '`', name: 'Walk', hint: 'W/A/S/D to move at eye height (Shift faster); the mouse looks around, or drag. Esc stops. With a camera selected, ＋ Shot keeps the view.' },
@@ -67,6 +69,7 @@ const ICONS = {
   move: '<path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   rotate: '<path d="M19 12a7 7 0 11-2.1-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M17.5 3v4.5H13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
   scale: '<rect x="3" y="10" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 13l9-9M14 4h6v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+  draw: '<path d="M4 20l1.2-4.6L16.5 4.1a1.9 1.9 0 012.7 0l.7.7a1.9 1.9 0 010 2.7L8.6 18.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14.5 6l3.5 3.5" stroke="currentColor" stroke-width="1.6"/>',
   orbit: '<ellipse cx="12" cy="12" rx="9" ry="4" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M19 8.5l2 1-1.6 1.5" fill="none" stroke="currentColor" stroke-width="1.5"/>',
   pan: '<path d="M8 12V5.5a1.5 1.5 0 013 0V11m0-6.5a1.5 1.5 0 013 0V11m0-5a1.5 1.5 0 013 0v7c0 4-2.5 7-6.5 7S5 17.5 4 15l-1-3a1.5 1.5 0 012.6-1.4L8 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
   walk: '<circle cx="13" cy="4" r="2" fill="currentColor"/><path d="M12 8l-3 4 3 2-1 6M12 8l3 3 3 1M9 12l-3 1M12 14l3 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -234,7 +237,9 @@ function smoothNormals(geo) {
 // Spin the right half of the shape around its vertical centre line.
 function revolveGeometry(src) {
   const { f, cx, cy } = shapePoints(src)
-  const half = src.points.filter(([x]) => x >= cx - 0.5)
+  let side = src.points.filter(([x]) => x >= cx - 0.5)
+  if (side.length < 2) side = src.points.filter(([x]) => x <= cx + 0.5).map(([x, y]) => [2 * cx - x, y])   // a profile drawn left of the line
+  const half = side
     .map(([x, y]) => new THREE.Vector2(Math.max(0.05, (x - cx) * f), -(y - cy) * f))
     .sort((p, q) => p.y - q.y)
   const profile = half.filter((p, i) => i === 0 || Math.abs(p.y - half[i - 1].y) > 0.05)
@@ -429,10 +434,11 @@ export function mount(ctx) {
         else if (desc.type === 'inflate') geo = inflateGeometry(desc.source)
         else if (desc.type === 'revolve') geo = revolveGeometry(desc.source)
         else if (desc.type === 'loft') geo = loftGeometry(desc.sections, desc.scaleCm, desc.gap)
-        else if (desc.type === 'imported') geo = storedMesh(desc.mesh)
+        else if (desc.type === 'imported' || desc.type === 'panel') geo = storedMesh(desc.mesh)
+        else if (desc.type === 'tube') geo = tubeGeometry(desc.tube)
         else geo = primitiveGeometry(desc.type)
         geo = shaped(desc, geo)
-        if (['plane', 'extrude', 'inflate', 'imported'].includes(desc.type) || desc.shape?.cage) material.side = THREE.DoubleSide
+        if (['plane', 'extrude', 'inflate', 'imported', 'panel'].includes(desc.type) || desc.shape?.cage) material.side = THREE.DoubleSide
         const mesh = new THREE.Mesh(geo, material)
         mesh.castShadow = mesh.receiveShadow = true
         if (showsRelief(desc)) relief.apply(mesh, desc)
@@ -642,6 +648,24 @@ export function mount(ctx) {
       source: { uid: shape.uid, points: shape.points, scale: 10, depth: mode === 'inflate' ? 8 : 3 },
       position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], material: neutral(), mirror: false, hidden: false, locked: false })
     ctx.say(`${label}d your 2D shape. Change its depth and scale in Properties; Rebuild picks up later changes to the drawing.`)
+  }
+
+  // A piece made with the Draw tool (draw3d.js), already placed where it was drawn. Tubes and
+  // panels take the current colour (cords, piping, patches); forms the neutral fabric. `list` is the piece and,
+  // with X symmetry away from the scene's centre line, its mirrored copy; `liveMirror` gives the
+  // first a Mirror X twin instead.
+  const DRAWN = { inflate: 'Inflate', extrude: 'Extrude', revolve: 'Revolve', panel: 'Panel', tube: 'Tube' }
+  function addDrawn(list, liveMirror) {
+    for (const desc of list) {
+      Object.assign(desc, { id: uid(), name: nameFor(DRAWN[desc.type]), mirror: false, hidden: false, locked: false,
+        material: desc.type === 'tube' ? { ...neutral(), color: ctx.getColor(), finish: 'satin' } : desc.type === 'panel' ? { ...neutral(), color: ctx.getColor() } : neutral() })
+      descs.push(desc)
+      const o = build(desc); world.add(o); objects.set(desc.id, o)
+    }
+    if (liveMirror) { list[0].mirror = true; rebuildOne(list[0].id) }
+    select(list.map(d => d.id))
+    commit()
+    return list[0]
   }
 
   function addLoft() {
@@ -898,7 +922,7 @@ export function mount(ctx) {
   function refreshNavigation() {
     controls.mouseButtons.LEFT = spaceHeld ? THREE.MOUSE.PAN : MOUSE_FOR[tool] ?? null
     controls.enableRotate = viewName === 'persp'
-    canvas.style.cursor = spaceHeld || tool === 'pan' ? 'grab' : tool === 'orbit' ? 'move' : tool === 'dolly' ? 'ns-resize' : 'default'
+    canvas.style.cursor = spaceHeld || tool === 'pan' ? 'grab' : tool === 'orbit' ? 'move' : tool === 'dolly' ? 'ns-resize' : tool === 'draw' ? 'crosshair' : 'default'
   }
 
   // Scroll pans, pinch (Ctrl+wheel) zooms; caught before OrbitControls sees it.
@@ -1051,7 +1075,7 @@ export function mount(ctx) {
   function renderTools() {
     const strip = $('tools'); strip.innerHTML = ''
     TOOLS.forEach((t, i) => {
-      if (i === 1 || i === 4) strip.insertAdjacentHTML('beforeend', '<span class="divider"></span>')
+      if (i === 1 || i === 4 || i === 5) strip.insertAdjacentHTML('beforeend', '<span class="divider"></span>')
       const b = document.createElement('button')
       b.id = `tool3d-${t.id}`
       b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[t.id]}</svg>`
@@ -1069,6 +1093,7 @@ export function mount(ctx) {
 
   function setTool(id) {
     if (tool === 'walk' && id !== 'walk') cameraTools.stopWalk()
+    if (tool === 'draw' && id !== 'draw') draw.stop()
     tool = id
     if (id === 'walk' && !cameraTools.walking) { if (viewName !== 'persp') setView('persp'); cameraTools.startWalk() }
     refreshNavigation(); refreshSelection(); renderTools(); renderOptions()
@@ -1094,6 +1119,7 @@ export function mount(ctx) {
     add('<span class="sep"></span>')
     add('<button id="sendTo2d" class="text" title="Render this view onto a new layer in 2D, to draw over">Send to 2D</button>').addEventListener('click', sendTo2D)
     add('<span class="sep"></span>')
+    if (tool === 'draw') { draw.renderOptions(add); add('<span class="sep"></span>') }
     add(`<span class="hint">${t.hint}</span>`)
     if (menuOpen) renderMenu()
   }
@@ -1367,12 +1393,19 @@ export function mount(ctx) {
         num(label, `prop-${k}`, d.params[k], 1, v => { d.params[k] = Math.max(20, Math.min(200, v)); rebuildOne(d.id); commit() })
       }
     }
+    if (d.drawn) {
+      choice('Form', 'prop-form', d.type, [['inflate', 'Inflate'], ['extrude', 'Extrude'], ['revolve', 'Revolve']], v => draw.switchForm(d.id, v))
+    }
+    if (d.type === 'tube') {
+      const w = Math.round(Math.max(...d.tube.r) * 20) / 10
+      num('Width cm', 'prop-tube-width', w, 0.1, v => { const k = Math.max(0.05, v) / (w || 1); d.tube.r = d.tube.r.map(r => Math.round(r * k * 100) / 100); rebuildOne(d.id); commit() })
+    }
     if (d.source) {
       num(d.type === 'inflate' ? 'Puff cm' : d.type === 'extrude' ? 'Depth cm' : 'Unused', 'prop-depth', d.source.depth, 0.5,
         v => { d.source.depth = Math.max(0.2, v); rebuildOne(d.id); commit() })
       num('Scale cm / 100 px', 'prop-srcscale', d.source.scale, 1, v => { d.source.scale = Math.max(0.5, v); rebuildOne(d.id); commit() })
       if (d.type === 'extrude') num('Bevel cm', 'prop-bevel', d.source.bevel ?? 0.6, 0.1, v => { d.source.bevel = Math.max(0, Math.min(2, v)); rebuildOne(d.id); commit() })
-      row('<button id="prop-rebuild" class="text" title="Rebuild from the 2D shape as it is now">Rebuild from drawing</button>').addEventListener('click', () => {
+      if (d.source.uid) row('<button id="prop-rebuild" class="text" title="Rebuild from the 2D shape as it is now">Rebuild from drawing</button>').addEventListener('click', () => {
         const pts = ctx.find2DShape(d.source.uid)
         if (!pts) { ctx.say('The 2D shape this came from is gone, so this form keeps its last shape.'); return }
         d.source.points = pts; delete d.source.path; delete d.source.center; delete d.shape?.sculpt
@@ -1500,6 +1533,7 @@ export function mount(ctx) {
   // ---- keyboard (app.js passes keys here while 3D is on)
   function keydown(ev) {
     if (edit.keydown(ev)) return true
+    if (tool === 'draw' && draw.keydown(ev)) return true
     if (cameraTools.keydown(ev)) return true
     const mod = ev.metaKey || ev.ctrlKey, key = ev.key.toLowerCase()
     if (ev.key === 'Tab' && !mod) { ev.preventDefault(); if (selected.length) edit.enter(selected[0]); else ctx.say('Select an object, then Tab (or double-click it) to shape it.'); return true }
@@ -1533,6 +1567,7 @@ export function mount(ctx) {
   }
   function keyup(ev) {
     cameraTools.keyup(ev)
+    draw.keyup(ev)
     if (ev.key.toLowerCase() === 'z') zoomHoldEnd()
     if (ev.key === 'Control' || ev.key === 'Meta') { gizmo.setTranslationSnap(null); gizmo.setRotationSnap(null); gizmo.setScaleSnap(null) }
     if (ev.key === ' ') { spaceHeld = false; refreshNavigation() }
@@ -1545,7 +1580,7 @@ export function mount(ctx) {
     resize(); renderTools(); renderOptions(); refreshPanels(); refreshNavigation(); placeFrame()
     loop()
   }
-  function hide() { edit.leave(true); cameraTools.stopPreview(); cameraTools.unlook(); cameraTools.stopWalk(); visible = false; toggleMenu(false); placeFrame(); cameraTools.refresh() }
+  function hide() { draw.stop(); edit.leave(true); cameraTools.stopPreview(); cameraTools.unlook(); cameraTools.stopWalk(); visible = false; toggleMenu(false); placeFrame(); cameraTools.refresh() }
 
   // ---- Edit mode (double-click an object)
   const edit = createEditMode({
@@ -1591,6 +1626,21 @@ export function mount(ctx) {
     sendVideo: v => ctx.sendVideo(v),
   })
 
+  // ---- the Draw tool (draw3d.js)
+  const draw = createDrawTool({
+    canvas, wrap, scene, invalidate, say: ctx.say, steady: ctx.steady,
+    camera: () => camera, viewName: () => viewName, target: () => controls.target.clone(),
+    active: () => visible && tool === 'draw' && !edit.active && !spaceHeld && !zoomHold && !cameraTools.looking,
+    fingersDraw: () => ctx.fingersDraw?.() ?? false,
+    surfaces: () => descs.filter(d => solid(d) && shown(d)).map(d => objects.get(d.id)).filter(o => o?.visible),
+    centre: () => {
+      const one = selected.length === 1 && objects.get(selected[0])
+      return one ? new THREE.Box3().setFromObject(one).getCenter(new THREE.Vector3()) : controls.target.clone()
+    },
+    descs: () => descs, addDrawn, rebuildOne, commit, refreshOptions: () => renderOptions(),
+    rename: (old, base) => /^(Inflate|Extrude|Revolve) \d+$/.test(old) ? nameFor(base) : old,
+  })
+
   // ---- start
   try {
     const saved = localStorage.getItem(STORE_KEY)
@@ -1604,7 +1654,7 @@ export function mount(ctx) {
 
   // For automated checks.
   window.drampt3d = { descs: () => descs, settings: () => settings, objects, select, setTool, setView, addPrimitive, addDressForm,
-    addFromDrawing, addLight, addLoft, undo, redo, frame, toGlb, renderer, scene, camera: () => camera, gizmo,
+    addFromDrawing, addLight, draw: () => draw, tool: () => tool, THREE, addLoft, undo, redo, frame, toGlb, renderer, scene, camera: () => camera, gizmo,
     edit: () => edit, cameraTools: () => cameraTools, addCamera, addModel, exportFile, importFile, relief, groupSelected, rebuildAll, commit, isolate: id => isolate(descs.find(d => d.id === id)), moveToFolder }
 
   return { show, hide, resize, renderTools, renderOptions, keydown, keyup, setColor, pasteImage, toPngBlob, toSvg, toGlb, hasContent, placeFrame,

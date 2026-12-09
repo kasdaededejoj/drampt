@@ -1,6 +1,6 @@
 # Plan: Draw in 3D (1.1)
 
-Status: **proposed, waiting for the owner's approval** (2026-12-09). Asked for by Adam: "I wanna start creating [in 3D], but by drawing. Is this possible currently? If not, what needs to happen." Read `CLAUDE.md` first.
+Status: **built (2026-12-09) as 1.1.0**, every recommendation taken (Adam: "go, recommended for all"); how the build differs is listed under "How the build differs" below. Asked for by Adam: "I wanna start creating [in 3D], but by drawing. Is this possible currently? If not, what needs to happen." Read `CLAUDE.md` first.
 
 ## What drampt can do today
 
@@ -74,6 +74,18 @@ Answer "go with the recommendations", or name the ones to change.
 | 4 | X symmetry while drawing | **On by default** |
 | 5 | Panels on a piece's surface (pockets, patches, yokes) | **Include in 1.1** |
 | 6 | Order | **Draw in 3D is 1.1**; the earlier 3D items move to 1.2, the 2D items to 1.3 |
+
+## How the build differs
+
+- **Symmetry mirrors across the middle of what you draw on,** not the world's centre line: the middle of the piece under the pen, or of the drawing plane. On a piece that sits on the centre line, the twin is a live **Mirror X** (one piece, edited once); off the centre line it's a mirrored copy, added in the same undo step. A stroke that crosses the middle makes no twin (it's already both sides). The live line shows the twin dashed.
+- **A panel covers the side of the piece facing you.** Where the outline runs over the edge (round the side of the form), it's pulled back to the part you can see, so the rim stays clean. To carry a panel round, turn the view and draw the next one.
+- **Panels and tubes take the current colour** (tubes with a satin finish); inflated, extruded and revolved forms start neutral, as forms from your drawing do.
+- **Closed** means the stroke ends within 18 screen px of its start (the plan said 14) and is longer than 60 px, so a short flick stays a tube.
+- **In Alt + right-drag,** up and down sets the size, diagonal the Smoothing; level movement counts as diagonal (there's no opacity in 3D).
+- **Fingers:** until a pencil has been seen, a finger draws (with ⋯ → Fingers draw too, always); after that fingers orbit, pinch and pan, as in 2D.
+- **Properties** gains **Form** (Inflate, Extrude, Revolve) for a drawn outline and **Width cm** for a tube.
+- **Speed:** a panel on the dress form takes about a tenth of a second; the pen is cast against the triangles near the outline only.
+- The test (`tools/e2e/draw-3d.js`) has 30 checks, including the mirrored copy off the centre line, Alt-drag sizing and Esc.
 
 ## Later, if wanted
 

@@ -5,6 +5,14 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-09
 
 ### Added
+- [Claude] drampt 1.1.0, **Draw in 3D** (asked for by Adam; every recommendation taken). A **Draw** tool (D, the pencil in the 3D tool column):
+  - **A closed outline in space becomes an Inflated form,** puffed toward you; a chip beside it (and Properties → Form) switches it to **Extrude** or **Revolve**. Double-click → Curves edits its outline, as with forms from your drawing.
+  - **Where it lands:** on the piece under the pen; otherwise on a light grid through the selected piece (or the middle of the scene) facing you; in Front, Back, Left, Right or Top, that view's plane. **Shift** keeps the last plane, so you can orbit and draw across it.
+  - **A closed outline on a piece becomes a panel** that follows its surface with a thickness (pockets, patches, yokes), on the side facing you.
+  - **An open line becomes a tube** (cords, piping, straps) as wide as the Size, thinner where the pen pressed lightly; on a piece it lies on the surface. Properties → Width cm.
+  - **X symmetry, on by default:** the twin is drawn across the middle of the piece or plane (a live Mirror X on the centre line, a mirrored copy off it); one undo removes both.
+  - Options: Size, Panel thickness, Smoothing (the 2D engine's), Pressure, Symmetry; Alt + right-drag or the pen's side button while hovering sizes (up and down) and smooths (diagonal); Esc cancels. The Apple Pencil draws and fingers orbit once a pencil is seen.
+  - Drawn pieces export to OBJ, STL and GLB. New `sketchpad/draw3d.js` (added to the server's file list), test `tools/e2e/draw-3d.js` (30 checks). The plan lists how the build differs (`docs/PLAN-draw-in-3d.md`).
 - [Claude] **The Draw in 3D plan (1.1)** (`docs/PLAN-draw-in-3d.md`, six decisions for Adam), asked for by Adam: a Draw tool in the 3D view. A closed outline becomes an Inflated form, with Extrude and Revolve a chip away; an outline on a piece becomes a panel that follows its surface; an open line becomes a tube (cords, piping, straps); X symmetry; Apple Pencil. It's built on the existing "From your drawing" forms and the 2D brush engine. The earlier 1.1 (3D) and 1.2 (2D) briefs become 1.2 and 1.3 (`docs/ROADMAP.md`, `docs/PLAN-whats-left.md`).
 
 ### Improved

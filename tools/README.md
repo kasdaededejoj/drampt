@@ -65,6 +65,10 @@ node tools/e2e/sets-camera.js /path/to/out
 ```
 
 ```bash
+node tools/e2e/draw-3d.js /path/to/out
+```
+
+```bash
 node tools/e2e/lite.js /path/to/out
 ```
 

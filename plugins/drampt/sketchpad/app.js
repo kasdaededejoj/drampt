@@ -3083,6 +3083,8 @@ function shapePointsOf(item) {
 const studio3dContext = () => ({
   $, say,
   getColor: () => state.color,
+  fingersDraw: () => !fingersNavigate(),
+  steady,
   scopeAspect: () => doc.scope ? doc.scope.w / doc.scope.h : null,
   pick2DShape() {
     const item = selection[0] || (directPath ? topItem(directPath) : null)

@@ -214,6 +214,12 @@ body.touchpad #stageWrap::before { content: ""; position: absolute; inset: 0; z-
 #stage3d[hidden], #stage[hidden] { display: none; }
 #frame3d { position: absolute; border: 1.5px dashed var(--accent); pointer-events: none; box-shadow: 0 0 0 9999px rgba(0,0,0,.28); }
 #frame3d[hidden] { display: none; }
+#draw3dLine { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 4; overflow: visible; }
+#draw3dLine polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+#draw3dLine .main { stroke: var(--accent); stroke-width: 2; }
+#draw3dLine .twin { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 5; opacity: .7; }
+#draw3dChip { position: absolute; z-index: 6; margin: 0; background: var(--panel); box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+#draw3dChip button { padding: 6px 12px; }
 #panel3d[hidden], #panelLayers[hidden] { display: none; }
 #panel3d { overflow-y: auto; }
 #panel3d > * { flex-shrink: 0; }   /* a long Properties list scrolls the panel; the Outliner keeps its rows */

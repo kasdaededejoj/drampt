@@ -73,7 +73,7 @@ The 1.0 plan was written before the Lite layout existed, and it draws its own ta
 
 ## 5. 1.1: Draw in 3D
 
-Planned in full in [PLAN-draw-in-3d.md](PLAN-draw-in-3d.md), with its own six decisions.
+Planned in full in [PLAN-draw-in-3d.md](PLAN-draw-in-3d.md). **Built (2026-12-09) as 1.1.0,** every recommendation taken; the plan lists how the build differs.
 
 ## 6. 1.2: 3D
 
@@ -193,6 +193,6 @@ Answer "go with the recommendations", or name the ones to change.
 | 0.13.0 Turn | Shortcut | Shift+T |
 | 0.13.0 Turn | Kaleidoscope | Add |
 | 1.0 | Rebuild the tablet and phone plan on Lite | Yes |
-| 1.1 Draw in 3D | Six decisions (closed outlines, where strokes land, open lines, symmetry, panels, order) | See [PLAN-draw-in-3d.md](PLAN-draw-in-3d.md) |
+| 1.1 Draw in 3D | Six decisions (closed outlines, where strokes land, open lines, symmetry, panels, order) | Decided: every recommendation (built) |
 | Side | iPad over Wi-Fi | Not now; decide after 1.0 |
 | Suggestions | Text and callouts, measurement lines, repeat tiles, palettes | Your pick |

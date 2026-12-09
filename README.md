@@ -128,11 +128,29 @@ Switch to **3D** in the top bar (or Ctrl/Cmd+Alt+3) for a design and lighting st
 - **Add** (Shift+A): box, sphere, cylinder, cone, torus, plane, capsule, and a **dress form** set by bust, waist and hip (cm).
 - **From your drawing**: select a closed shape in 2D, then in 3D choose **Extrude** (a flat panel with thickness: collars, pattern pieces, hardware), **Inflate** (a puffy padded form: puffer and quilted panels) or **Revolve** (spun round: skirts, sleeves, hat crowns). **Rebuild from drawing** picks up later changes to the 2D shape.
 - **Mirror X** gives an object a live mirrored twin, like the 2D butterfly symmetry.
-- **Tools**: Select (V), Move (W), Rotate (E), Scale (R) with on-screen handles (hold Ctrl to snap: 1 cm, 15°, 10 %); Orbit (O), Pan (hold Space) and Zoom (Z) for a touchpad; hold Z and move up or down to zoom with any tool. Right-drag orbits, scroll pans, pinch or Ctrl+scroll zooms, **F** frames. Views: Perspective, Front, Back, Left, Right, Top. Ctrl/Cmd+D duplicates, H hides, Alt+H shows all, Ctrl/Cmd+Z undoes.
+- **Tools**: Select (V), Move (W), Rotate (E), Scale (R) with on-screen handles (hold Ctrl to snap: 1 cm, 15°, 10 %); **Draw (D)**, below; Orbit (O), Pan (hold Space) and Zoom (Z) for a touchpad; hold Z and move up or down to zoom with any tool. Right-drag orbits, scroll pans, pinch or Ctrl+scroll zooms, **F** frames. Views: Perspective, Front, Back, Left, Right, Top. Ctrl/Cmd+D duplicates, H hides, Alt+H shows all, Ctrl/Cmd+Z undoes.
 - **Finishes**: matte cotton, satin, leather, denim, rubber, metal hardware, sheer, and the metal relief finishes: polished silver, oxidised silver, brass, gold, gunmetal. The colour panel recolours the selection. **Paste an image** onto a selected object to use it as fabric, with a repeat setting.
 - **Folders** in the Outliner, like Blender's collections: select objects and press **Ctrl/Cmd+G** (or **Folder**); drag objects onto a folder to add them, onto anything else to take them out. Moving, hiding or locking a folder does it to everything inside; **Isolate** shows the folder alone; **Ungroup** takes everything out.
 - **Lighting**: Studio, Sun (angle and height), Runway and Flat, plus your own sun, spot and point lights with shadows and softness. Background colour and ground can be changed.
 - **Send** saves the render as PNG and SVG, **plus the model as `.glb`** beside them. **Send to 2D** puts the current view on a new layer in the sheet, to draw the garment over the form. When the sheet has a scope, 3D shows a matching frame so the render lines up.
+
+### Draw in 3D (D)
+
+Make pieces by drawing on the 3D view, with the same Smoothing and pen pressure as 2D brushes:
+
+| You draw | It becomes | For |
+| --- | --- | --- |
+| A **closed outline** in space | **Inflate**: a soft, padded form, puffed toward you. The chip beside it switches it to **Extrude** (a flat panel with thickness) or **Revolve** (spun round) | Puffer panels, bags, soles, hardware, collars |
+| A **closed outline on a piece** (the dress form, a model, any form) | A **panel** that follows its surface, in your colour, 0.6 cm thick | Pockets, patches, yokes, cuffs, a bodice panel |
+| An **open line**, in space or on a piece | A **tube** in your colour, 1.2 cm wide, thinner where the pen pressed lightly | Drawstrings, piping, straps, cords, trims |
+| **Half a profile** beside the middle, with Revolve | A form spun round that line | Hat crowns, heels, buttons |
+
+- **Where it lands:** on the piece under the pen when the stroke starts; otherwise on a drawing plane (a light grid while you draw) through the selected piece, or the middle of the scene, standing up and facing you (lying flat when you look from above). In Front, Back, Left, Right and Top it's that view's plane. **Shift** as you start keeps the last plane, so you can orbit and draw a second outline across the first.
+- **A panel covers the part of the piece that faces you.** Where the outline runs round the side, its edge is drawn in to where the surface turns away; turn the view to carry a panel further round.
+- **X symmetry** (on): a piece drawn to one side gets a mirrored twin, across the middle of the piece you drew on, or the drawing plane's middle. At the scene's centre line it's a live Mirror X twin; elsewhere a mirrored copy. A piece drawn across the middle has no twin.
+- **The options bar:** what outlines become (Inflate, Extrude, Revolve), Tube width, Panel thickness, Smoothing, Pressure and X symmetry, all remembered. **Alt + right-drag** (or Alt + the pen's side button, hovering): up and down the tube width, diagonally the Smoothing. Esc cancels a stroke.
+- **Afterwards** a drawn piece is an ordinary piece: finishes, colour, folders, undo, Send and every export. Double-click a drawn form to edit its outline (Curves), sculpt, deform or add relief. Properties has **Form** (Inflate, Extrude, Revolve) and Puff or Depth for forms, and **Width** for tubes.
+- **On an iPad or phone:** the Apple Pencil draws; fingers orbit, pinch and pan. Until a pencil has been used, or with ⋯ → Fingers draw too, a finger draws.
 
 ### Sets, a camera, and video
 
