@@ -5,6 +5,7 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-09
 
 ### Added
+- [Claude] **The plan for what's next** (`docs/PLAN-3d-print-glow-grain.md`, nine decisions for Adam), asked for by Adam: a 20-minute checklist to try 0.7 to 1.1 (on the test page with no install, or with `claude --plugin-dir` from the branch); **1.1.1, right sizes in every export** (found while planning: GLB and USDZ open 100× too big, STL prints 10× too small); the release (pull request #1, tag v1.1.1); then **1.2, 3D you can make:** Bake relief to surface for 3D printing (Detail 0.2–1 mm, a closed-mesh check), a Glow finish with bloom, Grain on any finish, the brush wheel and Touchpad mode in Edit mode. Draw in 3D follow-ups wait until Adam has tried 1.1. `docs/ROADMAP.md` and `docs/PLAN-whats-left.md` point to it.
 - [Claude] drampt 1.1.0, **Draw in 3D** (asked for by Adam; every recommendation taken). A **Draw** tool (D, the pencil in the 3D tool column):
   - **A closed outline in space becomes an Inflated form,** puffed toward you; a chip beside it (and Properties → Form) switches it to **Extrude** or **Revolve**. Double-click → Curves edits its outline, as with forms from your drawing.
   - **Where it lands:** on the piece under the pen; otherwise on a light grid through the selected piece (or the middle of the scene) facing you; in Front, Back, Left, Right or Top, that view's plane. **Shift** keeps the last plane, so you can orbit and draw across it.

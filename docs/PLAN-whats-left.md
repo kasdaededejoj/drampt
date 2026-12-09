@@ -13,7 +13,7 @@ Built so far (on the working branch, pull request #1): 0.1 to 0.11.0. That cover
 | 3 | **0.13.0** ✅ built | The Turn (Shift+T), with **Kaleidoscope** (every other copy mirrored) | [PLAN-turn.md](PLAN-turn.md), Kaleidoscope below | Medium |
 | 4 | **1.0** ✅ built | Tablet and phone, rebuilt on the Lite layout, with touch versions of everything since | [PLAN-mobile-tablet.md](PLAN-mobile-tablet.md), changes below | Large |
 | 5 | **1.1** | **Draw in 3D** (asked for 2026-12-09): a Draw tool in the 3D view; closed outlines become forms, outlines on a piece become panels, open lines become tubes | [PLAN-draw-in-3d.md](PLAN-draw-in-3d.md) | Medium–large |
-| 6 | **1.2** | 3D: Bake relief to surface (3D printing), a Glow finish with bloom, a Grain finish, the brush wheel and Touchpad mode in Edit mode | below | Medium–large |
+| 6 | **1.2** | 3D: Bake relief to surface (3D printing), a Glow finish with bloom, Grain on any finish, the brush wheel and Touchpad mode in Edit mode; before it, 1.1.1 (export sizes) and the release | [PLAN-3d-print-glow-grain.md](PLAN-3d-print-glow-grain.md) | Medium–large |
 | 7 | **1.3** | 2D: more layer styles, adjustment layers, a colour wheel, warp and perspective, arranging the brush wheel | below | Medium–large |
 | — | **Suggestions** | Not asked for, useful for a fashion studio: text and callouts, measurement lines, print repeat tiles, saved palettes. Only if you want them | below | Small–medium each |
 | — | **Side decision** | Draw on an iPad and send into the computer's project over Wi-Fi | below | Medium; changes the server |
@@ -76,6 +76,8 @@ The 1.0 plan was written before the Lite layout existed, and it draws its own ta
 Planned in full in [PLAN-draw-in-3d.md](PLAN-draw-in-3d.md). **Built (2026-12-09) as 1.1.0,** every recommendation taken; the plan lists how the build differs.
 
 ## 6. 1.2: 3D
+
+Now planned in full, with 1.1.1 (right sizes in every export), trying what's built and the release, in [PLAN-3d-print-glow-grain.md](PLAN-3d-print-glow-grain.md) (nine decisions). The brief below is kept for reference.
 
 ### Bake relief to surface (for 3D printing)
 
@@ -194,5 +196,6 @@ Answer "go with the recommendations", or name the ones to change.
 | 0.13.0 Turn | Kaleidoscope | Add |
 | 1.0 | Rebuild the tablet and phone plan on Lite | Yes |
 | 1.1 Draw in 3D | Six decisions (closed outlines, where strokes land, open lines, symmetry, panels, order) | Decided: every recommendation (built) |
+| 1.1.1, release, 1.2 | Nine decisions (export sizes, OBJ unit, Bake, Detail, bloom add-on, Grain, wheel in Edit mode, Draw in 3D follow-ups, order) | See [PLAN-3d-print-glow-grain.md](PLAN-3d-print-glow-grain.md) |
 | Side | iPad over Wi-Fi | Not now; decide after 1.0 |
 | Suggestions | Text and callouts, measurement lines, repeat tiles, palettes | Your pick |
