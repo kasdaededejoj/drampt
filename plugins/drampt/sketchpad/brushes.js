@@ -59,7 +59,34 @@ export function presetSize(name, s) {
   return name === 'pencil' ? s.size * (1 + 2 * s.shade / 100) : s.size
 }
 
-const streamline = smoothing => 0.15 + (smoothing / 100) * 0.8
+// perfect-freehand's streamline makes the ink trail behind the pen; most of the smoothing is now
+// done by steady() before the stroke is built, so this stays light.
+const streamline = smoothing => 0.15 + (smoothing / 100) * 0.2
+
+// Size is the widest a stroke gets: full pressure (or a slow mouse) draws exactly the Size, as
+// in Photoshop; lighter pressure draws thinner. (perfect-freehand's width at full pressure is
+// size × (1 + thinning).) Strokes drawn before this rule (spines without `fit`) keep their width.
+const fitted = (size, thinning, c) => (c.given && !c.fit) ? size : size / (1 + thinning)
+
+// Smoothing: each point moves to the average of the line around it, over up to 48 screen px at
+// 100 %, with the window shrinking toward both ends so the ends stay put. The tip stays under the
+// pen (no lag); the last stretch settles as you carry on drawing.
+export function steady(pts, smoothing, zoom = 1) {
+  if (!(smoothing > 0) || pts.length < 3) return pts
+  const R = (smoothing / 100) * 48 / zoom
+  const L = [0]
+  for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y))
+  const total = L.at(-1)
+  return pts.map((p, i) => {
+    const r = Math.min(R, L[i], total - L[i])
+    if (r < 0.01) return p
+    const k = 2 / (r * r)                  // a Gaussian with sigma = r / 2
+    let sx = 0, sy = 0, sw = 0
+    for (let j = i; j >= 0 && L[i] - L[j] <= r; j--) { const w = Math.exp(-((L[i] - L[j]) ** 2) * k); sx += pts[j].x * w; sy += pts[j].y * w; sw += w }
+    for (let j = i + 1; j < pts.length && L[j] - L[i] <= r; j++) { const w = Math.exp(-((L[j] - L[i]) ** 2) * k); sx += pts[j].x * w; sy += pts[j].y * w; sw += w }
+    return { ...p, x: sx / sw, y: sy / sw }
+  })
+}
 
 // Mouse and touchpad: pressure from speed, the distance between samples (smoothed),
 // whatever the brush size: about 3 px a sample is a slow, heavy line; 40 px light.
@@ -97,7 +124,8 @@ export function outlinePath(points, options) {
 
 function round(pts, s, c) {
   const input = c.pressureOn && !c.isPen && !c.given ? speedPressure(pts) : pts
-  const item = outlinePath(input, { size: s.size * (c.scale ?? 1), thinning: c.pressureOn ? 0.6 : 0, smoothing: 0.5,
+  const thinning = c.pressureOn ? 0.6 : 0
+  const item = outlinePath(input, { size: fitted(s.size * (c.scale ?? 1), thinning, c), thinning, smoothing: 0.5,
     streamline: streamline(s.smoothing), simulatePressure: false, last: c.last })
   if (!item) return null
   item.fillColor = c.color
@@ -105,9 +133,10 @@ function round(pts, s, c) {
   return item
 }
 
-// A technical pen: an even line with flat ends. A stylus moves it at most ±15 %.
+// A technical pen: an even line with flat ends. A light stylus touch thins it by up to a quarter.
 function fineliner(pts, s, c) {
-  const item = outlinePath(pts, { size: nibPx(s.nib) * (c.scale ?? 1), thinning: c.isPen ? 0.15 : 0, smoothing: 0.6,
+  const thinning = c.isPen ? 0.15 : 0
+  const item = outlinePath(pts, { size: fitted(nibPx(s.nib) * (c.scale ?? 1), thinning, c), thinning, smoothing: 0.6,
     streamline: streamline(s.smoothing), simulatePressure: false, last: c.last,
     start: { taper: 0, cap: true }, end: { taper: 0, cap: true } })
   if (!item) return null
@@ -140,7 +169,7 @@ function pencil(pts, s, c) {
   const t = c.isPen && tiltT > 0 ? tiltT : s.shade / 100
   const size = s.size * (c.scale ?? 1) * (1 + 2 * t), opacity = (s.opacity / 100) * (1 - 0.5 * t)
   const opts = extra => ({ thinning: 0.7, smoothing: 0.5, streamline: streamline(s.smoothing),
-    simulatePressure: false, last: c.last, ...extra })
+    simulatePressure: false, last: c.last, ...extra, size: fitted(extra.size, 0.7, c) })
   if (!c.isPen && !c.given) pts = speedPressure(pts)
   const main = outlinePath(pts, opts({ size }))
   if (!main) return null
@@ -159,12 +188,7 @@ function pencil(pts, s, c) {
 // A chisel-tipped marker: the nib's flat edge sweeps along the stroke. Each step
 // is a quad, all wound the same way, so the shape fills solid with no holes.
 function marker(pts, s, c) {
-  const a = 1 - (s.smoothing / 100) * 0.85
-  const sm = []
-  for (const p of pts) {
-    const prev = sm[sm.length - 1]
-    sm.push(prev ? { ...p, x: prev.x + (p.x - prev.x) * a, y: prev.y + (p.y - prev.y) * a } : { ...p })
-  }
+  const sm = pts            // (smoothed by steady() as it is drawn)
   const speeds = speedPressure(sm)
   const nib = sm.map((p, i) => {
     let pr = 1
@@ -280,7 +304,7 @@ export function spineOf(name, pts, settings, c) {
     return r2(sum / (to - from))
   })
   const { fx: _effects, ...kept } = settings      // a stroke's effects live on the stroke (fx.js)
-  return { preset: name, settings: kept, isPen: c.isPen, pressureOn: c.pressureOn, seed: c.seed, closed: false, k: 1,
+  return { preset: name, settings: kept, isPen: c.isPen, pressureOn: c.pressureOn, seed: c.seed, closed: false, k: 1, fit: true,
     segs: path.segments.map(s => [s.point.x, s.point.y, s.handleIn.x, s.handleIn.y, s.handleOut.x, s.handleOut.y].map(r2)), w }
 }
 
@@ -329,5 +353,5 @@ export function strokeFromSpine(spine, color) {
   // The spine is already smooth: don't smooth it again (that would shorten the ends).
   const settings = { ...spine.settings, smoothing: 0 }
   return buildStroke(spine.preset, pts, settings,
-    { color, isPen: spine.isPen, last: true, pressureOn: spine.pressureOn, seed: spine.seed, given: true, scale: spine.k })
+    { color, isPen: spine.isPen, last: true, pressureOn: spine.pressureOn, seed: spine.seed, given: true, fit: !!spine.fit, scale: spine.k })
 }

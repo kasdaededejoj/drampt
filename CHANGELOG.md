@@ -2,6 +2,15 @@
 
 Every change to the plan or the product, newest first, under **Improved**, **Added** and **Removed** (an empty heading is left out). Rule for all of Adam's projects (completeness `START_HERE.md`).
 
+## 2026-12-09
+
+### Improved
+- [Claude] drampt 1.0.1, **pen size and Smoothing** (reported by Adam):
+  - **The pen no longer draws bigger than the Size:** full pressure drew 1.6× the Size (a 20 px brush drew 32 px), wider than the cursor ring; a slow mouse line too. Now the Size is the widest a stroke gets and lighter pressure draws thinner, as in Photoshop; the Eraser too. Strokes drawn before keep their width when edited.
+  - **Alt + the pen's side button works while hovering:** it only worked with the pen touching; now hovering over the tablet sizes the brush too, in 2D and in 3D Sculpt and Relief; letting go of the side button (or Alt) ends it.
+  - **Smoothing works and no longer lags:** it barely took out a shaky hand, while at 100 % the line trailed 19 px behind the pen. Now each point is averaged with the line around it (up to 48 screen px at 100 %, the same at any zoom), the tip stays under the pen, and the default 50 % is about twice as smooth as before. The Chisel Marker's own laggy filter is gone.
+  - `tools/e2e/brushes.js` checks all three (37 checks).
+
 ## 2026-12-08
 
 ### Added

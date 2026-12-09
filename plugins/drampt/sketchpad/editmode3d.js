@@ -736,6 +736,10 @@ export function createEditMode(api) {
   })
   canvas.addEventListener('pointermove', ev => {
     if (!ed.active) return
+    // a Wacom-style pen: Alt + the side button while hovering sizes the brush; letting go ends it
+    const sizing = (ed.tab === 'sculpt' || ed.tab === 'relief') && ev.pointerType === 'pen' && ev.altKey && (ev.buttons & 2) === 2
+    if (!resizing && !drag && sizing) { resizeStart(ev); resizing.hover = true; return }
+    if (resizing?.hover && !(ev.buttons & 2)) { resizeEnd(false); return }
     if (resizing) { resizeMove(ev); return }
     if ((ed.tab === 'sculpt' || ed.tab === 'relief') && !drag) placeRing(surfaceHit(ev))
     if (!drag) return

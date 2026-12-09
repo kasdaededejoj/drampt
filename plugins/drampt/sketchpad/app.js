@@ -10,7 +10,7 @@
 // (POST /send) when you press Send, or, in the test page, Claude.
 
 import { PRESETS, NIBS, FILLED_KINDS, presetSize, buildStroke, outlinePath, offsetPath, stitchAlong, speedPressure,
-  spineOf, spinePath, spineFromPath, transformSpine, strokeFromSpine, baseOf, FEELS, feelPressure } from './brushes.js'
+  spineOf, spinePath, spineFromPath, transformSpine, strokeFromSpine, baseOf, FEELS, feelPressure, steady } from './brushes.js'
 import * as fx from './fx.js'
 import { setupFxPanel } from './fxpanel.js'
 import { createWheel } from './wheel.js'
@@ -471,7 +471,8 @@ function topItem(item) {
 
 // ---- stroke building (brush and eraser) ------------------------------------------
 function eraserOptions(last) {
-  return { size: state.eraser.size, thinning: state.eraser.pressure ? 0.6 : 0, smoothing: 0.5, streamline: 0.3,
+  const thinning = state.eraser.pressure ? 0.6 : 0       // (full pressure: exactly the Size)
+  return { size: state.eraser.size / (1 + thinning), thinning, smoothing: 0.5, streamline: 0.3,
     simulatePressure: false, last }
 }
 
@@ -483,10 +484,11 @@ function strokeSession(layer, presetName, isPen, pressureOn = state.brush.pressu
   function render(last) {
     live?.remove(); liveTwin?.remove(); live = liveTwin = null
     const context = { color: state.color, isPen, last, pressureOn, seed }
-    const body = buildStroke(presetName, pts, settings, context)
+    const drawn = steady(pts, settings.smoothing, view.zoom)
+    const body = buildStroke(presetName, drawn, settings, context)
     if (!body) return
     const data = { kind: PRESETS[presetName].kind, uid: nextUid(), axis: currentAxis(), seed }
-    if (last) { const spine = spineOf(presetName, pts, settings, context); if (spine) data.spine = spine }
+    if (last) { const spine = spineOf(presetName, drawn, settings, context); if (spine) data.spine = spine }
     // A brush with effects: the stroke wears them (grain once the pen lifts).
     if (settings.fx?.length) { data.fx = fx.copyFx(settings.fx); data.ink = state.color }
     const item = fx.dress(body, data, { draft: !last })
@@ -1455,7 +1457,7 @@ function sizeDragStart(ev) {
   hud.id = 'brushHud'
   wrap.appendChild(hud)
   if (state.tool === 'hover') tools.hover.lift()
-  Object.assign(sizeDrag, { on: true, knob: sizeKnob(), at, from: [ev.clientX, ev.clientY], ring: null, hud, frame: 0 })
+  Object.assign(sizeDrag, { on: true, hover: false, knob: sizeKnob(), at, from: [ev.clientX, ev.clientY], ring: null, hud, frame: 0 })
   cursorRing.visible = cursorRing2.visible = false
   sizeDragShow()
 }
@@ -1574,6 +1576,10 @@ stage.addEventListener('pointermove', ev => {
   $('cursorLabel').textContent = `X ${Math.round(e.point.x)}  Y ${Math.round(e.point.y)}`
   lastViewPoint = e.viewPoint; lastClientY = ev.clientY
   if (zoomHold && !pointerDown) return          // (zooming: see zoomHoldMove)
+  // A Wacom-style pen: Alt + the side button while hovering (no touch) sizes the brush too; letting
+  // go of the side button ends it.
+  if (!sizeDrag.on && !pointerDown && ev.pointerType === 'pen' && sizeDragWanted(ev)) { sizeDragStart(ev); sizeDrag.hover = true; return }
+  if (sizeDrag.on && sizeDrag.hover && !(ev.buttons & 2)) { sizeDragEnd(false); return }
   if (sizeDrag.on) { sizeDrag.knob.apply(ev.clientX - sizeDrag.from[0], sizeDrag.from[1] - ev.clientY); sizeDragShow(); return }
   if (panFrom) {
     view.center = view.center.subtract(e.viewPoint.subtract(panFrom).divide(view.zoom)); panFrom = e.viewPoint; return
@@ -1595,6 +1601,7 @@ function endPointer(ev) {
 stage.addEventListener('pointerup', endPointer)
 stage.addEventListener('pointercancel', endPointer)
 stage.addEventListener('pointerleave', () => {
+  if (sizeDrag.on && sizeDrag.hover) sizeDragEnd(false)
   cursorRing.visible = cursorRing2.visible = false
   if (state.tool === 'hover' && !pointerDown) tools.hover.leave()
 })
@@ -1730,6 +1737,7 @@ document.addEventListener('keydown', ev => {
 })
 
 document.addEventListener('keyup', ev => {
+  if (ev.key === 'Alt' && sizeDrag.on && sizeDrag.hover) sizeDragEnd(false)     // (a hovering pen's size drag ends with Alt)
   if (ev.key.toLowerCase() === 'q' && wheelKey) {
     const k = wheelKey; wheelKey = null
     if (wheel.isOpen && !wheel.isSticky) {

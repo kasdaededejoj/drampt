@@ -159,6 +159,42 @@ const check = (name, ok, detail = '') => { checks.push([ok, name, detail]); cons
   await p.keyboard.press('Escape')
   check('Free Transform: Esc cancels', JSON.stringify((await items())[0].b) === JSON.stringify(pre[0].b))
 
+  // ---- size, smoothing, and Alt + the pen's side button while hovering
+  await p.keyboard.press('Control+a').catch(() => {}); await p.keyboard.press('b')
+  await p.evaluate(() => { drampt.project.view.zoom = 1; drampt.project.view.center = new paper.Point(600, 800); drampt.state.symmetry = false })
+  const penLine = (pts, pressure, id = 61) => p.evaluate(([pts, pressure, id]) => {
+    const el = document.getElementById('stage'), r = el.getBoundingClientRect(), v = drampt.project.view
+    const f = (t, [x, y]) => { const q = v.projectToView(new paper.Point(x, y)); el.dispatchEvent(new PointerEvent(t, { pointerId: id, pointerType: 'pen', isPrimary: true, button: t === 'pointermove' ? -1 : 0, buttons: t === 'pointerup' ? 0 : 1, clientX: r.left + q.x, clientY: r.top + q.y, pressure, bubbles: true })) }
+    f('pointerdown', pts[0]); pts.slice(1).forEach(q => f('pointermove', q))
+    const live = drampt.project.layers.filter(l => l.data.content).flatMap(l => l.children).at(-1).bounds
+    f('pointerup', pts.at(-1))
+    const it = drampt.project.layers.filter(l => l.data.content).flatMap(l => l.children).at(-1)
+    return { h: it.bounds.height, liveEnd: live.x + live.width }
+  }, [pts, pressure, id])
+  await p.evaluate(() => { drampt.state.brush.preset = 'round'; drampt.state.brush.pressure = true; Object.assign(drampt.state.presets.round, { size: 20, smoothing: 50 }) })
+  const full = await penLine(Array.from({ length: 50 }, (_, i) => [300 + i * 6, 400]), 1)
+  check('Size is the widest a stroke gets: full pen pressure draws exactly the Size (20 px)', Math.abs(full.h - 20) < 1, full.h.toFixed(1))
+  const light = await penLine(Array.from({ length: 50 }, (_, i) => [300 + i * 6, 500]), 0.3, 62)
+  check('…lighter pressure draws thinner', light.h < 15, light.h.toFixed(1))
+  await p.evaluate(() => { Object.assign(drampt.state.presets.round, { size: 4, smoothing: 100 }) })
+  const shaky = Array.from({ length: 120 }, (_, i) => [300 + i * 4, 700 + ((i * 7919) % 13 - 6) * 0.8])
+  const sm = await penLine(shaky, 1, 63)
+  check('Smoothing: the line under the pen keeps up (no lag) at 100 %', Math.abs(sm.liveEnd - shaky.at(-1)[0]) < 4, `tip ${sm.liveEnd.toFixed(1)} vs pen ${shaky.at(-1)[0]}`)
+  const mid = await p.evaluate(() => { const it = drampt.project.layers.filter(l => l.data.content).flatMap(l => l.children).at(-1); const ys = []
+    for (let x = 420; x <= 660; x += 4) { const hits = it.getIntersections(new paper.Path.Line({ from: [x, 0], to: [x, 3000], insert: false })).map(h => h.point.y); if (hits.length >= 2) ys.push((Math.min(...hits) + Math.max(...hits)) / 2) }
+    return Math.max(...ys) - Math.min(...ys) })
+  check('…and takes out a shaky hand (±5 px wobble → under 2 px)', mid < 2, mid.toFixed(2))
+  await p.evaluate(() => { Object.assign(drampt.state.presets.round, { size: 20, smoothing: 50 }) })
+  await p.evaluate(() => {
+    const el = document.getElementById('stage'), r = el.getBoundingClientRect()
+    const f = (y, buttons) => el.dispatchEvent(new PointerEvent('pointermove', { pointerId: 64, pointerType: 'pen', altKey: true, buttons, clientX: r.left + 500, clientY: r.top + y, pressure: 0, bubbles: true }))
+    f(500, 0); f(500, 2); for (let y = 490; y >= 350; y -= 10) f(y, 2)
+  })
+  const hovering = await p.evaluate(() => [drampt.state.presets.round.size, !!document.getElementById('brushHud')])
+  await p.evaluate(() => { const el = document.getElementById('stage'), r = el.getBoundingClientRect(); el.dispatchEvent(new PointerEvent('pointermove', { pointerId: 64, pointerType: 'pen', altKey: true, buttons: 0, clientX: r.left + 500, clientY: r.top + 350, bubbles: true })) })
+  check('Alt + the pen\'s side button while hovering sizes the brush (up: bigger)', hovering[0] > 30 && hovering[1], `20 → ${hovering[0]}`)
+  check('…and letting go of the side button ends it', !(await p.evaluate(() => !!document.getElementById('brushHud'))))
+
   check('no page errors', errors.length === 0, errors.join(' | '))
   await b.close()
   const failed = checks.filter(c => !c[0]).length
