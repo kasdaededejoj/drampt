@@ -16,8 +16,10 @@ What's done, what's next, and in what order. Each step has its own plan in this 
 | 0.12.0 | **Pressure feel** (Soft, Normal, Firm) and **brushes remembered between visits**, with **Cleanse** (Ctrl/Cmd+E wipes the whole canvas or 3D scene, undoable), the **brush wheel** (hold a key: every brush in a ring around the cursor; move to choose) and **Touchpad mode** (Ctrl/Cmd+B: the brush draws as soon as the cursor is on the canvas, no button; Enter freezes and resumes) | [PLAN-cleanse-and-brush-wheel.md](PLAN-cleanse-and-brush-wheel.md), [PLAN-touchpad-mode.md](PLAN-touchpad-mode.md), [PLAN-whats-left.md](PLAN-whats-left.md) | ✅ Built (every recommendation taken) |
 | 0.13.0 | **The Turn** (Shift+T), with Kaleidoscope: duplicates the design onto new layers and turns each copy around a pivot in the scope, with fade, scale, hue and blend per copy, for layered rosettes, spirals and prints; Live copies follow the motif as you draw | [PLAN-turn.md](PLAN-turn.md) | ✅ Built (every recommendation taken) |
 | 1.0 | **Tablet and phone, on the Lite layout:** touch-sized Lite on tablets (↶ ↷, one-row options); a dock, a slim options row and bottom sheets on phones; pencil draws and fingers navigate; pinch, two- and three-finger taps; a touch control for every shortcut, including the brush wheel (hold the Brush button), Cleanse and the Turn | [PLAN-mobile-tablet.md](PLAN-mobile-tablet.md) (rewritten on Lite) | ✅ Built (every recommendation taken) |
-| 1.1 | **3D:** Bake relief to surface (3D printing), a Glow finish with bloom, a Grain finish, the brush wheel and Touchpad mode in Edit mode | [PLAN-whats-left.md](PLAN-whats-left.md) (brief) | 📝 Planned |
-| 1.2 | **2D:** more layer styles (inner shadow and glow, bevel & emboss, satin, pattern overlay), adjustment layers, a colour wheel, warp and perspective, arranging the brush wheel | [PLAN-whats-left.md](PLAN-whats-left.md) (brief) | 📝 Planned |
+| 1.0.1–1.0.2 | Fixes from drawing with a Wacom: the pen no longer draws wider than the Size; Alt + side button sizes while hovering; Smoothing without lag; Alt + right-drag changes one setting at a time (up/down Size, diagonal Smoothing, left/right Opacity) | (no plan; reported by the owner) | ✅ Built |
+| 1.1 | **Draw in 3D:** a Draw tool in the 3D view. A closed outline becomes an inflated (or extruded, or revolved) form; an outline on a piece becomes a panel that follows it; an open line becomes a tube (cords, piping, straps); X symmetry; Apple Pencil | [PLAN-draw-in-3d.md](PLAN-draw-in-3d.md) | 📝 Planned: six decisions for the owner |
+| 1.2 | **3D:** Bake relief to surface (3D printing), a Glow finish with bloom, a Grain finish, the brush wheel and Touchpad mode in Edit mode | [PLAN-whats-left.md](PLAN-whats-left.md) (brief) | 📝 Planned |
+| 1.3 | **2D:** more layer styles (inner shadow and glow, bevel & emboss, satin, pattern overlay), adjustment layers, a colour wheel, warp and perspective, arranging the brush wheel | [PLAN-whats-left.md](PLAN-whats-left.md) (brief) | 📝 Planned |
 | — | Suggestions, not asked for: text and callouts, measurement lines, print repeat tiles, saved palettes | [PLAN-whats-left.md](PLAN-whats-left.md) | 💡 If the owner wants them |
 
 ## Order and why
@@ -25,12 +27,15 @@ What's done, what's next, and in what order. Each step has its own plan in this 
 1. **Release first.** Everything through 0.11.0 is built and tested on one branch, and nobody can install it until it's on `main`. Releasing also starts the routine every later version follows: its own branch and pull request.
 2. **0.12.0, then 0.13.0:** how the pen and hand reach the canvas (Cleanse, the brush wheel, Touchpad mode, Pressure feel, remembered brushes), then The Turn. Both are desktop features the owner asked for, and both need touch versions, so they come before tablet and phone.
 3. **1.0, tablet and phone,** rebuilt on the Lite layout, once the features it has to carry to touch were settled. Built.
-4. **1.1 (3D) and 1.2 (2D)** gather what earlier plans set aside as "later": Bake relief to surface, a Glow finish, more layer styles, adjustment layers and the rest.
-5. **Suggestions** (text and callouts, measurement lines, print repeat tiles, palettes) join wherever the owner wants them.
+4. **1.1, Draw in 3D,** comes next because the owner wants to start making 3D forms by drawing. Today that means drawing in 2D and switching over.
+5. **1.2 (3D) and 1.3 (2D)** gather what earlier plans set aside as "later": Bake relief to surface, a Glow finish, more layer styles, adjustment layers and the rest.
+6. **Suggestions** (text and callouts, measurement lines, print repeat tiles, palettes) join wherever the owner wants them.
 
 Earlier versions moved when the owner asked (sets and camera ahead of Lite; effects ahead of tablet and phone); this order can move the same way.
 
 ## Decisions still open
+
+- **1.1 (Draw in 3D):** six decisions with recommendations at the end of [PLAN-draw-in-3d.md](PLAN-draw-in-3d.md).
 
 All of them, with recommendations, are listed in one table at the end of [PLAN-whats-left.md](PLAN-whats-left.md).
 

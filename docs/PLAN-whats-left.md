@@ -11,9 +11,10 @@ Built so far (on the working branch, pull request #1): 0.1 to 0.11.0. That cover
 | 1 | **Release** | Merge pull request #1 (0.7 to 0.11.0) into `main`; tag v0.11.0 | [PLAN-release-to-main.md](PLAN-release-to-main.md), updated below | Small |
 | 2 | **0.12.0** ✅ built | Cleanse (Ctrl/Cmd+E), the brush wheel (hold Q), Touchpad mode (Ctrl/Cmd+B), **Pressure feel**, **brushes remembered between visits** | [cleanse and wheel](PLAN-cleanse-and-brush-wheel.md), [touchpad](PLAN-touchpad-mode.md), the last two below | Medium |
 | 3 | **0.13.0** ✅ built | The Turn (Shift+T), with **Kaleidoscope** (every other copy mirrored) | [PLAN-turn.md](PLAN-turn.md), Kaleidoscope below | Medium |
-| 4 | **1.0** | Tablet and phone, rebuilt on the Lite layout, with touch versions of everything since | [PLAN-mobile-tablet.md](PLAN-mobile-tablet.md), changes below | Large |
-| 5 | **1.1** | 3D: Bake relief to surface (3D printing), a Glow finish with bloom, a Grain finish, the brush wheel and Touchpad mode in Edit mode | below | Medium–large |
-| 6 | **1.2** | 2D: more layer styles, adjustment layers, a colour wheel, warp and perspective, arranging the brush wheel | below | Medium–large |
+| 4 | **1.0** ✅ built | Tablet and phone, rebuilt on the Lite layout, with touch versions of everything since | [PLAN-mobile-tablet.md](PLAN-mobile-tablet.md), changes below | Large |
+| 5 | **1.1** | **Draw in 3D** (asked for 2026-12-09): a Draw tool in the 3D view; closed outlines become forms, outlines on a piece become panels, open lines become tubes | [PLAN-draw-in-3d.md](PLAN-draw-in-3d.md) | Medium–large |
+| 6 | **1.2** | 3D: Bake relief to surface (3D printing), a Glow finish with bloom, a Grain finish, the brush wheel and Touchpad mode in Edit mode | below | Medium–large |
+| 7 | **1.3** | 2D: more layer styles, adjustment layers, a colour wheel, warp and perspective, arranging the brush wheel | below | Medium–large |
 | — | **Suggestions** | Not asked for, useful for a fashion studio: text and callouts, measurement lines, print repeat tiles, saved palettes. Only if you want them | below | Small–medium each |
 | — | **Side decision** | Draw on an iPad and send into the computer's project over Wi-Fi | below | Medium; changes the server |
 
@@ -70,7 +71,11 @@ The 1.0 plan was written before the Lite layout existed, and it draws its own ta
 - **Done (2026-12-08):** `PLAN-mobile-tablet.md` is rewritten on Lite with these changes, with mockups made from the real page.
 - **Built (2026-12-08) as 1.0.0,** every recommendation taken; the plan lists how the build differs and what's left (the Shots strip and Video panel as phone sheets).
 
-## 5. 1.1: 3D
+## 5. 1.1: Draw in 3D
+
+Planned in full in [PLAN-draw-in-3d.md](PLAN-draw-in-3d.md), with its own six decisions.
+
+## 6. 1.2: 3D
 
 ### Bake relief to surface (for 3D printing)
 
@@ -98,7 +103,7 @@ Relief today is a height map drawn on the surface, so an STL (for 3D printing) c
 - **How it's built:** the 0.12.0 wheel takes any list of brushes, and Edit mode's brushes already work from pointer events.
 - **Tests:** as the 2D tests, on a sphere in Edit mode.
 
-## 6. 1.2: 2D
+## 7. 1.3: 2D
 
 ### More layer styles
 
@@ -188,5 +193,6 @@ Answer "go with the recommendations", or name the ones to change.
 | 0.13.0 Turn | Shortcut | Shift+T |
 | 0.13.0 Turn | Kaleidoscope | Add |
 | 1.0 | Rebuild the tablet and phone plan on Lite | Yes |
+| 1.1 Draw in 3D | Six decisions (closed outlines, where strokes land, open lines, symmetry, panels, order) | See [PLAN-draw-in-3d.md](PLAN-draw-in-3d.md) |
 | Side | iPad over Wi-Fi | Not now; decide after 1.0 |
 | Suggestions | Text and callouts, measurement lines, repeat tiles, palettes | Your pick |

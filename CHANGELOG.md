@@ -4,6 +4,9 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 
 ## 2026-12-09
 
+### Added
+- [Claude] **The Draw in 3D plan (1.1)** (`docs/PLAN-draw-in-3d.md`, six decisions for Adam), asked for by Adam: a Draw tool in the 3D view. A closed outline becomes an Inflated form, with Extrude and Revolve a chip away; an outline on a piece becomes a panel that follows its surface; an open line becomes a tube (cords, piping, straps); X symmetry; Apple Pencil. It's built on the existing "From your drawing" forms and the 2D brush engine. The earlier 1.1 (3D) and 1.2 (2D) briefs become 1.2 and 1.3 (`docs/ROADMAP.md`, `docs/PLAN-whats-left.md`).
+
 ### Improved
 - [Claude] drampt 1.0.2, **Alt + right-drag changes one thing at a time** (reported by Adam: it changed two settings at once, oddly): the first 10 px of movement picks the setting, and it stays picked until you let go, so a hand that drifts never changes two. **Up and down: Size** (Fineliner: nib; Stitch: weight); **diagonal: Smoothing** (up is smoother, down less); **left and right: Opacity**. Before you move, the readout lists all three; then it shows only the one you're changing. In 3D Sculpt and Relief: up and down the size, left and right Strength or Depth, one at a time. `tools/e2e/2d-polish.js` checks each direction (45 checks).
 - [Claude] drampt 1.0.1, **pen size and Smoothing** (reported by Adam):
