@@ -61,8 +61,8 @@ const check = (name, ok, detail = '') => { checks.push([ok, name, detail]); cons
   const op1 = await p.evaluate(() => drampt.state.presets.round.opacity)
   await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt')
   check('Alt + right-drag up makes the brush bigger', mid >= size0 * 1.8, `${size0} → ${mid}px`)
-  check('the readout shows size and opacity', !!hud && /Size \d+ px · Opacity \d+ %/.test(hud), hud)
-  check('left/right changes opacity', op1 !== op0, `${op0} → ${op1}`)
+  check('the readout shows the one setting being changed', hud === `↕ Size ${mid} px`, hud)
+  check('drifting sideways while sizing leaves opacity alone (one setting at a time)', op1 === op0, `${op0} → ${op1}`)
   check('no stroke drawn and no context menu', (await items()).length === n && (await p.evaluate(() => window.__ctx)) !== false)
   const optSize = await p.inputValue('#opt-size')
   check('the options bar slider follows', Number(optSize) === mid, optSize)
@@ -70,6 +70,27 @@ const check = (name, ok, detail = '') => { checks.push([ok, name, detail]); cons
   const smaller = await p.evaluate(() => drampt.state.presets.round.size)
   await p.keyboard.press('Escape'); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt')
   check('down makes it smaller; Esc puts it back', smaller < mid && (await p.evaluate(() => drampt.state.presets.round.size)) === mid, `${mid} → ${smaller} → ${await p.evaluate(() => drampt.state.presets.round.size)}`)
+  // left/right works the opacity only; diagonal the Smoothing only; before moving, all three are listed
+  const drag = async (ddx, ddy) => {
+    await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' })
+    const first = await p.textContent('#brushHud').catch(() => null)
+    await p.mouse.move(hx + ddx, hy + ddy, { steps: 6 })
+    const r = await p.evaluate(() => { const ps = drampt.state.presets.round; return { size: ps.size, opacity: ps.opacity, smoothing: ps.smoothing, hud: document.getElementById('brushHud')?.textContent } })
+    await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt'); await p.mouse.move(hx, hy)
+    return { first, ...r }
+  }
+  await p.evaluate(() => { drampt.state.presets.round.opacity = 100; drampt.state.presets.round.smoothing = 50 })
+  await p.mouse.move(hx, hy)
+  const side = await drag(-120, 15)
+  check('before moving, the readout lists Size, Smoothing and Opacity', /↕ Size .* · ⤢ Smoothing .* · ↔ Opacity/.test(side.first || ''), side.first)
+  check('left/right changes the opacity only', side.opacity === 40 && side.size === mid && side.smoothing === 50, JSON.stringify(side))
+  await p.evaluate(() => { drampt.state.presets.round.opacity = 100 })
+  const diag = await drag(90, -90)
+  await p.screenshot({ path: out + '/polish-2b-brush-smoothing.png' })
+  check('diagonally up changes the Smoothing only', diag.smoothing > 85 && diag.size === mid && diag.opacity === 100 && /⤢ Smoothing/.test(diag.hud), JSON.stringify(diag))
+  const diagDown = await drag(-70, 70)
+  check('…and diagonally down lowers it', diagDown.smoothing < diag.smoothing && diagDown.size === mid, `${diag.smoothing} → ${diagDown.smoothing}`)
+  await p.evaluate(() => { drampt.state.presets.round.smoothing = 50 })
   // a pen with its side button set to right-click (buttons 2), Alt held
   const penSize = await p.evaluate(() => {
     const c = document.getElementById('stage'), r = c.getBoundingClientRect()

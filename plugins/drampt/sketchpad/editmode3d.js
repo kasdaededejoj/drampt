@@ -683,7 +683,8 @@ export function createEditMode(api) {
   }
 
   // ---- brush size on the surface: Alt + right-drag (Sculpt and Relief), as in 2D
-  // Up and down: the radius; left and right: Strength (Sculpt) or Depth (Relief). Esc puts them back.
+  // The first few pixels pick one setting, kept until you let go: up and down the radius, left and
+  // right Strength (Sculpt) or Depth (Relief). Esc puts them back.
   let resizing = null
   function resizeStart(ev) {
     const hit = surfaceHit(ev)
@@ -691,20 +692,27 @@ export function createEditMode(api) {
     const start = isRelief ? { size: ed.rsize[ed.rbrush], side: ed.rdepth } : { size: ed.radius, side: ed.strength }
     const hud = document.createElement('div'); hud.id = 'brushHud'
     canvas.parentElement.appendChild(hud)
-    resizing = { from: [ev.clientX, ev.clientY], start, isRelief, hud, xy: evXY(ev) }
+    resizing = { from: [ev.clientX, ev.clientY], start, isRelief, hud, xy: evXY(ev), axis: null }
     if (hit) placeRing(hit)
     resizeShow()
   }
   function resizeMove(ev) {
-    const { from, start, isRelief } = resizing
-    const size = Math.max(isRelief ? 1 : 4, Math.min(400, Math.round(start.size * 2 ** ((from[1] - ev.clientY) / 150))))
-    const side = Math.max(1, Math.min(100, Math.round(start.side + (ev.clientX - from[0]) / 2)))
-    if (isRelief) { ed.rsize[ed.rbrush] = size; ed.rdepth = side } else { ed.radius = size; ed.strength = side }
+    const r = resizing, { from, start, isRelief } = r
+    const dx = ev.clientX - from[0], dy = from[1] - ev.clientY
+    if (!r.axis) { if (Math.hypot(dx, dy) < 10) return; r.axis = Math.abs(dy) >= Math.abs(dx) ? 'v' : 'h' }
+    if (r.axis === 'v') {
+      const size = Math.max(isRelief ? 1 : 4, Math.min(400, Math.round(start.size * 2 ** (dy / 150))))
+      if (isRelief) ed.rsize[ed.rbrush] = size; else ed.radius = size
+    } else {
+      const side = Math.max(1, Math.min(100, Math.round(start.side + dx / 2)))
+      if (isRelief) ed.rdepth = side; else ed.strength = side
+    }
     resizeShow()
   }
   function resizeShow() {
     const r = resizing, size = r.isRelief ? ed.rsize[ed.rbrush] : ed.radius
-    r.hud.textContent = r.isRelief ? `Size ${size} px · Depth ${ed.rdepth} %` : `Radius ${size} px · Strength ${ed.strength} %`
+    const one = r.isRelief ? [`↕ Size ${size} px`, `↔ Depth ${ed.rdepth} %`] : [`↕ Radius ${size} px`, `↔ Strength ${ed.strength} %`]
+    r.hud.textContent = r.axis === 'v' ? one[0] : r.axis === 'h' ? one[1] : one.join(' · ')
     Object.assign(r.hud.style, { left: `${canvas.offsetLeft + r.xy.x + size + 12}px`, top: `${canvas.offsetTop + r.xy.y - 12}px` })
     if (ring.visible) ring.scale.setScalar(size * pxSize(ring.position))
     api.invalidate(); api.refreshOptions()

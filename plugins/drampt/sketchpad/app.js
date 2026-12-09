@@ -1285,7 +1285,7 @@ const TOOL_LIST = [
   { id: 'move', key: 'v', name: 'Move', hint: 'Click to select, Shift-click to add, drag to move. Arrows nudge, Delete removes. T (or Ctrl/Cmd+T): Free Transform.' },
   { id: 'direct', key: 'a', name: 'Direct Selection', hint: 'Drag points or curve handles; a brush stroke shows its core points. Alt-drag a handle for a corner. Delete removes the point (or the path). T: Free Transform.' },
   { id: 'pen', key: 'p', name: 'Pen', hint: 'Click for corners, drag for curves (Alt for a one-sided handle). Click the first point to close; Backspace takes back a point; Enter or Esc to finish.' },
-  { id: 'brush', key: 'b', name: 'Brush', hint: 'Shift-click: a straight line from the last stroke. Shift-drag: straight. Alt + right-drag: size (up/down), opacity (left/right). [ and ] also size.' },
+  { id: 'brush', key: 'b', name: 'Brush', hint: 'Shift-click: a straight line from the last stroke. Shift-drag: straight. Alt + right-drag: up/down size, diagonal Smoothing, left/right opacity (one at a time). [ and ] also size.' },
   { id: 'hover', key: 'n', name: 'Touchpad mode', hint: 'Ctrl/Cmd+B or N: your brush draws whenever the cursor is on the canvas, no button held. Enter or a click freezes and resumes; Esc freezes. E erases, B draws. Hold D to lift, Space to pan, Z to zoom. Shift-click: a straight line from where the ink stopped.' },
   { id: 'eraser', key: 'e', name: 'Eraser', hint: 'Area cuts strokes and shapes; Path erases only the line you start on; Object removes whatever you touch. Shift: straight. Alt + right-drag: size.' },
   { id: 'eyedropper', key: 'i', name: 'Eyedropper', hint: 'Click a line, shape or picture to take its colour.' },
@@ -1414,11 +1414,22 @@ const activeTool = () => ft.active ? ftTool : turn.active ? turn.tool : tools[st
 
 // ---- brush size on the canvas: Alt + right-drag, as in Photoshop --------------------------
 // Alt + right button or the pen's side button (Ctrl+Option-drag on a Mac, Alt+Shift-drag on a
-// trackpad): up and down change the size, left and right the opacity (Fineliner: the nib).
-// Nothing is drawn; Esc puts the old values back.
+// trackpad). The first few pixels of movement pick ONE setting, kept until you let go, so a hand
+// that drifts never changes two at once: up and down the size (Fineliner: the nib; Stitch: the
+// weight), diagonally the Smoothing, left and right the opacity. Nothing is drawn; Esc puts the
+// old values back.
 const sizeDrag = { on: false }
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 const SIZE_LIMITS = { round: [1, 300], pencil: [1, 40], marker: [2, 80] }
+const AXIS_PICK = 10                     // px of movement before a direction is chosen
+
+// Which setting a drag works: 'v' (up/down), 'd' (diagonal) or 'h' (left/right), from the angle of
+// the movement so far; a direction the brush has nothing for goes to the nearest one it has.
+function pickAxis(dx, dy, has) {
+  const a = Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI     // 0 level, 90 straight up or down
+  const order = a >= 60 ? ['v', 'd', 'h'] : a > 30 ? ['d', ...(a >= 45 ? ['v', 'h'] : ['h', 'v'])] : ['h', 'd', 'v']
+  return order.find(k => has[k])
+}
 
 const sizeDragWanted = ev => ['brush', 'hover', 'eraser'].includes(state.tool) && !ft.active && ev.altKey &&
   (ev.button === 2 || (ev.buttons & 2) === 2 || ev.ctrlKey || ev.shiftKey)
@@ -1429,24 +1440,34 @@ function sizeKnob() {
   const name = eraser ? 'eraser' : state.brush.preset
   const s = eraser ? state.eraser : state.presets[name], start = { ...s }
   const base = eraser ? 'eraser' : baseOf(name)
+  const knobs = {}                       // dy > 0: the pointer went up
+  if (base === 'fineliner') {
+    knobs.v = { label: () => `Nib ${s.nib} mm`, set(dx, dy) {
+      const i = NIBS.findIndex(([n]) => n === start.nib)
+      s.nib = NIBS[clamp(i + Math.round(dy / 40), 0, NIBS.length - 1)][0]
+    } }
+  } else if (base === 'stitch') {
+    knobs.v = { label: () => `Weight ${s.weight} px`, set(dx, dy) { s.weight = clamp(Math.round(start.weight * 2 ** (dy / 150) * 10) / 10, 0.5, 4) } }
+  } else {
+    const [lo, hi] = SIZE_LIMITS[base] || [1, 300]
+    knobs.v = { label: () => `Size ${s.size} px`, set(dx, dy) { s.size = clamp(Math.round(start.size * 2 ** (dy / 150)), lo, hi) } }
+    if (!eraser && 'opacity' in s) knobs.h = { label: () => `Opacity ${s.opacity} %`, set(dx) { s.opacity = clamp(Math.round(start.opacity + dx / 2), base === 'marker' ? 10 : 5, 100) } }
+  }
+  if (!eraser && 'smoothing' in s) {     // up-right or up-left: smoother; down: less
+    knobs.d = { label: () => `Smoothing ${s.smoothing} %`, set(dx, dy) { s.smoothing = clamp(Math.round(start.smoothing + Math.sign(dy) * Math.hypot(dx, dy) / 2), 0, 100) } }
+  }
+  const arrows = { v: '↕', d: '⤢', h: '↔' }
+  let axis = null
   return {
-    apply(dx, dy) {                       // dy > 0: the pointer went up
-      if (base === 'fineliner') {
-        const i = NIBS.findIndex(([n]) => n === start.nib)
-        s.nib = NIBS[clamp(i + Math.round(dy / 40), 0, NIBS.length - 1)][0]
-      } else if (base === 'stitch') {
-        s.weight = clamp(Math.round(start.weight * 2 ** (dy / 150) * 10) / 10, 0.5, 4)
-      } else {
-        const [lo, hi] = SIZE_LIMITS[base] || [1, 300]
-        s.size = clamp(Math.round(start.size * 2 ** (dy / 150)), lo, hi)
-        if (!eraser) s.opacity = clamp(Math.round(start.opacity + dx / 2), base === 'marker' ? 10 : 5, 100)
-      }
+    get axis() { return axis },
+    apply(dx, dy) {
+      if (!axis) { if (Math.hypot(dx, dy) < AXIS_PICK) return; axis = pickAxis(dx, dy, knobs) }
+      knobs[axis].set(dx, dy)
     },
     restore() { Object.assign(s, start) },
     label() {
-      if (base === 'fineliner') return `Nib ${s.nib} mm`
-      if (base === 'stitch') return `Weight ${s.weight} px`
-      return eraser ? `Size ${s.size} px` : `Size ${s.size} px · Opacity ${s.opacity} %`
+      if (axis) return `${arrows[axis]} ${knobs[axis].label()}`
+      return ['v', 'd', 'h'].filter(k => knobs[k]).map(k => `${arrows[k]} ${knobs[k].label()}`).join(' · ')
     },
   }
 }

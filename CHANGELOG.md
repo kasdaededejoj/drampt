@@ -5,6 +5,7 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-09
 
 ### Improved
+- [Claude] drampt 1.0.2, **Alt + right-drag changes one thing at a time** (reported by Adam: it changed two settings at once, oddly): the first 10 px of movement picks the setting, and it stays picked until you let go, so a hand that drifts never changes two. **Up and down: Size** (Fineliner: nib; Stitch: weight); **diagonal: Smoothing** (up is smoother, down less); **left and right: Opacity**. Before you move, the readout lists all three; then it shows only the one you're changing. In 3D Sculpt and Relief: up and down the size, left and right Strength or Depth, one at a time. `tools/e2e/2d-polish.js` checks each direction (45 checks).
 - [Claude] drampt 1.0.1, **pen size and Smoothing** (reported by Adam):
   - **The pen no longer draws bigger than the Size:** full pressure drew 1.6× the Size (a 20 px brush drew 32 px), wider than the cursor ring; a slow mouse line too. Now the Size is the widest a stroke gets and lighter pressure draws thinner, as in Photoshop; the Eraser too. Strokes drawn before keep their width when edited.
   - **Alt + the pen's side button works while hovering:** it only worked with the pen touching; now hovering over the tablet sizes the brush too, in 2D and in 3D Sculpt and Relief; letting go of the side button (or Alt) ends it.
