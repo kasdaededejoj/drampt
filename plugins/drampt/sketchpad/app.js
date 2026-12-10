@@ -292,17 +292,19 @@ addEventListener('pagehide', () => { if (saveTimer) saveNow() })
 // (⋯ → Bring back the cleansed sheet), since undo doesn't survive a reload. Locked layers stay.
 const CLEANSED_KEY = 'drampt.cleansed.v1'
 let cleansing = null
-function cleanse({ instant = false } = {}) {
+// `items`: wipe just these (Delete after Select all: what was selected, so hidden layers stay).
+function cleanse({ instant = false, items = null } = {}) {
   if (is3d) { studio?.cleanse({ instant }); return }
   if (cleansing) return
   const targets = leafLayers().filter(l => !lockedNow(l) && l.children.length)      // (Live Turn copies follow their original)
-  if (!targets.length) { say(hasContent() ? 'Everything left is on locked layers.' : 'Nothing to cleanse.'); return }
+  if (!targets.length || (items && !items.length)) { say(hasContent() ? 'Everything left is on locked layers.' : 'Nothing to cleanse.'); return }
   finishPen(); if (ft.active) ftCommit(); if (state.tool === 'hover') tools.hover.split()
   clearSelection()
   try { localStorage.setItem(CLEANSED_KEY, current) } catch (_) { /* full or blocked */ }
   const locked = leafLayers().some(l => lockedNow(l) && l.children.length && !l.data.turnCopy)
   const finish = () => {
-    for (const l of targets) l.removeChildren()
+    if (items) for (const it of items) { if (it.isInserted()) { unlinkTwin(it); it.remove() } }
+    else for (const l of targets) l.removeChildren()
     commit()
     say(`Cleansed.${locked ? ' Locked layers were kept.' : ''} Ctrl/Cmd+Z brings it back.`)
   }
@@ -921,11 +923,27 @@ tools.pen = (() => {
   }
 })()
 function finishPen() { tools.pen.finish() }
+// Select all (Ctrl/Cmd+A): everything on visible, unlocked layers, picked with Move, as in
+// Illustrator. Live Turn copies follow their original, so they aren't picked.
+const selectable = () => leafLayers().filter(l => shown(l) && !lockedNow(l) && !l.data.turnCopy).flatMap(l => l.children.slice())
+function selectAll() {
+  if (is3d) { studio.selectAll(); return }
+  finishPen(); if (ft.active) ftCommit(); if (turn.active) turn.apply()
+  const items = selectable()
+  if (!items.length) { say('Nothing to select.'); return }
+  if (state.tool !== 'move') setTool('move')
+  select(items); refresh()
+  say(`Selected everything (${items.length}). Delete clears it with a Cleanse; T transforms it all.`)
+}
+const allSelected = () => { const all = selectable(); return selection.length > 1 && all.length === selection.length && all.every(it => selection.includes(it)) }
+
 // Delete (the key, or 🗑 on a touch screen): the picked strokes, a picked point, or the scope.
+// With everything selected (Ctrl/Cmd+A), Delete is a Cleanse: the sweep, and Bring back.
 function removePicked() {
   if (ft.active) return
   if (state.tool === 'scope') { clearScope(); renderOptions(); return }
   if (state.tool === 'pen' && tools.pen.drawing) { tools.pen.undoPoint(); return }
+  if (state.tool === 'move' && allSelected()) { cleanse({ items: selection.slice() }); return }
   if (tools.move.remove()) return
   if (state.tool === 'direct' && tools.direct.removePoint()) return
   tools.direct.remove()
@@ -1687,6 +1705,8 @@ document.addEventListener('keydown', ev => {
     return
   }
   if (copy3dKey(ev)) return
+  if (key === 'c' && ev.shiftKey && !mod && !ev.altKey) { ev.preventDefault(); cleanse(); return }     // Shift+C: Cleanse, as Ctrl/Cmd+E
+  if (dial && ev.key === 'Escape') { ev.preventDefault(); dialEnd(true); return }
   if (is3d) {
     if (mod && key === 'c') { ev.preventDefault(); if (ev.shiftKey) copySvg(); else { studio.copySelection(); openCopy3d() } return }
     studio.keydown(ev)
@@ -1709,6 +1729,7 @@ document.addEventListener('keydown', ev => {
   if (mod && key === '1') { ev.preventDefault(); actualSize(); return }
   if (mod && key === 'c') { ev.preventDefault(); ev.shiftKey ? copySvg() : copyPng(); return }
   if (mod && key === 'b' && !ev.shiftKey && !ev.altKey) { ev.preventDefault(); toggleTouchpad(); return }
+  if (mod && key === 'a' && !ev.shiftKey && !ev.altKey) { ev.preventDefault(); selectAll(); return }
   if (mod) return
 
   if (state.tool === 'hover' && key === 'd') {      // Touchpad mode: hold D to lift the pen
@@ -1805,6 +1826,66 @@ function fxAmount(dir) {
   fxPanel?.render()
   say(`${fx.EFFECTS[e.type].label}: ${label} ${e[main]}${unit}`)
 }
+
+// ---- the History dial: hold Ctrl/Cmd and right-drag in a circle round where you pressed.
+// Anticlockwise winds back (undo), clockwise forward (redo), a step for each eighth of a turn,
+// like turning a clock's hands. A ring shows the steps; the drawing changes as you wind. Let go
+// to keep it; Esc goes back to where you started. Both studios (3D's right-drag orbits; with
+// Ctrl/Cmd held it winds history instead).
+const DIAL_STEP = Math.PI / 4, DIAL_DEAD = 18
+let dial = null
+const history = () => is3d ? studio.history() : { undo: undoStack.length, redo: redoStack.length }
+const stepBack = () => { if (is3d) studio.undo(); else undo() }
+const stepOn = () => { if (is3d) studio.redo(); else redo() }
+function dialStart(ev) {
+  const el = document.createElement('div'); el.id = 'historyDial'
+  el.innerHTML = `<svg viewBox="-70 -70 140 140" aria-hidden="true"><circle r="56" class="track"/>${Array.from({ length: 8 }, (_, i) => {
+    const a = i * DIAL_STEP - Math.PI / 2; return `<line x1="${Math.cos(a) * 50}" y1="${Math.sin(a) * 50}" x2="${Math.cos(a) * 62}" y2="${Math.sin(a) * 62}"/>` }).join('')}<path class="arc"/><circle r="5" class="hand"/></svg><b>0</b><span>Circle anticlockwise to undo, clockwise to redo</span>`
+  el.style.left = `${ev.clientX}px`; el.style.top = `${ev.clientY}px`
+  document.body.appendChild(el)
+  dial = { id: ev.pointerId, cx: ev.clientX, cy: ev.clientY, a: null, turned: 0, at: 0, el, start: history() }
+}
+function dialMove(ev) {
+  const dx = ev.clientX - dial.cx, dy = ev.clientY - dial.cy
+  if (Math.hypot(dx, dy) < DIAL_DEAD) return
+  const a = Math.atan2(dy, dx)
+  if (dial.a !== null) { let d = a - dial.a; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; dial.turned += d }
+  dial.a = a
+  // clockwise on screen is a growing angle (y points down): redo; anticlockwise: undo
+  let want = Math.trunc(dial.turned / DIAL_STEP)
+  want = Math.max(-dial.start.undo, Math.min(dial.start.redo, want))
+  while (dial.at > want) { stepBack(); dial.at-- }
+  while (dial.at < want) { stepOn(); dial.at++ }
+  dialDraw(want !== Math.trunc(dial.turned / DIAL_STEP))
+}
+function dialDraw(atEnd) {
+  const t = Math.max(-2 * Math.PI + 0.01, Math.min(2 * Math.PI - 0.01, dial.turned)), r = 56, a0 = -Math.PI / 2, a1 = a0 + t
+  const big = Math.abs(t) > Math.PI ? 1 : 0, sweep = t > 0 ? 1 : 0
+  dial.el.querySelector('.arc').setAttribute('d', Math.abs(t) < 0.02 ? '' : `M ${r * Math.cos(a0)} ${r * Math.sin(a0)} A ${r} ${r} 0 ${big} ${sweep} ${r * Math.cos(a1)} ${r * Math.sin(a1)}`)
+  dial.el.classList.toggle('back', dial.turned < 0)
+  const h = dial.el.querySelector('.hand'); h.setAttribute('cx', r * Math.cos(a1)); h.setAttribute('cy', r * Math.sin(a1))
+  dial.el.querySelector('b').textContent = dial.at > 0 ? `+${dial.at}` : dial.at < 0 ? `\u2212${-dial.at}` : '0'
+  dial.el.querySelector('span').textContent = atEnd ? (dial.at < 0 ? 'The start of the history' : 'Nothing more to redo')
+    : dial.at < 0 ? `Undo ${-dial.at}` : dial.at > 0 ? `Redo ${dial.at}` : 'Circle anticlockwise to undo, clockwise to redo'
+}
+function dialEnd(cancel = false) {
+  const d = dial; if (!d) return
+  dial = null; d.el.remove(); dialJustEnded = performance.now()
+  if (cancel) { while (d.at < 0) { stepOn(); d.at++ } while (d.at > 0) { stepBack(); d.at-- } say('History dial: back where you started.'); return }
+  if (d.at) say(d.at < 0 ? `Undid ${-d.at} step${d.at === -1 ? '' : 's'}. Circle clockwise (or Ctrl/Cmd+Shift+Z) to redo.` : `Redid ${d.at} step${d.at === 1 ? '' : 's'}.`)
+}
+let dialJustEnded = 0
+const dialWanted = ev => ev.button === 2 && (ev.ctrlKey || ev.metaKey) && !typing() && !!ev.target.closest?.('#stage, #stage3d, #stageWrap')
+document.addEventListener('pointerdown', ev => {
+  if (!dialWanted(ev) || dial) return
+  ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation()
+  try { ev.target.setPointerCapture(ev.pointerId) } catch (_) { /* synthetic */ }
+  dialStart(ev)
+}, { capture: true })
+addEventListener('pointermove', ev => { if (dial && ev.pointerId === dial.id) { ev.stopPropagation(); dialMove(ev) } }, { capture: true })
+addEventListener('pointerup', ev => { if (dial && ev.pointerId === dial.id) { ev.stopPropagation(); dialEnd() } }, { capture: true })
+addEventListener('pointercancel', ev => { if (dial && ev.pointerId === dial.id) dialEnd(true) }, { capture: true })
+document.addEventListener('contextmenu', ev => { if (dial || performance.now() - dialJustEnded < 400) ev.preventDefault() }, { capture: true })
 
 // ---- paste and drop -------------------------------------------------------------------
 const SVG_TEXT = /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i
@@ -3302,7 +3383,8 @@ layout = setupLayout({
     ...(is3d ? [] : [
       { head: 'Sheet' },
       { id: 'more-new', label: 'New sheet', fn: () => $('newSheet').click() },
-      { id: 'more-cleanse', label: 'Cleanse: wipe everything drawn (Ctrl/Cmd+E)', fn: () => cleanse() },
+      { id: 'more-select-all', label: 'Select all (Ctrl/Cmd+A)', fn: selectAll },
+      { id: 'more-cleanse', label: 'Cleanse: wipe everything drawn (Ctrl/Cmd+E, Shift+C)', fn: () => cleanse() },
       { id: 'more-turn', label: 'The Turn: turned, layered copies (Shift+T)', fn: () => turn.start() },
       ...(hasCleansed() ? [{ id: 'more-bring-back', label: 'Bring back the cleansed sheet', fn: bringBackCleansed }] : []),
       { id: 'more-sheet', label: 'Sheet (1200 × 1600 px)', checked: doc.mode === 'sheet', fn: () => setMode('sheet') },
@@ -3310,7 +3392,8 @@ layout = setupLayout({
     ]),
     ...(is3d ? [
       { head: 'Scene' },
-      { id: 'more-cleanse', label: 'Cleanse: clear the pieces (Ctrl/Cmd+E)', fn: () => cleanse() },
+      { id: 'more-select-all', label: 'Select all pieces (Ctrl/Cmd+A)', fn: selectAll },
+      { id: 'more-cleanse', label: 'Cleanse: clear the pieces (Ctrl/Cmd+E, Shift+C)', fn: () => cleanse() },
       ...(studio?.hasCleansed() ? [{ id: 'more-bring-back', label: 'Bring back the cleansed scene', fn: bringBackCleansed }] : []),
     ] : []),
     { id: 'more-export', label: 'Export…', fn: () => openExportMenu() },

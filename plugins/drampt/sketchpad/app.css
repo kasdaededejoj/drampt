@@ -462,3 +462,13 @@ body.phone .walkstick { bottom: calc(var(--opt-h, 44px) + 120px); }
 body.touch #tool-brush { touch-action: none; }     /* (hold it for the wheel: no scroll steals the drag) */
 /* (beats the narrow-window rule that hides the Full layout's panels) */
 @media (max-width: 760px) { body.lite.card-open #app #panels { display: flex; } }
+/* the History dial (Ctrl/Cmd + right-drag in a circle) */
+#historyDial { position: fixed; z-index: 60; width: 140px; height: 140px; transform: translate(-50%, -50%); pointer-events: none; display: grid; place-items: center; }
+#historyDial svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+#historyDial .track { fill: rgba(30,30,30,.82); stroke: rgba(255,255,255,.22); stroke-width: 12; }
+#historyDial line { stroke: rgba(255,255,255,.55); stroke-width: 2; }
+#historyDial .arc { fill: none; stroke: var(--accent); stroke-width: 12; stroke-linecap: round; }
+#historyDial.back .arc { stroke: #f5a524; }
+#historyDial .hand { fill: #fff; }
+#historyDial b { position: relative; font-size: 26px; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; }
+#historyDial span { position: absolute; top: calc(100% + 8px); white-space: nowrap; background: rgba(30,30,30,.9); color: #eee; padding: 4px 9px; border-radius: 4px; font-size: 12px; }

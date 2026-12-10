@@ -1399,7 +1399,7 @@ export function mount(ctx) {
     }
     make('Duplicate', 'Duplicate (Ctrl/Cmd+D)', duplicate, !selected.length)
     make('Folder', 'Put the selected objects in a new folder (Ctrl/Cmd+G)', groupSelected, !selected.length)
-    make('Delete', 'Delete (Delete)', removeSelected, !selected.length)
+    make('Delete', 'Delete (Delete)', deleteSelected, !selected.length)
     make('Cut', 'Cut (Ctrl/Cmd+X)', cut, !selected.length)
     make('Paste', 'Paste (Ctrl/Cmd+V)', paste, !clip)
     list.ondragover = ev => { if (dragId && ev.target === list) ev.preventDefault() }
@@ -1639,6 +1639,19 @@ export function mount(ctx) {
     selected = []; rebuildAll(); commit()
   }
 
+  // ---- Select all (Ctrl/Cmd+A): every piece you can see and change. Lights, cameras and the set
+  // stay out, as Cleanse leaves them. Delete with everything selected is a Cleanse.
+  const selectablePieces = () => descs.filter(d => solid(d) && shown(d) && !d.locked && !d.hidden).map(d => d.id)
+  function selectAll() {
+    if (edit.active) { edit.ops.selectAll(); return }
+    const ids = selectablePieces()
+    if (!ids.length) { ctx.say('Nothing to select.'); return }
+    select(ids)
+    ctx.say(`Selected every piece (${ids.length}). Delete clears them with a Cleanse.`)
+  }
+  const allSelected = () => { const all = selectablePieces(); return selected.length > 1 && all.length === selected.length && all.every(id => selected.includes(id)) }
+  function deleteSelected() { if (allSelected()) cleanse({ ids: selected.slice() }); else removeSelected() }
+
   // ---- Cut, copy, paste (Ctrl/Cmd+X, C, V). The pieces are kept here, in the page: Ctrl+C also
   // opens the Copy list (an image or a 3D file for other programs). A paste lands where the
   // pieces were if they are gone (cut), else 20 cm along, and further each time.
@@ -1736,21 +1749,24 @@ export function mount(ctx) {
   // stops it; one undo brings everything back; the scene before is kept in the browser too.
   const keepOnCleanse = d => d.type === 'light' || d.type === 'camera'
   let cleansing = null
-  function cleanse({ instant = false } = {}) {
+  // `ids`: wipe just these pieces (Delete after Select all: hidden and locked pieces stay).
+  function cleanse({ instant = false, ids = null } = {}) {
     if (cleansing) return
-    if (!descs.some(d => !keepOnCleanse(d))) { ctx.say('Nothing to cleanse.'); return }
+    if (!descs.some(d => !keepOnCleanse(d)) || (ids && !ids.length)) { ctx.say('Nothing to cleanse.'); return }
+    const goes = ids ? new Set(ids) : null
+    const wiped = d => goes ? goes.has(d.id) : !keepOnCleanse(d)
     edit.leave(true); cameraTools.stopPreview()
     try { localStorage.setItem('drampt.cleansed3d.v1', current) } catch (_) { /* full or blocked */ }
     const finish = () => {
-      for (const d of descs) if (!keepOnCleanse(d)) relief.forget(d.id)
-      descs = descs.filter(keepOnCleanse)
-      for (const d of descs) if (d.type === 'folder') d.children = []
+      for (const d of descs) if (wiped(d)) relief.forget(d.id)
+      descs = descs.filter(d => !wiped(d))
+      for (const d of descs) if (d.type === 'folder') d.children = d.children.filter(c => descs.some(x => x.id === c))
       selected = []; rebuildAll(); commit()
       ctx.say('Cleansed: the pieces are gone; the set, lights and cameras stayed. Ctrl/Cmd+Z brings them back.')
     }
     if (instant || matchMedia('(prefers-reduced-motion: reduce)').matches) { finish(); return }
     const r = canvas.getBoundingClientRect()
-    const pieces = descs.filter(d => !keepOnCleanse(d) && d.type !== 'folder').map(d => objects.get(d.id)).filter(Boolean)
+    const pieces = descs.filter(d => wiped(d) && d.type !== 'folder').map(d => objects.get(d.id)).filter(Boolean)
     const was = pieces.map(o => o.visible)
     const xs = pieces.map(o => { const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()).project(camera); return (c.x + 1) / 2 * r.width })
     const band = document.createElement('div'); band.className = 'cleanse-band'
@@ -1825,7 +1841,7 @@ export function mount(ctx) {
       if (key === 'g') { setTool('move'); return true }
       if (key === 'r') { setTool('rotate'); return true }
       if (key === 's') { setTool('scale'); return true }
-      if (key === 'x') { removeSelected(); return true }
+      if (key === 'x') { deleteSelected(); return true }
       if (key === 'w' || key === 'e') return true
     }
     if (ev.key === 'Control' || ev.key === 'Meta') { gizmo.setTranslationSnap(1); gizmo.setRotationSnap(15 * DEG); gizmo.setScaleSnap(0.1); return true }
@@ -1834,13 +1850,14 @@ export function mount(ctx) {
     if (mod && key === 'y') { ev.preventDefault(); redo(); return true }
     if (mod && key === 'd') { ev.preventDefault(); duplicate(); return true }
     if (mod && key === 'x' && !ev.shiftKey) { ev.preventDefault(); cut(); return true }
+    if (mod && key === 'a' && !ev.shiftKey) { ev.preventDefault(); selectAll(); return true }
     if (mod && key === 'v' && !ev.shiftKey) { pasteSoon(); return true }   // (no preventDefault: the paste event comes)
     if (mod && key === 'g') { ev.preventDefault(); groupSelected(); return true }
     if (mod && key === 't') { ev.preventDefault(); setTool('move'); return true }
     if (mod) return false
     if (ev.shiftKey && key === 'a') { ev.preventDefault(); toggleMenu(); return true }
     if (key === 'escape') { if (menuOpen) toggleMenu(false); else select([]); return true }
-    if (key === 'delete' || key === 'backspace') { ev.preventDefault(); removeSelected(); return true }
+    if (key === 'delete' || key === 'backspace') { ev.preventDefault(); deleteSelected(); return true }
     if (key === 'f') { frame(); return true }
     if (key === 'h' && ev.altKey) { for (const d of descs) d.hidden = false; rebuildAll(); commit(); return true }
     if (key === 'h') { for (const id of selected) { const d = descs.find(x => x.id === id); d.hidden = true } rebuildAll(); select([]); commit(); return true }
@@ -1944,5 +1961,6 @@ export function mount(ctx) {
 
   return { show, hide, resize, renderTools, renderOptions, keydown, keyup, setColor, pasteImage, toPngBlob, toSvg, toGlb, hasContent, placeFrame,
     cleanse, bringBackCleansed, hasCleansed, get cleansing() { return cleansing }, undo, redo,
-    exportFile, importPicker, copySelection, paste, pasteCancel }
+    exportFile, importPicker, copySelection, paste, pasteCancel, selectAll,
+    history: () => ({ undo: undoStack.length, redo: redoStack.length }) }
 }

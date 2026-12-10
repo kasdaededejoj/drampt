@@ -5,6 +5,13 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-10
 
 ### Added
+- [Claude] drampt 1.1.5, **Select all, Cleanse keys and the History dial**, in 2D and 3D (asked for by Adam; plan approved: "all works"):
+  - **Ctrl/Cmd+A selects everything.** In 2D that's every stroke, shape and picture on visible, unlocked layers, picked with Move (Live Turn copies follow their original, so they're left out). In 3D it's every piece; lights, cameras and the set stay out. In Edit mode it still selects all points.
+  - **Delete after Select all is a Cleanse:** the same sweep, one undo, and ⋯ → Bring back. It wipes what was selected, so hidden and locked layers or pieces stay. Deleting only some things is an instant delete, as before.
+  - **Shift+C is Cleanse,** the same as Ctrl/Cmd+E, in both studios. Ctrl/Cmd+Shift+C still copies SVG.
+  - **The History dial:** hold Ctrl/Cmd and right-drag in a circle round where you pressed. Anticlockwise undoes and clockwise redoes, a step for each eighth of a turn, like turning a clock's hands. A ring shows the steps (orange going back, blue going forward) and the drawing changes as you wind. Let go to keep it; Esc goes back to where you started. At either end of the history it stops and says so. In 3D, right-drag without Ctrl/Cmd still orbits; in 2D, right-click and hold still opens the brush wheel.
+  - Lite's ⋯ menu gains **Select all**.
+  - Test `tools/e2e/history-select.js` (23 checks).
 - [Claude] **The plan for Select all, the History dial and symmetry** (`docs/PLAN-symmetry-history-cleanse.md`, ten decisions for Adam), asked for by Adam:
   - **1.1.5:** Ctrl/Cmd+A selects everything, Delete after it is a Cleanse, and Shift+C is Cleanse, in 2D and 3D. The History dial: Ctrl/Cmd + right-drag in a circle, anticlockwise undoes and clockwise redoes.
   - **1.1.6:** 3D symmetry on X, Y and Z wherever it's X today.
