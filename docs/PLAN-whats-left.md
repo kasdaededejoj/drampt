@@ -6,6 +6,8 @@ Built so far (on the working branch, pull request #1): 0.1 to 0.11.0. That cover
 
 ## The order at a glance
 
+**Newer (2026-12-10):** 1.1.5 to 1.1.7 (Select all and Cleanse keys, the History dial, 3D X Y Z symmetry, following symmetry) come before the release and 1.2. The up-to-date list of everything left is in [PLAN-symmetry-history-cleanse.md](PLAN-symmetry-history-cleanse.md); this file keeps the briefs for 1.3, the suggestions and the side decision.
+
 | # | Version | What | Plan | Size |
 | --- | --- | --- | --- | --- |
 | 1 | **Release** | Merge pull request #1 (0.7 to 0.11.0) into `main`; tag v0.11.0 | [PLAN-release-to-main.md](PLAN-release-to-main.md), updated below | Small |

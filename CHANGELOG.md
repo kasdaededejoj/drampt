@@ -5,6 +5,11 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-10
 
 ### Added
+- [Claude] **The plan for Select all, the History dial and symmetry** (`docs/PLAN-symmetry-history-cleanse.md`, ten decisions for Adam), asked for by Adam:
+  - **1.1.5:** Ctrl/Cmd+A selects everything, Delete after it is a Cleanse, and Shift+C is Cleanse, in 2D and 3D. The History dial: Ctrl/Cmd + right-drag in a circle, anticlockwise undoes and clockwise redoes.
+  - **1.1.6:** 3D symmetry on X, Y and Z wherever it's X today.
+  - **1.1.7:** "following" symmetry. Three readings are set out; recommended: the mirror line follows the drawing at any angle and can bend, so a branch is the mirror for its leaves, and in 3D symmetry follows the piece.
+  - It also lists everything left, in order. `docs/ROADMAP.md`, `docs/PLAN-whats-left.md` and `CLAUDE.md` point to it.
 - [Claude] drampt 1.1.4, **3D: highlighting, Cut and Paste, a Sculpt tool, and drawn forms that show their depth** (asked for by Adam):
   - **Highlighting:** a selected piece gets a solid outline in the accent colour instead of a box. The piece under the pointer gets a faint outline (with Select, Move, Rotate, Scale, for a mouse or a pen held above the screen). With **Select, drag on empty space** to draw a box: the pieces it touches light up, and letting go selects them (Shift adds). Lights, cameras and flat planes keep a box. New `sketchpad/highlight3d.js` (added to the server's file list).
   - **Cut, Copy, Paste, Delete:** **Ctrl/Cmd+X** cuts the selected pieces and **Ctrl/Cmd+V** pastes them back where they were. **Ctrl/Cmd+C** (which opens the Copy list) also remembers them, so Ctrl/Cmd+V pastes a copy 20 cm along. **Delete** or Backspace removes them, as before. The Outliner gains **Cut** and **Paste** buttons for the iPad. A picture on the clipboard still becomes fabric on the selected piece.
