@@ -71,7 +71,7 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
   await stroke(circle(C[0] + 330, C[1] - 40, 45))
   list = await D(); const side = list.at(-1)
   const twins = await p.evaluate(() => drampt3d.scene.children.find(c => c.type === 'Group' && c.children.some(k => k.userData?.id))?.children.filter(k => !k.matrixAutoUpdate).length)
-  check('X symmetry: a piece to one side gets a Mirror X twin', side.mirror === true && twins >= 1, `mirror ${side.mirror}, twins ${twins}`)
+  check('X symmetry: a piece to one side gets a mirror image across X', side.mirror?.x === true && twins >= 1, `mirror ${JSON.stringify(side.mirror)}, twins ${twins}`)
   await p.screenshot({ path: out + '/draw3d-4-symmetry.png' })
   await p.keyboard.press('Control+z'); await p.waitForTimeout(250)
   check('undo removes it and its twin', (await D()).length === n0)
@@ -149,7 +149,7 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
     return { worst, n }
   }, [panel.id, formId])
   check('…its inner face lies on the form (within 0.5 cm)', gap.n > 10 && gap.worst < 0.5, `${gap.worst.toFixed(2)} cm over ${gap.n} points`)
-  check('…drawn to one side of the form (at the centre line), it gets a Mirror X twin', panel.mirror === true)
+  check('…drawn to one side of the form (at the centre line), it gets a mirror image across X', panel.mirror?.x === true && Math.abs(panel.mirror.at[0]) < 0.5, JSON.stringify(panel.mirror))
   await p.click('#view-persp'); await p.waitForTimeout(300)
   await p.screenshot({ path: out + '/draw3d-6-panel.png' })
   await p.click('#view-front'); await p.waitForTimeout(300)
@@ -173,7 +173,7 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
   n0 = (await D()).length
   await stroke(Array.from({ length: 12 }, (_, i) => [fc3[0] + 8 + i * 2, fc3[1] - 100 + i * 3]))
   const pair = await p.evaluate(n0 => drampt3d.descs().slice(n0).map(d => ({ type: d.type, x: d.position[0], mirror: d.mirror })), n0)
-  check('…a form off the centre line: the twin is a copy mirrored across the form\'s middle', pair.length === 2 && pair.every(d => d.type === 'tube' && !d.mirror) && Math.abs(pair[0].x + pair[1].x - 160) < 0.5, JSON.stringify(pair))
+  check('…a form off the centre line: the mirror crosses the form\'s own middle', pair.length === 1 && pair[0].type === 'tube' && pair[0].mirror?.x === true && Math.abs(pair[0].mirror.at[0] - 80) < 0.5, JSON.stringify(pair))
   await p.keyboard.press('Control+z'); await p.waitForTimeout(200)
   check('…and one undo takes back both', (await D()).length === n0)
 

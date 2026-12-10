@@ -9,7 +9,7 @@
 
 import * as THREE from 'three'
 import { cageFor, subdivide, cageEdges, extrudeFaces, loopCut, deleteFaces, mergePoints, edgeKey,
-  applyDeformers, sculptGeometry, packOffsets, unpackOffsets, samplePath, pathFromPoints, splitSegment } from './shape3d.js'
+  applyDeformers, sculptGeometry, packOffsets, unpackOffsets, samplePath, pathFromPoints, splitSegment, flipsOf, symToggles } from './shape3d.js'
 import { MOTIFS, METALS, DETAILS, motif, motifSinks, motifPreview, motifFromCanvas, makeFrame } from './relief3d.js'
 
 const ACCENT = 0x3b8cf6, SHARP = 0xff8a1f
@@ -48,15 +48,16 @@ export function createEditMode(api) {
   const ed = {
     active: false, id: null, tab: null,
     // Points
-    selMode: 'points', sel: new Set(), proportional: false, propRadius: 20, xSym: true, working: null,
+    selMode: 'points', sel: new Set(), proportional: false, propRadius: 20, working: null,
+    sym: { x: true, y: false, z: false },     // Points, Sculpt and Relief share it; in the piece's own directions
     // Sculpt
-    brush: 'grab', radius: 60, strength: 50, falloff: 'smooth', sculptSym: true, showMesh: false, session: null,
+    brush: 'grab', radius: 60, strength: 50, falloff: 'smooth', showMesh: false, session: null,
     // Curves
     curveSel: null,
     // Relief
     rbrush: 'stamp', rsize: Object.fromEntries(RELIEF_BRUSHES.map(([id, , size]) => [id, size])),
     rspacing: Object.fromEntries(RELIEF_BRUSHES.map(([id, , , sp]) => [id, sp])),
-    rdepth: 60, rmotif: 'rosette', rsink: false, rfollow: true, rangle: 0, rsoft: 0, rsym: true, rgap: 110,
+    rdepth: 60, rmotif: 'rosette', rsink: false, rfollow: true, rangle: 0, rsoft: 0, rgap: 110,
   }
   const dimmed = new Map()
 
@@ -289,15 +290,19 @@ export function createEditMode(api) {
     if (ed.selMode === 'edges') return [...new Set([...ed.sel].flatMap(k => k.split('-').map(Number)))]
     return [...new Set([...ed.sel].flatMap(fi => c.faces[fi] || []))]
   }
-  // The mirror partner of each point (x → −x), for X symmetry.
-  function partners(c) {
-    const map = new Map()
-    c.points.forEach((p, i) => {
-      if (Math.abs(p[0]) < 0.01) return
-      const j = c.points.findIndex(q => Math.abs(q[0] + p[0]) < 0.5 && Math.abs(q[1] - p[1]) < 0.5 && Math.abs(q[2] - p[2]) < 0.5)
-      if (j >= 0) map.set(i, j)
+  // Each point's mirror partners, one map per mirror image (`flips`, from flipsOf): x → −x for
+  // X, and so on. A point on a mirror plane is its own partner there, so it has none.
+  function partners(c, flips) {
+    return flips.map(f => {
+      const map = new Map()
+      c.points.forEach((p, i) => {
+        const m = [p[0] * f[0], p[1] * f[1], p[2] * f[2]]
+        if (Math.hypot(m[0] - p[0], m[1] - p[1], m[2] - p[2]) < 0.02) return
+        const j = c.points.findIndex(q => Math.abs(q[0] - m[0]) < 0.5 && Math.abs(q[1] - m[1]) < 0.5 && Math.abs(q[2] - m[2]) < 0.5)
+        if (j >= 0) map.set(i, j)
+      })
+      return { f, map }
     })
-    return map
   }
 
   async function pointsDown(ev) {
@@ -323,7 +328,7 @@ export function createEditMode(api) {
     const toLocal = v => v.clone().applyMatrix4(drag.inv)
     const delta = toLocal(now).sub(toLocal(drag.from))
     const c = { ...drag.base, points: drag.start.map(p => p.slice()) }
-    const pair = ed.xSym ? partners(drag.base) : new Map()
+    const flips = flipsOf(ed.sym), pairs = partners(drag.base, flips), axes = [0, 1, 2].filter(k => ed.sym['xyz'[k]])
     const weights = new Map()
     for (const i of drag.ids) weights.set(i, 1)
     if (ed.proportional) {
@@ -336,9 +341,11 @@ export function createEditMode(api) {
     }
     for (const [j, w] of weights) {
       c.points[j] = [drag.start[j][0] + delta.x * w, drag.start[j][1] + delta.y * w, drag.start[j][2] + delta.z * w]
-      const k = pair.get(j)
-      if (k !== undefined && !weights.has(k)) c.points[k] = [drag.start[k][0] - delta.x * w, drag.start[k][1] + delta.y * w, drag.start[k][2] + delta.z * w]
-      if (ed.xSym && Math.abs(drag.start[j][0]) < 0.01) c.points[j][0] = 0   // points on the centre line stay on it
+      for (const { f, map } of pairs) {
+        const k = map.get(j)
+        if (k !== undefined && !weights.has(k)) c.points[k] = [drag.start[k][0] + delta.x * w * f[0], drag.start[k][1] + delta.y * w * f[1], drag.start[k][2] + delta.z * w * f[2]]
+      }
+      for (const a of axes) if (Math.abs(drag.start[j][a]) < 0.01) c.points[j][a] = 0   // points on a mirror plane stay on it
     }
     ed.working = c; drag.moved = true
     liveFromCage(c); drawOverlay()
@@ -496,7 +503,7 @@ export function createEditMode(api) {
       alt: ev.altKey, smoothTemp: ev.shiftKey, last: hit.point.clone(), centre: hit.point.clone(), grab: null, moved: false }
     if (ed.brush === 'grab' && !drag.smoothTemp) {
       const c = hit.point.clone().applyMatrix4(inv)
-      drag.grab = [gather(c), ed.sculptSym ? gather(new THREE.Vector3(-c.x, c.y, c.z)) : null]
+      drag.grab = [[1, 1, 1], ...flipsOf(ed.sym)].map(f => ({ f, set: gather(new THREE.Vector3(c.x * f[0], c.y * f[1], c.z * f[2])) }))
       drag.planeAt = hit.point.clone()
       drag.from = onViewPlane(ev, hit.point)
     } else applyBrush(hit)
@@ -516,7 +523,10 @@ export function createEditMode(api) {
     const g = ed.session.g, pos = g.attributes.position.array, nor = g.attributes.normal.array
     const centreLocal = hit.point.clone().applyMatrix4(drag.inv)
     const centres = [centreLocal]
-    if (ed.sculptSym) centres.push(new THREE.Vector3(-centreLocal.x, centreLocal.y, centreLocal.z))
+    for (const f of flipsOf(ed.sym)) {
+      const m = new THREE.Vector3(centreLocal.x * f[0], centreLocal.y * f[1], centreLocal.z * f[2])
+      if (!centres.some(c => c.distanceTo(m) < drag.rLocal * 0.25)) centres.push(m)     // (a dab on a mirror plane works once)
+    }
     const strength = (ed.strength / 100) * drag.pressure * (drag.alt ? -1 : 1)
     const brush = drag.smoothTemp ? 'smooth' : ed.brush
     for (const c of centres) {
@@ -559,11 +569,7 @@ export function createEditMode(api) {
       const d = now.clone().applyMatrix4(drag.inv).sub(drag.from.clone().applyMatrix4(drag.inv))
       drag.from = now
       const pos = ed.session.g.attributes.position.array
-      drag.grab.forEach((set, k) => {
-        if (!set) return
-        const dx = k ? -d.x : d.x
-        for (const [i, w] of set) { pos[i * 3] += dx * w; pos[i * 3 + 1] += d.y * w; pos[i * 3 + 2] += d.z * w }
-      })
+      for (const { f, set } of drag.grab) for (const [i, w] of set) { pos[i * 3] += d.x * f[0] * w; pos[i * 3 + 1] += d.y * f[1] * w; pos[i * 3 + 2] += d.z * f[2] * w }
       ed.session.g.attributes.position.needsUpdate = true
       ed.session.g.computeVertexNormals()
       drag.moved = true
@@ -609,14 +615,19 @@ export function createEditMode(api) {
     return { kind: k, radius: r, strength: depth }
   }
 
-  // One dab at a local point, and its mirror image with X symmetry.
+  // One dab at a local point, and its mirror images with symmetry on (X, Y, Z). A stamp's
+  // direction is mirrored too; an odd number of mirrors turns the motif over (flip).
   function dab(stroke, p, n, dir) {
     const b = reliefBrush(stroke, dir ? dir.toArray() : null)
     api.relief.stamp(stroke.st, p, n, b)
-    if (ed.rsym && Math.abs(p.x) > 1e-3) {
-      const mb = { ...b, flip: true, dir: b.dir ? [-b.dir[0], b.dir[1], b.dir[2]] : null,
-        fixedAngle: b.fixedAngle === undefined ? undefined : Math.PI - b.fixedAngle }
-      api.relief.stamp(stroke.st, new THREE.Vector3(-p.x, p.y, p.z), new THREE.Vector3(-n.x, n.y, n.z), mb)
+    const flips = flipsOf(ed.sym); if (!flips.length) return
+    const d0 = b.fixedAngle !== undefined ? api.relief.angleToDir(n, b.fixedAngle) : b.dir
+    for (const f of flips) {
+      const mp = new THREE.Vector3(p.x * f[0], p.y * f[1], p.z * f[2])
+      if (mp.distanceTo(p) < 1e-3) continue                                   // on the mirror plane: it is its own mirror
+      const odd = f[0] * f[1] * f[2] < 0
+      const mb = { ...b, flip: odd ? !b.flip : !!b.flip, dir: d0 ? [d0[0] * f[0], d0[1] * f[1], d0[2] * f[2]] : null, fixedAngle: undefined }
+      api.relief.stamp(stroke.st, mp, new THREE.Vector3(n.x * f[0], n.y * f[1], n.z * f[2]), mb)
     }
   }
 
@@ -898,7 +909,7 @@ export function createEditMode(api) {
       btn('op-merge', 'Merge', 'Merge the selected points (M)', ops.merge)
       btn('op-delete', 'Delete', 'Delete the selected faces (X)', ops.remove)
       add('<span class="sep"></span>')
-      btn('op-xsym', '⟷ X symmetry', 'Move each point and its mirror partner together', () => { ed.xSym = !ed.xSym; api.refresh() }, ed.xSym)
+      symToggles(add, ed.sym, 'op', () => api.refresh())
       btn('op-prop', 'Proportional', 'Move nearby points too, fading with distance (O)', () => { ed.proportional = !ed.proportional; api.refresh() }, ed.proportional)
     }
     if (ed.tab === 'sculpt') {
@@ -914,7 +925,7 @@ export function createEditMode(api) {
       }
       slider('sculpt-radius', 'Radius', ed.radius, 4, 400, 'px', v => { ed.radius = v })
       slider('sculpt-strength', 'Strength', ed.strength, 1, 100, '%', v => { ed.strength = v })
-      btn('sculpt-xsym', '⟷ X symmetry', 'Sculpt both sides at once', () => { ed.sculptSym = !ed.sculptSym; api.refresh() }, ed.sculptSym)
+      symToggles(add, ed.sym, 'sculpt', () => api.refresh())
       btn('sculpt-mesh', 'Show mesh', 'Show the surface wireframe', () => { ed.showMesh = !ed.showMesh; drawOverlay(); api.refresh() }, ed.showMesh)
     }
     if (ed.tab === 'relief') {
@@ -937,7 +948,7 @@ export function createEditMode(api) {
       if (ed.rbrush === 'stamp' || ed.rbrush === 'border') {
         btn('relief-sink', ed.rsink ? 'Sunk' : 'Raised', 'Raised (pushed out) or sunk (pressed in); Alt swaps while you paint', () => { ed.rsink = !ed.rsink; api.refresh() }, ed.rsink)
       }
-      btn('relief-xsym', '⟷ X symmetry', 'Mirror every stamp across the centre', () => { ed.rsym = !ed.rsym; api.refresh() }, ed.rsym)
+      symToggles(add, ed.sym, 'relief', () => api.refresh())
     }
     if (ed.tab === 'curves') {
       btn('curve-corner', 'Corner ⇄ Smooth', 'Switch the selected point between a pointy corner and a smooth curve (or double-click it)',

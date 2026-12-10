@@ -20,7 +20,7 @@ import { USDZExporter } from 'three/addons/exporters/USDZExporter.js'
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'
 import { STLLoader } from 'three/addons/loaders/STLLoader.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { subdivide, applyDeformers, sculptGeometry, unpackOffsets, loftGeometry, mergeByPosition } from './shape3d.js'
+import { subdivide, applyDeformers, sculptGeometry, unpackOffsets, loftGeometry, mergeByPosition, flipsOf, symToggles, SYM_COLORS } from './shape3d.js'
 import { createEditMode } from './editmode3d.js'
 import { createReliefManager, METALS, keepOnly, referencedKeys, persist, restorePersisted, objZip } from './relief3d.js'
 import { SETS, MOODS, setDefaults, buildSet } from './sets3d.js'
@@ -389,6 +389,8 @@ export function mount(ctx) {
   scene.add(helpers)
   const outlines = new THREE.Group() // highlighting: selected and hovered pieces (highlight3d.js)
   scene.add(outlines)
+  const symPlanes = new THREE.Group() // where the mirrors are, while symmetry is in use
+  scene.add(symPlanes)
 
   // ---- state
   let descs = []                                  // one plain description per object or light
@@ -398,7 +400,7 @@ export function mount(ctx) {
   let current = null
   const undoStack = [], redoStack = []
   const objects = new Map()                       // id → Object3D
-  const mirrors = new Map()                       // id → mirrored copy (Mirror X)
+  const mirrors = new Map()                       // id → { copies, mats }: its mirror images (Mirror on X, Y, Z)
   let visible = false
   let spaceHeld = false
 
@@ -487,11 +489,7 @@ export function mount(ctx) {
     for (const d of ordered) {
       const o = build(d)
       containerFor(d.id).add(o); objects.set(d.id, o)
-      if (d.mirror && d.type !== 'light') {
-        const m = build(d)
-        m.matrixAutoUpdate = false
-        world.add(m); mirrors.set(d.id, m)
-      }
+      addMirrors(d)
     }
     selected = selected.filter(id => objects.has(id))
     for (const id of mirrors.keys()) syncMirror(id)
@@ -508,28 +506,62 @@ export function mount(ctx) {
     const old = objects.get(id)
     if (old?.userData.light?.target) scene.remove(old.userData.light.target)
     if (old) old.parent?.remove(old)
-    const m = mirrors.get(id); if (m) { world.remove(m); mirrors.delete(id) }
+    dropMirrors(id)
     const o = build(d); containerFor(id).add(o); objects.set(id, o)
-    if (d.mirror && d.type !== 'light') { const mm = build(d); mm.matrixAutoUpdate = false; world.add(mm); mirrors.set(id, mm); syncMirror(id) }
+    if (addMirrors(d)) syncMirror(id)
     if (!quiet) refreshSelection()   // (outlines follow a rebuilt piece by themselves)
     edit?.afterRebuild(id)
     invalidate()
   }
 
-  // The Mirror X twin shares the original's geometry, so live edits show on both sides.
+  // Mirror on X, Y and Z. A piece's `mirror` is { x, y, z, at, frame }: the axes, the point the
+  // mirror planes cross at (world cm) and, when they follow a piece, that piece's turn (a
+  // quaternion); no frame means square to the room. `true` (before 1.1.6) is X across the scene's
+  // centre line. Each image is the piece reflected: it shares the geometry, so live edits show on
+  // every side, and it exports with the piece.
+  function mirrorSpec(d) {
+    const m = d.mirror
+    if (!m || d.type === 'light' || d.type === 'camera' || d.type === 'folder') return null
+    const spec = m === true ? { x: true, at: [0, 0, 0] } : m
+    return flipsOf(spec).length ? spec : null
+  }
+  const frameOf = spec => new THREE.Matrix4().compose(new THREE.Vector3(...(spec.at || [0, 0, 0])),
+    spec.frame ? new THREE.Quaternion(...spec.frame) : new THREE.Quaternion(), new THREE.Vector3(1, 1, 1))
+  function mirrorMats(spec) {
+    const F = frameOf(spec), Fi = F.clone().invert()
+    return flipsOf(spec).map(f => F.clone().multiply(new THREE.Matrix4().makeScale(...f)).multiply(Fi))
+  }
+  function addMirrors(d) {
+    const spec = mirrorSpec(d); if (!spec) return false
+    const mats = mirrorMats(spec)
+    const copies = mats.map(() => { const m = build(d); m.matrixAutoUpdate = false; world.add(m); return m })
+    mirrors.set(d.id, { copies, mats })
+    return true
+  }
+  function dropMirrors(id) { const m = mirrors.get(id); if (m) { for (const c of m.copies) world.remove(c); mirrors.delete(id) } }
+  // Where a new mirror's planes cross: the middle of the scene for X and Z (as Mirror X always
+  // did), and for Y the middle height of the other pieces (or of this one, alone).
+  // A piece's main part: its first mesh (a dress form's torso, not its stand), or the piece.
+  const mainPart = o => o.children.find(c => c.isMesh) || o
+  function defaultMirrorAt(d) {
+    const box = new THREE.Box3()
+    for (const x of descs) if (x.id !== d.id && solid(x) && shown(x)) { const o = objects.get(x.id); if (o) box.expandByObject(mainPart(o)) }
+    if (box.isEmpty()) { const o = objects.get(d.id); if (o) box.setFromObject(mainPart(o)) }
+    return [0, box.isEmpty() ? 0 : round1((box.min.y + box.max.y) / 2), 0]
+  }
+
+  // The mirror images share the original's geometry, so live edits show on every side.
   function syncMirror(id) {
     const o = objects.get(id), m = mirrors.get(id); if (!o || !m) return
-    o.children.forEach((c, i) => { if (c.isMesh && m.children[i]?.isMesh) m.children[i].geometry = c.geometry })
+    for (const copy of m.copies) o.children.forEach((c, i) => { if (c.isMesh && copy.children[i]?.isMesh) copy.children[i].geometry = c.geometry })
     invalidate()
   }
 
-  const REFLECT = new THREE.Matrix4().makeScale(-1, 1, 1)
   function updateMirrors() {
     for (const [id, m] of mirrors) {
       const o = objects.get(id); if (!o) continue
       o.updateMatrixWorld()
-      m.matrix.copy(REFLECT).multiply(o.matrixWorld)
-      m.visible = o.visible
+      m.copies.forEach((c, i) => { c.matrix.copy(m.mats[i]).multiply(o.matrixWorld); c.visible = o.visible })
     }
   }
 
@@ -666,9 +698,9 @@ export function mount(ctx) {
   }
 
   // A piece made with the Draw tool (draw3d.js), already placed where it was drawn. Tubes and
-  // panels take the current colour (cords, piping, patches); forms the neutral fabric. `list` is the piece and,
-  // with X symmetry away from the scene's centre line, its mirrored copy; `liveMirror` gives the
-  // first a Mirror X twin instead. `replace`: pieces these take the place of, in the same step (the
+  // panels take the current colour (cords, piping, patches); forms the neutral fabric. `list` is the
+  // piece (or, from before 1.1.6, a piece and its mirrored copy); `liveMirror` is the first one's
+  // mirror ({ x, y, z, at, frame }, see mirrorSpec). `replace`: pieces these take the place of, in the same step (the
   // lines an outline was drawn as). A piece that already has an id (lines brought back) keeps it.
   const DRAWN = { inflate: 'Inflate', extrude: 'Extrude', revolve: 'Revolve', panel: 'Panel', tube: 'Tube' }
   function addDrawn(list, liveMirror, replace = []) {
@@ -679,7 +711,7 @@ export function mount(ctx) {
       descs.push(desc)
       const o = build(desc); world.add(o); objects.set(desc.id, o)
     }
-    if (liveMirror) list[0].mirror = true
+    if (liveMirror) list[0].mirror = liveMirror === true ? true : JSON.parse(JSON.stringify(liveMirror))
     for (const d of list) if (d.mirror) rebuildOne(d.id)
     select(list.map(d => d.id))
     commit()
@@ -690,7 +722,7 @@ export function mount(ctx) {
     const gone = new Set(ids)
     for (const id of gone) {
       const o = objects.get(id); if (o) { o.parent?.remove(o); objects.delete(id) }
-      const m = mirrors.get(id); if (m) { world.remove(m); mirrors.delete(id) }
+      dropMirrors(id)
       relief.forget(id)
     }
     for (const d of descs) if (d.type === 'folder') d.children = d.children.filter(c => !gone.has(c))
@@ -772,8 +804,7 @@ export function mount(ctx) {
       if (!shown(d) || !solid(d)) continue
       const o = objects.get(d.id); o.updateMatrixWorld(true)
       const c = o.clone(); c.matrixAutoUpdate = false; c.matrix.copy(o.matrixWorld); g.add(c)
-      const m = mirrors.get(d.id)
-      if (m) { const mc = m.clone(); mc.matrixAutoUpdate = false; mc.matrix.copy(m.matrix); g.add(mc) }
+      for (const m of mirrors.get(d.id)?.copies || []) { const mc = m.clone(); mc.matrixAutoUpdate = false; mc.matrix.copy(m.matrix); g.add(mc) }
     }
     g.updateMatrixWorld(true)
     return g
@@ -982,6 +1013,63 @@ export function mount(ctx) {
       if (d && !d.locked && o.visible) { id = d.id; first = h.distance; break }
     }
     return lineNear(ev, first) || id
+  }
+
+  // ---- mirror planes: a faint square in each axis's colour (X red, Y green, Z blue) wherever
+  // symmetry is at work: in Edit mode (Points, Sculpt, Relief: through the piece, in its own
+  // directions), with Draw (through the selected piece, or the middle of the scene), and on a
+  // selected piece that has Mirror on.
+  const planeParts = {}
+  for (const a of ['x', 'y', 'z']) {
+    const g = new THREE.Group(), col = new THREE.Color(SYM_COLORS[a]), geo = new THREE.PlaneGeometry(1, 1)
+    g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false })))
+    g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.55 })))
+    const c = document.createElement('canvas'); c.width = c.height = 64
+    const x2 = c.getContext('2d'); x2.fillStyle = SYM_COLORS[a]; x2.font = '700 44px system-ui, sans-serif'; x2.textAlign = 'center'; x2.textBaseline = 'middle'; x2.fillText(a.toUpperCase(), 32, 34)
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }))
+    g.add(label)
+    const holder = new THREE.Group(); holder.add(g); holder.matrixAutoUpdate = false; holder.visible = false
+    symPlanes.add(holder); planeParts[a] = { holder, g, label }
+  }
+  // { sym, frame (Matrix4: the planes cross at its origin, along its axes), size (Vector3, in its units) } or null
+  function symPlaneSpec() {
+    if (!visible || cameraTools.looking) return null
+    if (edit?.active) {
+      if (!['points', 'sculpt', 'relief'].includes(edit.tab)) return null
+      const m = objects.get(edit.id)?.children.find(c => c.isMesh); if (!m) return null
+      m.geometry.computeBoundingBox()
+      const bb = m.geometry.boundingBox, half = new THREE.Vector3(Math.max(-bb.min.x, bb.max.x), Math.max(-bb.min.y, bb.max.y), Math.max(-bb.min.z, bb.max.z))
+      return { sym: edit.state.sym, frame: m.matrixWorld.clone(), size: half.multiplyScalar(2.3) }
+    }
+    if (tool === 'draw') {
+      const f = drawFrame(), one = selected.length === 1 && objects.get(selected[0])
+      const size = one ? new THREE.Box3().setFromObject(one).getSize(new THREE.Vector3()).multiplyScalar(1.3).max(new THREE.Vector3(30, 30, 30)) : new THREE.Vector3(140, 140, 140)
+      return { sym: draw.options.sym, frame: new THREE.Matrix4().compose(f.at, f.q, new THREE.Vector3(1, 1, 1)), size }
+    }
+    if (selected.length === 1) {
+      const d = descs.find(x => x.id === selected[0]), spec = d && mirrorSpec(d), o = objects.get(selected[0])
+      if (!spec || !o) return null
+      const F = frameOf(spec), Fi = F.clone().invert(), box = new THREE.Box3().setFromObject(o), half = new THREE.Vector3(20, 20, 20)
+      for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+        const q = new THREE.Vector3(x, y, z).applyMatrix4(Fi); half.max(new THREE.Vector3(Math.abs(q.x), Math.abs(q.y), Math.abs(q.z)))
+      }
+      return { sym: spec, frame: F, size: half.multiplyScalar(2.3) }
+    }
+    return null
+  }
+  const PLANE_TURN = { x: new THREE.Euler(0, Math.PI / 2, 0), y: new THREE.Euler(-Math.PI / 2, 0, 0), z: new THREE.Euler(0, 0, 0) }
+  function refreshSymPlanes() {
+    const spec = symPlaneSpec()
+    for (const a of ['x', 'y', 'z']) {
+      const { holder, g, label } = planeParts[a]
+      holder.visible = !!(spec && spec.sym[a])
+      if (!holder.visible) continue
+      const w = a === 'x' ? spec.size.z : spec.size.x, h = a === 'y' ? spec.size.z : spec.size.y
+      holder.matrix.copy(spec.frame); holder.matrixWorldNeedsUpdate = true
+      g.rotation.copy(PLANE_TURN[a]); g.children[0].scale.set(w, h, 1); g.children[1].scale.set(w, h, 1)
+      label.position.set(w / 2 + 3, h / 2 + 3, 0)
+      const k = Math.max(4, Math.min(w, h) * 0.06); label.scale.set(k, k, 1)
+    }
   }
 
   // ---- highlighting: the piece under the pointer shows a faint outline (Select, Move, Rotate,
@@ -1207,14 +1295,15 @@ export function mount(ctx) {
     edit?.beforeRender()
     updateMirrors()
     highlight.sync()
+    refreshSymPlanes()
     helpers.visible = outlines.visible = !cameraTools.looking    // (through a camera, its own outline would cross the view)
     if (!cameraTools.renderView()) renderer.render(scene, camera)
   }
 
   // ---- render, copy, send
   async function renderPng(scale = 2) {
-    const showHelpers = [gizmoHelper.visible, helpers.visible, grid.visible, outlines.visible]
-    gizmoHelper.visible = helpers.visible = outlines.visible = false; grid.visible = false
+    const showHelpers = [gizmoHelper.visible, helpers.visible, grid.visible, outlines.visible, symPlanes.visible]
+    gizmoHelper.visible = helpers.visible = outlines.visible = symPlanes.visible = false; grid.visible = false
     const ratio = renderer.getPixelRatio()
     renderer.setPixelRatio(scale)
     renderer.setSize(wrap.clientWidth, wrap.clientHeight, false)
@@ -1224,7 +1313,7 @@ export function mount(ctx) {
     out.width = Math.round(r.w * scale); out.height = Math.round(r.h * scale)
     out.getContext('2d').drawImage(canvas, r.x * scale, r.y * scale, r.w * scale, r.h * scale, 0, 0, out.width, out.height)
     renderer.setPixelRatio(ratio); renderer.setSize(wrap.clientWidth, wrap.clientHeight, false)
-    ;[gizmoHelper.visible, helpers.visible, grid.visible, outlines.visible] = showHelpers
+    ;[gizmoHelper.visible, helpers.visible, grid.visible, outlines.visible, symPlanes.visible] = showHelpers
     invalidate()
     return out
   }
@@ -1567,7 +1656,19 @@ export function mount(ctx) {
       num('Fabric repeat', 'prop-texscale', d.material.texScale, 0.5, v => { d.material.texScale = Math.max(0.1, v); rebuildOne(d.id); commit() })
       row('<button id="prop-remove-texture" class="text">Remove fabric image</button>').addEventListener('click', () => { d.material.texture = null; rebuildOne(d.id); commit() })
     }
-    check('Mirror X', 'prop-mirror', d.mirror, v => { d.mirror = v; rebuildOne(d.id); commit() })
+    {   // Mirror on X, Y, Z: live mirror images of the piece (a faint plane shows each mirror)
+      const el = row('<div class="prop mirrorrow"><span title="Live mirror images of this piece">Mirror</span></div>')
+      const was = d.mirror === true ? { x: true } : d.mirror || {}, on = { x: !!was.x, y: !!was.y, z: !!was.z }
+      symToggles(html => { el.insertAdjacentHTML('beforeend', html); return el.lastElementChild }, on, 'prop-mirror', () => {
+        if (!on.x && !on.y && !on.z) d.mirror = false
+        else {
+          d.mirror = { at: was.at && d.mirror !== true ? was.at : defaultMirrorAt(d) }
+          if (was.frame) d.mirror.frame = was.frame
+          for (const a of ['x', 'y', 'z']) if (on[a]) d.mirror[a] = true
+        }
+        rebuildOne(d.id); commit()
+      }, null)
+    }
     if (d.type === 'dressform') {
       for (const [k, label] of [['bust', 'Bust cm'], ['waist', 'Waist cm'], ['hip', 'Hip cm'], ['height', 'Torso height cm']]) {
         num(label, `prop-${k}`, d.params[k], 1, v => { d.params[k] = Math.max(20, Math.min(200, v)); rebuildOne(d.id); commit() })
@@ -1702,6 +1803,7 @@ export function mount(ctx) {
   let sculptedOnce = false
   const sculpting = () => !!edit?.active && edit.tab === 'sculpt'
   function sculptTool() {
+    draw.stop()                          // (Draw's chip and any line in progress)
     if (sculpting()) { edit.leave(); renderTools(); return }
     if (edit.active) { edit.enterTab('sculpt'); renderTools(); return }
     let d = selected.length === 1 && descs.find(x => x.id === selected[0])
@@ -1908,7 +2010,7 @@ export function mount(ctx) {
     setCamera: cam => { camera = cam; controls.object = cam; gizmo.camera = cam; refreshNavigation() },
     setTool: id => setTool(id), setBusy: b => { busy = b }, eyeHeight: () => settings.eyeHeight || 165,
     showHelpers: on => {
-      gizmoHelper.visible = helpers.visible = outlines.visible = on
+      gizmoHelper.visible = helpers.visible = outlines.visible = symPlanes.visible = on
       grid.visible = on && settings.ground && !setBuilt
       for (const d of descs) if (d.type === 'camera') { const o = objects.get(d.id); if (o) o.visible = on && !d.hidden && cameraTools.looking !== d.id }
     },
@@ -1928,6 +2030,13 @@ export function mount(ctx) {
   })
 
   // ---- the Draw tool (draw3d.js)
+  // Where Draw's mirrors cross: the selected piece's middle, turned with it; else the middle of the
+  // view (the drawing plane's centre), square to the room. (Strokes on a piece use that piece.)
+  function drawFrame() {
+    const one = selected.length === 1 && objects.get(selected[0]), d = one && descs.find(x => x.id === selected[0])
+    if (one && solid(d)) { const part = mainPart(one); part.updateMatrixWorld(true); return { at: new THREE.Box3().setFromObject(part).getCenter(new THREE.Vector3()), q: part.getWorldQuaternion(new THREE.Quaternion()) } }
+    return { at: controls.target.clone(), q: new THREE.Quaternion() }
+  }
   const draw = createDrawTool({
     canvas, wrap, scene, invalidate, say: ctx.say, steady: ctx.steady, joinLines: ctx.joinLines,
     camera: () => camera, viewName: () => viewName, target: () => controls.target.clone(),
@@ -1938,7 +2047,7 @@ export function mount(ctx) {
       const one = selected.length === 1 && objects.get(selected[0])
       return one ? new THREE.Box3().setFromObject(one).getCenter(new THREE.Vector3()) : controls.target.clone()
     },
-    descs: () => descs, addDrawn, rebuildOne, commit, refreshOptions: () => renderOptions(),
+    descs: () => descs, addDrawn, rebuildOne, commit, refreshOptions: () => { renderOptions(); invalidate() }, symFrame: drawFrame,
     clickSelect, objectOf: id => objects.get(id), peek,
     rename: (old, base) => /^(Inflate|Extrude|Revolve) \d+$/.test(old) ? nameFor(base) : old,
   })
@@ -1957,7 +2066,9 @@ export function mount(ctx) {
   // For automated checks.
   window.drampt3d = { descs: () => descs, settings: () => settings, objects, select, selected: () => selected.slice(), setTool, setView, addPrimitive, addDressForm,
     addFromDrawing, addLight, draw: () => draw, tool: () => tool, THREE, addLoft, undo, redo, frame, toGlb, renderer, scene, camera: () => camera, gizmo,
-    edit: () => edit, cameraTools: () => cameraTools, highlight: () => highlight, piecesIn, cut, paste, copySelection, clip: () => clip, peeking: () => !!peeking, addCamera, addModel, exportFile, importFile, relief, groupSelected, rebuildAll, commit, isolate: id => isolate(descs.find(d => d.id === id)), moveToFolder }
+    edit: () => edit, cameraTools: () => cameraTools, highlight: () => highlight,
+    mirrorCentres: id => { updateMirrors(); return (mirrors.get(id)?.copies || []).map(c => { c.updateMatrixWorld(true); return new THREE.Box3().setFromObject(c).getCenter(new THREE.Vector3()).toArray().map(round1) }) },
+    symPlanesShown: () => { refreshSymPlanes(); return ['x', 'y', 'z'].filter(a => planeParts[a].holder.visible) }, piecesIn, cut, paste, copySelection, clip: () => clip, peeking: () => !!peeking, addCamera, addModel, exportFile, importFile, relief, groupSelected, rebuildAll, commit, isolate: id => isolate(descs.find(d => d.id === id)), moveToFolder }
 
   return { show, hide, resize, renderTools, renderOptions, keydown, keyup, setColor, pasteImage, toPngBlob, toSvg, toGlb, hasContent, placeFrame,
     cleanse, bringBackCleansed, hasCleansed, get cleansing() { return cleansing }, undo, redo,

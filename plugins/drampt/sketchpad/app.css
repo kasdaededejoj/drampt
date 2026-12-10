@@ -472,3 +472,16 @@ body.touch #tool-brush { touch-action: none; }     /* (hold it for the wheel: no
 #historyDial .hand { fill: #fff; }
 #historyDial b { position: relative; font-size: 26px; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; }
 #historyDial span { position: absolute; top: calc(100% + 8px); white-space: nowrap; background: rgba(30,30,30,.9); color: #eee; padding: 4px 9px; border-radius: 4px; font-size: 12px; }
+/* Symmetry on X, Y, Z: each axis in its colour (the move handles' colours) */
+.symseg { align-items: center; }
+.symseg .symlabel { color: var(--dim); padding: 0 8px; align-self: center; }
+.symseg .symlabel + button { border-left: 1px solid var(--line); }
+.seg button.axisbtn { font-weight: 700; min-width: 30px; }
+.seg button.axisbtn[data-a="x"] { color: #e5484d; }
+.seg button.axisbtn[data-a="y"] { color: #3fb950; }
+.seg button.axisbtn[data-a="z"] { color: #4f9bff; }
+.seg button.axisbtn[aria-pressed="true"][data-a="x"] { background: rgba(229,72,77,.2); box-shadow: inset 0 -2px 0 #e5484d; }
+.seg button.axisbtn[aria-pressed="true"][data-a="y"] { background: rgba(63,185,80,.2); box-shadow: inset 0 -2px 0 #3fb950; }
+.seg button.axisbtn[aria-pressed="true"][data-a="z"] { background: rgba(59,140,246,.24); box-shadow: inset 0 -2px 0 #4f9bff; }
+.seg button.axisbtn[aria-pressed="false"] { opacity: .55; }
+#properties .mirrorrow .symseg { margin: 0; }

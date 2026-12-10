@@ -1,6 +1,6 @@
 # Plan: Select all and Cleanse keys, the History dial, X Y Z symmetry, following symmetry (1.1.5 to 1.1.7)
 
-Status: **approved, every recommendation taken, all three readings of following symmetry wanted** (2026-12-10; Adam: "all works", then, after the symmetry visualiser: "yeah, that is what I meant"). **1.1.5 is built.** 1.1.6, then 1.1.7, next. Asked for by Adam (after trying 1.1.4):
+Status: **approved, every recommendation taken, all three readings of following symmetry wanted** (2026-12-10; Adam: "all works", then, after the symmetry visualiser: "yeah, that is what I meant"). **1.1.5 and 1.1.6 are built.** 1.1.7 next. Asked for by Adam (after trying 1.1.4):
 
 > both: add cleanse feature: ctrl + a, and del, and shift + c. For symmetry, can we do a "following" symmetry? Let's say I wanna draw a tree, but I only draw it like it's pointing upwards. I wanna be able to draw symmetry of objects in all angles. Interpret this first, before we move.
 > 3d: right click function is used for aerial turnaround, add that for ctrl + z, but in circular / reverse circular. Symmetry: it's quite weird? Can we do symmetry on x y z, instead of just x.

@@ -502,3 +502,31 @@ export function loftGeometry(sections, scaleCm = 10, gap = 20) {
   autoSmoothNormals(geo, 60)
   return geo
 }
+
+// ---- symmetry on X, Y and Z ----------------------------------------------------------------
+// The mirror images an axis set makes, each as [sx, sy, sz] (−1 flips that axis), not counting
+// the original: X and Z on gives [−1, 1, 1], [1, 1, −1] and [−1, 1, −1].
+export function flipsOf(sym) {
+  const axes = ['x', 'y', 'z'].filter(a => sym && sym[a]), out = []
+  for (let k = 1; k < 1 << axes.length; k++) {
+    const f = [1, 1, 1]
+    axes.forEach((a, i) => { if (k & (1 << i)) f['xyz'.indexOf(a)] = -1 })
+    out.push(f)
+  }
+  return out
+}
+export const SYM_COLORS = { x: '#e5484d', y: '#3fb950', z: '#3b8cf6' }
+export const SYM_TITLES = { x: 'X: left and right', y: 'Y: top and bottom', z: 'Z: front and back' }
+// The X · Y · Z toggles, in each axis's colour (the colours of the move handles). `onChange` runs
+// after a toggle. Ids are `${prefix}-sym-x` and so on.
+export function symToggles(add, sym, prefix, onChange, label = 'Symmetry') {
+  const g = add(`<div class="seg symseg" role="group" aria-label="${label || 'Mirror'}" title="Mirror on X (left and right), Y (top and bottom) and Z (front and back)">${label ? `<span class="symlabel">${label}</span>` : ''}</div>`)
+  for (const a of ['x', 'y', 'z']) {
+    const b = document.createElement('button')
+    b.className = 'axisbtn'; b.dataset.a = a; b.id = `${prefix}-sym-${a}`; b.textContent = a.toUpperCase(); b.title = SYM_TITLES[a]
+    b.setAttribute('aria-pressed', String(!!sym[a]))
+    b.addEventListener('click', () => { sym[a] = !sym[a]; onChange() })
+    g.appendChild(b)
+  }
+  return g
+}

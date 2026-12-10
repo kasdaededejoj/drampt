@@ -534,6 +534,12 @@ export function createReliefManager(renderer) {
   }
 
   return { sync, apply, beginStroke, stamp, show, endStroke, wrap, clearLayer, canvasOf, canvasTexture, surface: id => surfaces.get(id),
+    // A stamp's fixed angle on the side facing `n`, as a direction in the piece (for its mirror images).
+    angleToDir(n, angle) {
+      const side = SIDES[sideOf(n.x, n.y, n.z)], d = [0, 0, 0]
+      d[side.u[0]] += Math.cos(angle) * side.u[1]; d[side.v[0]] += Math.sin(angle) * side.v[1]
+      return d
+    },
     forget: id => { const s = surfaces.get(id); if (s) { s.nTex.dispose(); s.cTex.dispose(); surfaces.delete(id) } } }
 }
 

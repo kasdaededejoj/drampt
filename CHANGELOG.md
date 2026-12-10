@@ -5,6 +5,14 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-10
 
 ### Added
+- [Claude] drampt 1.1.6, **3D symmetry on X, Y and Z** (asked for by Adam: "can we do symmetry on x y z, instead of just x"):
+  - **X · Y · Z toggles everywhere symmetry was X only:** Mirror in Properties, Draw, and Edit mode's Points, Sculpt and Relief. X is left and right, Y top and bottom, Z front and back. Two axes make 4 in all, three make 8. Each letter is in its axis's colour (X red, Y green, Z blue, as the move handles).
+  - **You can see the mirrors:** a faint plane in each axis's colour shows where each one sits, in Edit mode, while Draw is on, and on a selected piece that has Mirror on. They're left out of renders and exports.
+  - **Mirror (Properties)** makes live mirror images that share the piece's shape (edits show on every side) and export with it. X and Z mirror across the middle of the scene, as Mirror X did; Y mirrors across the middle height of the other pieces (a dress form's torso). Scenes saved with Mirror X open as before.
+  - **Draw** mirrors across the middle of the piece you draw on, in that piece's own directions, so a turned piece mirrors along itself. On a drawing plane it mirrors across the selected piece, or the middle of the view. Every drawn piece's mirror images are now live, as Mirror is. Before, a piece drawn away from the centre line got a separate mirrored copy. An axis the piece is drawn across, or lies on, adds nothing.
+  - **Edit mode:** Points, Sculpt and Relief share one set of toggles, in the piece's own directions. Sculpt and Relief paint at every mirror image. A relief stamp mirrored an odd number of times is turned over, as in a real mirror.
+  - Fixed: switching to Sculpt (B) from Draw left Draw's chip open.
+  - Test `tools/e2e/sym-3d.js` (23 checks). `draw-3d.js` now expects live mirror images.
 - [Claude] drampt 1.1.5, **Select all, Cleanse keys and the History dial**, in 2D and 3D (asked for by Adam; plan approved: "all works"):
   - **Ctrl/Cmd+A selects everything.** In 2D that's every stroke, shape and picture on visible, unlocked layers, picked with Move (Live Turn copies follow their original, so they're left out). In 3D it's every piece; lights, cameras and the set stay out. In Edit mode it still selects all points.
   - **Delete after Select all is a Cleanse:** the same sweep, one undo, and ⋯ → Bring back. It wipes what was selected, so hidden and locked layers or pieces stay. Deleting only some things is an instant delete, as before.

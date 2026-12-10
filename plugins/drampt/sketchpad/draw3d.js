@@ -13,15 +13,16 @@
 // the selected piece (or the middle of the scene) facing you, or the view's own plane in
 // Front, Back, Left, Right and Top. Shift keeps the last plane, so you can orbit and draw a
 // second outline across the first. The stroke is smoothed like a 2D brush stroke (steady(),
-// in screen pixels). X symmetry gives a piece that sits to one side a Mirror X twin.
+// in screen pixels). Symmetry (X, Y, Z) gives a piece its mirror images: live reflections across
+// planes through the piece drawn on (turned with it), or the selected piece, or the middle of the view.
 //
 // Forms keep their outline in plane coordinates (`source`, in the sheet's pixels, 10 px = 1 cm)
 // plus the plane (`drawn`), so Edit → Curves reshapes them and the chip switches the form.
 
 import * as THREE from 'three'
-import { simplify } from './shape3d.js'
+import { simplify, flipsOf, symToggles } from './shape3d.js'
 
-export const DRAW_DEFAULTS = { form: 'inflate', size: 1.2, thickness: 0.6, smoothing: 50, pressure: true, symmetry: true, peek: true }
+export const DRAW_DEFAULTS = { form: 'inflate', size: 1.2, thickness: 0.6, smoothing: 50, pressure: true, sym: { x: true, y: false, z: false }, peek: true }
 const KEY = 'drampt.draw3d.v1'
 const CLOSE_PX = 24           // a stroke ending this near its start is an outline (or 12% of its size, if more)
 const JOIN_PX = 24            // a stroke starting this near the open end of the last line carries it on (touch: 34)
@@ -150,6 +151,8 @@ export function createDrawTool(api) {
   const { canvas, wrap, steady, joinLines } = api   // steady(), joinLines(): from brushes.js, passed in by app.js
   const opt = { ...DRAW_DEFAULTS }
   try { Object.assign(opt, JSON.parse(localStorage.getItem(KEY) || '{}')) } catch (_) { /* first visit */ }
+  if (typeof opt.symmetry === 'boolean') { opt.sym = { x: opt.symmetry, y: false, z: false }; delete opt.symmetry }   // (saved before 1.1.6)
+  opt.sym = { x: !!opt.sym?.x, y: !!opt.sym?.y, z: !!opt.sym?.z }
   const remember = () => { try { localStorage.setItem(KEY, JSON.stringify(opt)) } catch (_) { /* storage blocked */ } }
 
   const raycaster = new THREE.Raycaster()
@@ -161,9 +164,9 @@ export function createDrawTool(api) {
   const NS = 'http://www.w3.org/2000/svg'
   const svg = document.createElementNS(NS, 'svg')
   svg.id = 'draw3dLine'
-  svg.innerHTML = '<polyline class="main"/><polyline class="twin"/>'
+  svg.innerHTML = '<polyline class="main"/>' + '<polyline class="twin"/>'.repeat(7)
   wrap.appendChild(svg)
-  const [lineMain, lineTwin] = svg.children
+  const [lineMain, ...lineTwins] = svg.children
 
   // The drawing plane's grid, shown while a stroke is on a plane.
   const grid = new THREE.GridHelper(200, 20, 0x3b8cf6, 0x9ec4fa)
@@ -288,10 +291,10 @@ export function createDrawTool(api) {
     } else {
       const on = surfaceAt(xy.x, xy.y)
       stroke.mode = on ? 'surface' : 'plane'
-      if (on) stroke.obj = on.obj
+      if (on) { stroke.obj = on.obj; stroke.part = on.hit.object }
       else { stroke.P = ev.shiftKey && lastPlane ? lastPlane : makePlane(); lastPlane = stroke.P; showGrid(stroke.P) }
     }
-    stroke.cx = mirrorLine(stroke)
+    stroke.frame = symFrame(stroke)
     addPoint(ev)
   }, { capture: true })
 
@@ -325,15 +328,12 @@ export function createDrawTool(api) {
     const s = steady(stroke.pts, opt.smoothing)
     lineMain.setAttribute('points', s.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '))
     lineMain.style.strokeWidth = stroke.pts.length ? 2 : 0
-    const ws = stroke.pts.filter(p => p.w), cx = stroke.cx
-    const oneSide = ws.length && (ws.every(p => p.w.x > cx + 0.5) || ws.every(p => p.w.x < cx - 0.5))
-    if (opt.symmetry && oneSide) {
-      const cam = api.camera(), r = canvas.getBoundingClientRect()
-      lineTwin.setAttribute('points', stroke.pts.filter(p => p.w).map(p => {
-        const q = new THREE.Vector3(2 * cx - p.w.x, p.w.y, p.w.z).project(cam)
-        return `${((q.x + 1) / 2 * r.width).toFixed(1)},${((1 - q.y) / 2 * r.height).toFixed(1)}`
-      }).join(' '))
-    } else lineTwin.setAttribute('points', '')
+    const ws = stroke.pts.filter(p => p.w).map(p => p.w), spec = ws.length ? mirrorFor(stroke, ws) : null
+    const mats = spec ? mirrorMats(spec) : [], cam = api.camera(), r = canvas.getBoundingClientRect(), q = new THREE.Vector3()
+    lineTwins.forEach((line, k) => line.setAttribute('points', k >= mats.length ? '' : ws.map(w => {
+      q.copy(w).applyMatrix4(mats[k]).project(cam)
+      return `${((q.x + 1) / 2 * r.width).toFixed(1)},${((1 - q.y) / 2 * r.height).toFixed(1)}`
+    }).join(' ')))
   }
 
   canvas.addEventListener('pointermove', ev => {
@@ -364,7 +364,7 @@ export function createDrawTool(api) {
   canvas.addEventListener('pointerup', end, { capture: true })
   canvas.addEventListener('pointercancel', end, { capture: true })
 
-  function clearLine() { lineMain.setAttribute('points', ''); lineTwin.setAttribute('points', ''); grid.visible = false; api.invalidate() }
+  function clearLine() { lineMain.setAttribute('points', ''); for (const l of lineTwins) l.setAttribute('points', ''); grid.visible = false; api.invalidate() }
   function cancel() { if (!stroke) return false; stroke = null; clearLine(); api.say('Stroke cancelled.'); return true }
 
   // A click or tap with Draw on selects the piece under it (Shift adds), as the Select tool does.
@@ -425,7 +425,7 @@ export function createDrawTool(api) {
   // A closed outline in space. `join`: the lines it was drawn as ({ ids, lines }), which it replaces.
   function formFrom(s, world, at, join = null) {
     const desc = formDesc(s.P, world); if (!desc) return
-    const list = addWithTwin(desc, s, world.map(w => w.x), cx => mirroredDrawnForm(desc, cx), join?.ids)
+    const list = addWithTwin(desc, s, world, join?.ids)
     openChip(list, at, join?.lines)
     api.say(`${FORMED[desc.type]} your outline${join ? ` (${join.ids.length > 1 ? 'its strokes joined' : 'joined'})` : ''}. Switch the form in the chip or Properties; double-click it to edit the outline.`)
   }
@@ -447,7 +447,7 @@ export function createDrawTool(api) {
     const replace = [...ds.map(d => d.id), ...twins.map(d => d.id)]
     const lines = replace.map(id => clone(all.find(d => d.id === id)))
     let list
-    if (ds.some(d => d.mirror)) list = api.addDrawn([desc], true, replace)
+    if (ds.some(d => d.mirror)) list = api.addDrawn([desc], ds.find(d => d.mirror).mirror, replace)
     else if (twins.length) {
       const one = ds.find(d => d.pair === twins[0].pair), cx = (one.position[0] + twins[0].position[0]) / 2
       const twin = mirroredDrawnForm(desc, cx)
@@ -497,20 +497,36 @@ export function createDrawTool(api) {
     if (chip?.id === id) openChip(chip.list, null, chip.lines)
   }
 
-  // X symmetry mirrors across the middle of what you drew on: the piece's centre, or the drawing
-  // plane's (the selected piece, or the middle of the scene). Across the scene's centre line it's
-  // a live Mirror X twin; elsewhere a mirrored copy. A piece drawn across the middle has no twin.
-  function mirrorLine(s) { return s.mode === 'surface' ? new THREE.Box3().setFromObject(s.obj).getCenter(new THREE.Vector3()).x : s.P.o.x }
-  // Returns the pieces added. `replace`: pieces they take the place of (in the same step).
-  function addWithTwin(desc, s, xs, twinAt, replace = []) {
-    if (!opt.symmetry) return api.addDrawn([desc], false, replace)
-    const cx = mirrorLine(s)
-    let lo = Infinity, hi = -Infinity; for (const x of xs) { lo = Math.min(lo, x); hi = Math.max(hi, x) }
-    if (lo < cx - 0.5 && hi > cx + 0.5) return api.addDrawn([desc], false, replace)
-    if (Math.abs(cx) < 0.5) return api.addDrawn([desc], true, replace)
-    const twin = twinAt(cx)
-    desc.pair = twin.pair = pairKey()       // (so a form made from these lines, or its form switched, takes its twin along)
-    return api.addDrawn([desc, twin], false, replace)
+  // Symmetry mirrors across planes through the middle of what you drew on, in its own directions
+  // (so a turned piece mirrors along itself), or, on a drawing plane, through the selected piece
+  // or the middle of the view. Each mirror image is a live reflection of the piece (its `mirror`).
+  // An axis whose mirror the piece already straddles (drawn across the middle), or lies on, adds nothing.
+  function symFrame(s) {
+    if (s.mode !== 'surface') return api.symFrame()
+    const part = s.part || s.obj        // the part drawn on (a dress form's torso, not its stand)
+    part.updateMatrixWorld(true)
+    return { at: new THREE.Box3().setFromObject(part).getCenter(new THREE.Vector3()), q: part.getWorldQuaternion(new THREE.Quaternion()) }
+  }
+  function mirrorFor(s, pts) {
+    const axes = ['x', 'y', 'z'].filter(a => opt.sym[a]); if (!axes.length || !pts.length) return null
+    const { at, q } = s.frame || symFrame(s), qi = q.clone().invert(), v = new THREE.Vector3()
+    const lo = { x: Infinity, y: Infinity, z: Infinity }, hi = { x: -Infinity, y: -Infinity, z: -Infinity }
+    for (const p of pts) { v.copy(p).sub(at).applyQuaternion(qi); for (const a of axes) { lo[a] = Math.min(lo[a], v[a]); hi[a] = Math.max(hi[a], v[a]) } }
+    const keep = axes.filter(a => (lo[a] >= -0.5 && hi[a] > 0.5) || (hi[a] <= 0.5 && lo[a] < -0.5))   // to one side, not across or on it
+    if (!keep.length) return null
+    const spec = { at: at.toArray().map(r2) }
+    for (const a of keep) spec[a] = true
+    if (Math.abs(Math.abs(q.w) - 1) > 1e-5) spec.frame = q.toArray().map(c => Math.round(c * 1e6) / 1e6)
+    return spec
+  }
+  function mirrorMats(spec) {
+    const F = new THREE.Matrix4().compose(new THREE.Vector3(...spec.at), spec.frame ? new THREE.Quaternion(...spec.frame) : new THREE.Quaternion(), new THREE.Vector3(1, 1, 1))
+    const Fi = F.clone().invert()
+    return flipsOf(spec).map(f => F.clone().multiply(new THREE.Matrix4().makeScale(...f)).multiply(Fi))
+  }
+  // Returns the pieces added. `pts`: the piece's points in the scene. `replace`: pieces it takes the place of (in the same step).
+  function addWithTwin(desc, s, pts, replace = []) {
+    return api.addDrawn([desc], mirrorFor(s, pts) || false, replace)
   }
 
   // A closed outline on a piece: a panel on its surface.
@@ -590,11 +606,7 @@ export function createDrawTool(api) {
     const panel = (pos, idx, at) => ({ type: 'panel', mesh: { pos: b64(pos), idx: b64(new Uint32Array(idx)) }, position: at.map(r2),
       rotation: [0, 0, 0], scale: [1, 1, 1], on: s.obj.userData.id })
     const desc = panel(pos, idx, centre.toArray())
-    const list = addWithTwin(desc, s, used.map(j => hits[j].p.x), cx => {           // mirrored: x flipped, each triangle turned the other way
-      const mpos = pos.slice(); for (let i = 0; i < mpos.length; i += 3) mpos[i] = -mpos[i]
-      const midx = []; for (let t = 0; t < idx.length; t += 3) midx.push(idx[t], idx[t + 2], idx[t + 1])
-      return panel(mpos, midx, [2 * cx - centre.x, centre.y, centre.z])
-    }, join?.ids)
+    const list = addWithTwin(desc, s, used.map(j => hits[j].p), join?.ids)
     if (join) openChip(list, pts.at(-1), join.lines)
     api.say(`A panel on the piece${join ? ', from your strokes' : ''}. Change its finish and colour in Properties; double-click it to sculpt or add relief.`)
   }
@@ -616,8 +628,7 @@ export function createDrawTool(api) {
     const centre = new THREE.Vector3(); for (const p of out) centre.add(p.w); centre.divideScalar(out.length)
     const desc = { type: 'tube', tube: { pts: out.map(p => p.w.clone().sub(centre).toArray().map(r2)), r: out.map(p => r2(p.r)) },
       position: centre.toArray().map(r2), rotation: [0, 0, 0], scale: [1, 1, 1] }
-    const list = addWithTwin(desc, s, out.map(p => p.w.x), cx => ({ ...desc, position: [r2(2 * cx - centre.x), desc.position[1], desc.position[2]],
-      tube: { pts: desc.tube.pts.map(([x, y, z]) => [-x, y, z]), r: desc.tube.r } }))
+    const list = addWithTwin(desc, s, out.map(p => p.w))
     api.say(`A tube ${opt.size} cm wide. Start the next stroke at its end to carry the line on: back at the start, it becomes a form.`)
     return { list, w: out.map(p => p.w) }
   }
@@ -728,7 +739,7 @@ export function createDrawTool(api) {
     const toggle = (id, label, key, title) => add(`<button id="${id}" class="text" aria-pressed="${opt[key]}" title="${title}">${label}</button>`)
       .addEventListener('click', () => { opt[key] = !opt[key]; remember(); api.refreshOptions() })
     toggle('draw3d-pressure', 'Pressure', 'pressure', 'Tubes are thinner where the pen presses lightly')
-    toggle('draw3d-symmetry', 'X symmetry', 'symmetry', 'A piece drawn to one side gets a mirrored twin (Mirror X)')
+    symToggles(add, opt.sym, 'draw3d', () => { remember(); api.refreshOptions() })
     toggle('draw3d-peek', 'Show depth', 'peek', 'After a form or panel is made, the view turns a little and back, so you see it is 3D')
   }
 
