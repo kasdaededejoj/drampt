@@ -4,6 +4,15 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 
 ## 2026-12-10
 
+### Added
+- [Claude] drampt 1.1.4, **3D: highlighting, Cut and Paste, a Sculpt tool, and drawn forms that show their depth** (asked for by Adam):
+  - **Highlighting:** a selected piece gets a solid outline in the accent colour instead of a box. The piece under the pointer gets a faint outline (with Select, Move, Rotate, Scale, for a mouse or a pen held above the screen). With **Select, drag on empty space** to draw a box: the pieces it touches light up, and letting go selects them (Shift adds). Lights, cameras and flat planes keep a box. New `sketchpad/highlight3d.js` (added to the server's file list).
+  - **Cut, Copy, Paste, Delete:** **Ctrl/Cmd+X** cuts the selected pieces and **Ctrl/Cmd+V** pastes them back where they were. **Ctrl/Cmd+C** (which opens the Copy list) also remembers them, so Ctrl/Cmd+V pastes a copy 20 cm along. **Delete** or Backspace removes them, as before. The Outliner gains **Cut** and **Paste** buttons for the iPad. A picture on the clipboard still becomes fabric on the selected piece.
+  - **Sculpt tool (B), in the tool column under Draw:** sculpt the selected piece with the pen, like clay (Edit mode's Sculpt tab, one tap away). With nothing selected it starts a ball of clay. The first time, it picks the **Draw** brush, which builds up where the pen goes. Pressing harder pushes more; B again, ✓ Done or any other tool stops.
+  - **Draw: Show depth** (on by default): after a closed outline becomes a form or panel, the view turns 30° round it and back, so a form drawn facing you shows it's 3D. Any touch, click, key or scroll ends the turn at once. It's a toggle in Draw's options.
+  - The floor no longer hides the bottom of a piece's outline.
+  - Test `tools/e2e/3d-select.js` (26 checks). `draw-3d.js` turns Show depth off, since it measures the view right after drawing.
+
 ### Improved
 - [Claude] drampt 1.1.3, **3D: zoom by clicking, and Copy as a 3D file** (asked for by Adam):
   - **Z zooms by clicking, not hovering:** hold Z with any tool and click to zoom in a step, Alt-click to zoom out, or drag up and down. Moving the mouse alone no longer zooms. A tap of Z still picks the Zoom tool, which now does the same without holding Z. (2D is unchanged.)

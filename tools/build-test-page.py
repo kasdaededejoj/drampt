@@ -188,7 +188,7 @@ parts = [link("core", read("vendor/three-0.186.1/three.core.js"), {}),
 for a in addons:
     parts.append(link(a, read(f"vendor/three-0.186.1/addons/{a}"), to_three))
 local = {"./shape3d.js": "shape3d", "./editmode3d.js": "editmode3d", "./relief3d.js": "relief3d",
-         "./sets3d.js": "sets3d", "./camera3d.js": "camera3d", "./mp4.js": "mp4", "./draw3d.js": "draw3d"}
+         "./sets3d.js": "sets3d", "./camera3d.js": "camera3d", "./mp4.js": "mp4", "./draw3d.js": "draw3d", "./highlight3d.js": "highlight3d"}
 to_addons = {f"three/addons/{a}": a for a in addons}
 to_fflate = {**to_three, "three/addons/libs/fflate.module.js": "libs/fflate.module.js"}
 parts.append(link("shape3d", read("shape3d.js"), to_three))
@@ -198,6 +198,7 @@ parts.append(link("mp4", read("mp4.js"), {}))
 parts.append(link("sets3d", read("sets3d.js"), {**to_three, **to_addons}))
 parts.append(link("camera3d", read("camera3d.js"), {**to_three, **to_addons, **local}))
 parts.append(link("draw3d", read("draw3d.js"), {**to_three, **local}))
+parts.append(link("highlight3d", read("highlight3d.js"), to_three))
 parts.append(link("studio3d", read("studio3d.js"), {**to_three, **local, **{f"three/addons/{a}": a for a in addons}}))
 studio3d_bundle = "window.drampt3dModule = (() => {\nconst __m = {};\n" + "".join(parts) + "return __m['studio3d'];\n})();"
 # A literal </script> inside the code would end the inline script early.

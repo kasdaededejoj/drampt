@@ -21,7 +21,7 @@
 import * as THREE from 'three'
 import { simplify } from './shape3d.js'
 
-export const DRAW_DEFAULTS = { form: 'inflate', size: 1.2, thickness: 0.6, smoothing: 50, pressure: true, symmetry: true }
+export const DRAW_DEFAULTS = { form: 'inflate', size: 1.2, thickness: 0.6, smoothing: 50, pressure: true, symmetry: true, peek: true }
 const KEY = 'drampt.draw3d.v1'
 const CLOSE_PX = 24           // a stroke ending this near its start is an outline (or 12% of its size, if more)
 const JOIN_PX = 24            // a stroke starting this near the open end of the last line carries it on (touch: 34)
@@ -352,7 +352,14 @@ export function createDrawTool(api) {
     if (ev.type === 'pointercancel') return
     const p0 = s.pts[0]
     if (p0 && !s.pts.some(p => Math.hypot(p.x - p0.x, p.y - p0.y) > 5)) { tapped(ev); return }   // a click, not a stroke
+    const before = new Set(api.descs().map(d => d.id))
     finish(s)
+    // Show depth: a new form or panel (not a line, which may go on) turns the view a little and back.
+    const fresh = api.descs().find(d => !before.has(d.id) && d.type !== 'tube')
+    if (opt.peek && fresh) {
+      const o = api.objectOf(fresh.id)
+      api.peek?.(o && new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()))
+    }
   }
   canvas.addEventListener('pointerup', end, { capture: true })
   canvas.addEventListener('pointercancel', end, { capture: true })
@@ -722,6 +729,7 @@ export function createDrawTool(api) {
       .addEventListener('click', () => { opt[key] = !opt[key]; remember(); api.refreshOptions() })
     toggle('draw3d-pressure', 'Pressure', 'pressure', 'Tubes are thinner where the pen presses lightly')
     toggle('draw3d-symmetry', 'X symmetry', 'symmetry', 'A piece drawn to one side gets a mirrored twin (Mirror X)')
+    toggle('draw3d-peek', 'Show depth', 'peek', 'After a form or panel is made, the view turns a little and back, so you see it is 3D')
   }
 
   function keydown(ev) {

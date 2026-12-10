@@ -1688,7 +1688,7 @@ document.addEventListener('keydown', ev => {
   }
   if (copy3dKey(ev)) return
   if (is3d) {
-    if (mod && key === 'c') { ev.preventDefault(); ev.shiftKey ? copySvg() : openCopy3d(); return }
+    if (mod && key === 'c') { ev.preventDefault(); if (ev.shiftKey) copySvg(); else { studio.copySelection(); openCopy3d() } return }
     studio.keydown(ev)
     return
   }
@@ -1880,7 +1880,12 @@ document.addEventListener('paste', ev => {
   const data = ev.clipboardData; if (!data) return
   const item = [...data.items].find(i => i.kind === 'file' && i.type.startsWith('image/'))
   const text = data.getData('text/plain')
-  if (is3d) { if (item && !typing()) { ev.preventDefault(); studio.pasteImage(item.getAsFile()) } return }
+  if (is3d) {      // a picture becomes fabric on the selected piece; otherwise the pieces copied or cut
+    if (typing()) return
+    ev.preventDefault()
+    if (item) { studio.pasteCancel(); studio.pasteImage(item.getAsFile()) } else studio.paste()
+    return
+  }
   if (item) { ev.preventDefault(); place(() => placeFile(item.getAsFile())); return }
   if (typing()) return
   if (SVG_TEXT.test(text)) { ev.preventDefault(); place(() => placeSvg(text)) }
@@ -2005,7 +2010,7 @@ function openCopy3d() {
     b.addEventListener('click', () => copy3dAs(fmt))
     m.appendChild(b)
   })
-  m.insertAdjacentHTML('beforeend', '<span class="menunote">3D files are saved in drampt-sketches and their path is copied: paste it into File › Import in Blender, or into the chat.</span>')
+  m.insertAdjacentHTML('beforeend', '<span class="menunote">3D files are saved in drampt-sketches and their path is copied: paste it into File › Import in Blender, or into the chat. Ctrl/Cmd+V here pastes a copy of the selected pieces.</span>')
   document.body.appendChild(m)
   placeMenu(m, document.body.classList.contains('lite') && $('copyMenuBtn') ? $('copyMenuBtn') : $('send'))
 }
@@ -2018,7 +2023,7 @@ function copy3dKey(ev) {
 }
 document.addEventListener('pointerdown', ev => { if ($('copy3dMenu') && !ev.target.closest('#copy3dMenu, #copyMenuBtn')) closeCopy3d() })
 document.addEventListener('click', ev => {     // in 3D, Lite's Copy ▾ opens the numbered list
-  if (is3d && ev.target.closest?.('#copyMenuBtn')) { ev.stopPropagation(); ev.preventDefault(); openCopy3d() }
+  if (is3d && ev.target.closest?.('#copyMenuBtn')) { ev.stopPropagation(); ev.preventDefault(); studio.copySelection(); openCopy3d() }
 }, { capture: true })
 
 async function copy3dAs(fmt) {

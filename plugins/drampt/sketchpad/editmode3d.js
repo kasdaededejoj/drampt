@@ -93,11 +93,12 @@ export function createEditMode(api) {
   }
 
   // ---- enter / leave
-  function enter(id) {
+  // `tab`: open on this tab (the Sculpt tool opens on Sculpt).
+  function enter(id, tab = null) {
     const d = api.descs().find(x => x.id === id)
     if (!d || ['light', 'folder', 'camera'].includes(d.type) || d.locked) return
     if (ed.active) leave(true)
-    const first = d.relief ? 'relief' : tabsFor(d.type)[0]
+    const first = tab && tabsFor(d.type).includes(tab) ? tab : d.relief ? 'relief' : tabsFor(d.type)[0]
     Object.assign(ed, { active: true, id, tab: first, sel: new Set(), session: null, curveSel: null, working: null })
     d.shape ??= {}
     api.select([id], true)

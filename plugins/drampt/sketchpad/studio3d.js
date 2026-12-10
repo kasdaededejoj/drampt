@@ -26,6 +26,7 @@ import { createReliefManager, METALS, keepOnly, referencedKeys, persist, restore
 import { SETS, MOODS, setDefaults, buildSet } from './sets3d.js'
 import { createCameraTools, cameraBody } from './camera3d.js'
 import { createDrawTool, tubeGeometry } from './draw3d.js'
+import { createHighlighter } from './highlight3d.js'
 
 const STORE_KEY = 'drampt.scene.v1'
 const HISTORY_LIMIT = 50
@@ -67,6 +68,7 @@ const TOOLS = [
   { id: 'rotate', key: 'e', name: 'Rotate', hint: 'Drag a ring to rotate. Hold Ctrl to snap to 15°.' },
   { id: 'scale', key: 'r', name: 'Scale', hint: 'Drag a handle to scale; the centre cube scales evenly. Hold Ctrl to snap to 10 %.' },
   { id: 'draw', key: 'd', name: 'Draw', hint: 'Draw on the view. A closed outline (one stroke, or strokes end to end) becomes a form; on a piece, a panel; an open line, a tube. Click selects (Shift adds); Shift-draw keeps the plane; Alt + right-drag sizes.' },
+  { id: 'sculpt', key: 'b', name: 'Sculpt', hint: 'Sculpt the selected piece with the pen, like clay (with nothing selected, a ball of clay). Press harder to push more; Alt reverses. B or ✓ Done to stop.' },
   { id: 'orbit', key: 'o', name: 'Orbit', hint: 'Drag to orbit around the scene (good on a touchpad).' },
   { id: 'pan', key: null, name: 'Pan', hint: 'Drag to pan. Hold Space with any tool to pan.' },
   { id: 'walk', key: '`', name: 'Walk', hint: 'W/A/S/D to move at eye height (Shift faster); the mouse looks around, or drag. Esc stops. With a camera selected, ＋ Shot keeps the view.' },
@@ -74,6 +76,7 @@ const TOOLS = [
 ]
 
 const ICONS = {
+  sculpt: '<path d="M6.5 20.5c-2-1.8-2.6-5.2-1-8.4C7.3 8.5 11 6.6 14 7.2c2.8.6 4.6 3 4.2 6-.5 3.6-3.6 5.4-6.4 5.8-2.2.3-3.5 1.4-5.3 1.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M15.5 2.8l4.7 4.7-3.6 1.3-2.4-2.4z" fill="currentColor"/>',
   select: '<path d="M5 3l12 8-5.5 1.2L15 19l-2.2 1-3.4-6.6L5 17z" fill="currentColor"/>',
   move: '<path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   rotate: '<path d="M19 12a7 7 0 11-2.1-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M17.5 3v4.5H13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -372,6 +375,7 @@ export function mount(ctx) {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.ShadowMaterial({ opacity: 0.22 }))
   ground.rotation.x = -Math.PI / 2
   ground.receiveShadow = true
+  ground.material.depthWrite = false   // (so a piece's outline shows where it meets the floor)
   scene.add(ground)
   const grid = new THREE.GridHelper(600, 60, 0xb8b6b1, 0xd3d1cc)
   grid.material.transparent = true; grid.material.opacity = 0.6
@@ -381,8 +385,10 @@ export function mount(ctx) {
   scene.add(presetLights)
   const world = new THREE.Group()   // everything the person made
   scene.add(world)
-  const helpers = new THREE.Group()  // selection boxes and light handles' outlines
+  const helpers = new THREE.Group()  // light handles' outlines, the gizmo's companions
   scene.add(helpers)
+  const outlines = new THREE.Group() // highlighting: selected and hovered pieces (highlight3d.js)
+  scene.add(outlines)
 
   // ---- state
   let descs = []                                  // one plain description per object or light
@@ -505,7 +511,7 @@ export function mount(ctx) {
     const m = mirrors.get(id); if (m) { world.remove(m); mirrors.delete(id) }
     const o = build(d); containerFor(id).add(o); objects.set(id, o)
     if (d.mirror && d.type !== 'light') { const mm = build(d); mm.matrixAutoUpdate = false; world.add(mm); mirrors.set(id, mm); syncMirror(id) }
-    if (quiet) { for (const [bid, h] of boxes) { const ob = objects.get(bid); if (ob) h.setFromObject(ob) } } else refreshSelection()
+    if (!quiet) refreshSelection()   // (outlines follow a rebuilt piece by themselves)
     edit?.afterRebuild(id)
     invalidate()
   }
@@ -857,15 +863,15 @@ export function mount(ctx) {
   }
 
   // ---- selection
-  const boxes = new Map()
+  const highlight = createHighlighter({
+    group: outlines, color: ACCENT, objectOf: id => objects.get(id),
+    boxed: id => { const d = descs.find(x => x.id === id); return !d || ['light', 'camera', 'plane'].includes(d.type) },
+    size: () => [wrap.clientWidth, wrap.clientHeight],
+  })
   function refreshSelection() {
     invalidate()
-    helpers.clear(); boxes.clear()
-    if (edit?.active) { gizmo.detach(); refreshPanels(); return }
-    for (const id of selected) {
-      const o = objects.get(id); if (!o) continue
-      const h = new THREE.BoxHelper(o, ACCENT); helpers.add(h); boxes.set(id, h)
-    }
+    if (edit?.active) { highlight.select([]); highlight.hover([]); gizmo.detach(); refreshPanels(); return }
+    highlight.select(selected)
     const one = selected.length === 1 ? objects.get(selected[0]) : null
     const d = one ? descs.find(x => x.id === selected[0]) : null
     if (one && ['move', 'rotate', 'scale'].includes(tool) && !d?.locked) {
@@ -964,9 +970,8 @@ export function mount(ctx) {
     }
     return best
   }
-  // A click on a piece selects it (Shift adds or takes away); on nothing, selects nothing.
-  // Returns the selection. (The Draw tool calls this for a click or tap that doesn't draw.)
-  function clickSelect(ev) {
+  // The piece a click at ev would take: the nearest under the pointer, or a line just beside it.
+  function pieceAt(ev) {
     const r = canvas.getBoundingClientRect()
     raycaster.setFromCamera(new THREE.Vector2((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1), camera)
     const hits = raycaster.intersectObjects([...objects.values()], true)
@@ -976,7 +981,88 @@ export function mount(ctx) {
       const d = o && descs.find(x => x.id === o.userData.id)
       if (d && !d.locked && o.visible) { id = d.id; first = h.distance; break }
     }
-    id = lineNear(ev, first) || id
+    return lineNear(ev, first) || id
+  }
+
+  // ---- highlighting: the piece under the pointer shows a faint outline (Select, Move, Rotate,
+  // Scale; a mouse or a pen held above the screen). With Select, a drag that starts on empty
+  // space draws a box: the pieces it touches light up, and letting go selects them (Shift adds).
+  const hoverable = () => visible && ['select', 'move', 'rotate', 'scale'].includes(tool) && !edit.active &&
+    !spaceHeld && !zoomHold && !cameraTools.looking && !gizmo.dragging && gizmo.axis === null
+  const setHover = ids => { if (highlight.hover(ids)) invalidate() }
+  let hoverEv = null, hoverRaf = 0
+  canvas.addEventListener('pointermove', ev => {
+    if (marquee) return
+    if (ev.buttons || ev.pointerType === 'touch' || !hoverable()) { setHover([]); return }
+    hoverEv = ev
+    hoverRaf ||= requestAnimationFrame(() => { hoverRaf = 0; if (hoverEv && hoverable() && !marquee) setHover([pieceAt(hoverEv)]) })
+  })
+  canvas.addEventListener('pointerleave', () => { hoverEv = null; if (!marquee) setHover([]) })
+
+  let marquee = null
+  const local = ev => { const r = canvas.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top } }
+  canvas.addEventListener('pointerdown', ev => {
+    if (!visible || tool !== 'select' || edit.active || spaceHeld || zoomHold || cameraTools.looking) return
+    if (ev.button !== 0 || ev.pointerType === 'touch' || pieceAt(ev)) return
+    const p = local(ev)
+    marquee = { id: ev.pointerId, x0: p.x, y0: p.y, x1: p.x, y1: p.y, shift: ev.shiftKey, el: null }
+    try { canvas.setPointerCapture(ev.pointerId) } catch (_) { /* synthetic events */ }
+  })
+  canvas.addEventListener('pointermove', ev => {
+    if (!marquee || ev.pointerId !== marquee.id) return
+    const p = local(ev); marquee.x1 = p.x; marquee.y1 = p.y
+    if (!marquee.el && Math.hypot(p.x - marquee.x0, p.y - marquee.y0) < 5) return
+    if (!marquee.el) { marquee.el = document.createElement('div'); marquee.el.id = 'marquee3d'; wrap.appendChild(marquee.el) }
+    const rc = marqueeRect()
+    Object.assign(marquee.el.style, { left: `${rc.x0}px`, top: `${rc.y0}px`, width: `${rc.x1 - rc.x0}px`, height: `${rc.y1 - rc.y0}px` })
+    setHover(piecesIn(rc))
+  })
+  const marqueeEnd = ev => {
+    if (!marquee || ev.pointerId !== marquee.id) return
+    const m = marquee; marquee = null
+    if (!m.el) return
+    m.el.remove()
+    setHover([])
+    if (ev.type === 'pointercancel') return
+    const ids = piecesIn(marqueeRect(m))
+    select(m.shift ? [...new Set([...selected, ...ids])] : ids)
+    ctx.say(ids.length ? `Selected ${ids.length} piece${ids.length === 1 ? '' : 's'}.` : 'Nothing inside the box.')
+  }
+  canvas.addEventListener('pointerup', marqueeEnd); canvas.addEventListener('pointercancel', marqueeEnd)
+  function marqueeRect(m = marquee) {
+    return { x0: Math.min(m.x0, m.x1), y0: Math.min(m.y0, m.y1), x1: Math.max(m.x0, m.x1), y1: Math.max(m.y0, m.y1) }
+  }
+  // The pieces a box on the screen touches: one of their points inside it, or the piece under its middle.
+  function piecesIn(rc) {
+    const W = canvas.clientWidth, H = canvas.clientHeight, v = new THREE.Vector3(), out = []
+    const inside = (x, y) => x >= rc.x0 && x <= rc.x1 && y >= rc.y0 && y <= rc.y1
+    const r = canvas.getBoundingClientRect()
+    const middle = pieceAt({ clientX: r.left + (rc.x0 + rc.x1) / 2, clientY: r.top + (rc.y0 + rc.y1) / 2, pointerType: 'mouse' })
+    for (const d of descs) {
+      if (!solid(d) || !shown(d) || d.locked) continue
+      const o = objects.get(d.id); if (!o?.visible) continue
+      let hit = d.id === middle
+      if (!hit) {
+        o.updateMatrixWorld()
+        o.traverse(m => {
+          if (hit || !m.isMesh || !m.geometry?.attributes?.position) return
+          const pos = m.geometry.attributes.position, step = Math.max(1, Math.floor(pos.count / 4000))
+          for (let i = 0; i < pos.count; i += step) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).project(camera)
+            if (v.z < -1 || v.z > 1) continue
+            if (inside((v.x + 1) / 2 * W, (1 - v.y) / 2 * H)) { hit = true; break }
+          }
+        })
+      }
+      if (hit) out.push(d.id)
+    }
+    return out
+  }
+
+  // A click on a piece selects it (Shift adds or takes away); on nothing, selects nothing.
+  // Returns the selection. (The Draw tool calls this for a click or tap that doesn't draw.)
+  function clickSelect(ev) {
+    const id = pieceAt(ev)
     if (!id) select([])
     else if (ev.shiftKey) select(selected.includes(id) ? selected.filter(x => x !== id) : [...selected, id])
     else select([id])
@@ -1120,15 +1206,15 @@ export function mount(ctx) {
     dirty = false
     edit?.beforeRender()
     updateMirrors()
-    for (const [id, h] of boxes) { const o = objects.get(id); if (o) h.setFromObject(o) }
-    helpers.visible = !cameraTools.looking    // (through a camera, its own selection box would cross the view)
+    highlight.sync()
+    helpers.visible = outlines.visible = !cameraTools.looking    // (through a camera, its own outline would cross the view)
     if (!cameraTools.renderView()) renderer.render(scene, camera)
   }
 
   // ---- render, copy, send
   async function renderPng(scale = 2) {
-    const showHelpers = [gizmoHelper.visible, helpers.visible, grid.visible]
-    gizmoHelper.visible = helpers.visible = false; grid.visible = false
+    const showHelpers = [gizmoHelper.visible, helpers.visible, grid.visible, outlines.visible]
+    gizmoHelper.visible = helpers.visible = outlines.visible = false; grid.visible = false
     const ratio = renderer.getPixelRatio()
     renderer.setPixelRatio(scale)
     renderer.setSize(wrap.clientWidth, wrap.clientHeight, false)
@@ -1138,7 +1224,7 @@ export function mount(ctx) {
     out.width = Math.round(r.w * scale); out.height = Math.round(r.h * scale)
     out.getContext('2d').drawImage(canvas, r.x * scale, r.y * scale, r.w * scale, r.h * scale, 0, 0, out.width, out.height)
     renderer.setPixelRatio(ratio); renderer.setSize(wrap.clientWidth, wrap.clientHeight, false)
-    ;[gizmoHelper.visible, helpers.visible, grid.visible] = showHelpers
+    ;[gizmoHelper.visible, helpers.visible, grid.visible, outlines.visible] = showHelpers
     invalidate()
     return out
   }
@@ -1165,12 +1251,12 @@ export function mount(ctx) {
   function renderTools() {
     const strip = $('tools'); strip.innerHTML = ''
     TOOLS.forEach((t, i) => {
-      if (i === 1 || i === 4 || i === 5) strip.insertAdjacentHTML('beforeend', '<span class="divider"></span>')
+      if (i === 1 || i === 4 || i === 6) strip.insertAdjacentHTML('beforeend', '<span class="divider"></span>')
       const b = document.createElement('button')
       b.id = `tool3d-${t.id}`
       b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[t.id]}</svg>`
       b.title = t.key ? `${t.name} (${t.key.toUpperCase()})` : `${t.name} (hold Space)`
-      b.setAttribute('aria-label', t.name); b.setAttribute('aria-pressed', String(tool === t.id))
+      b.setAttribute('aria-label', t.name); b.setAttribute('aria-pressed', String(t.id === 'sculpt' ? sculpting() : tool === t.id && !sculpting()))
       b.addEventListener('click', () => setTool(t.id))
       strip.appendChild(b)
     })
@@ -1182,6 +1268,8 @@ export function mount(ctx) {
   }
 
   function setTool(id) {
+    if (id === 'sculpt') { sculptTool(); return }
+    if (sculpting()) edit.leave(true)
     if (tool === 'walk' && id !== 'walk') cameraTools.stopWalk()
     if (tool === 'draw' && id !== 'draw') draw.stop()
     tool = id
@@ -1312,6 +1400,8 @@ export function mount(ctx) {
     make('Duplicate', 'Duplicate (Ctrl/Cmd+D)', duplicate, !selected.length)
     make('Folder', 'Put the selected objects in a new folder (Ctrl/Cmd+G)', groupSelected, !selected.length)
     make('Delete', 'Delete (Delete)', removeSelected, !selected.length)
+    make('Cut', 'Cut (Ctrl/Cmd+X)', cut, !selected.length)
+    make('Paste', 'Paste (Ctrl/Cmd+V)', paste, !clip)
     list.ondragover = ev => { if (dragId && ev.target === list) ev.preventDefault() }
     list.ondrop = ev => { if (dragId && ev.target === list) { ev.preventDefault(); moveToFolder(dragId, null) } }
   }
@@ -1549,6 +1639,98 @@ export function mount(ctx) {
     selected = []; rebuildAll(); commit()
   }
 
+  // ---- Cut, copy, paste (Ctrl/Cmd+X, C, V). The pieces are kept here, in the page: Ctrl+C also
+  // opens the Copy list (an image or a 3D file for other programs). A paste lands where the
+  // pieces were if they are gone (cut), else 20 cm along, and further each time.
+  let clip = null, pasteTimer = 0
+  function copySelection() {
+    if (!selected.length) return 0
+    const ids = new Set(selected)
+    for (const d of descs) if (d.type === 'folder' && ids.has(d.id)) for (const c of d.children) ids.add(c)
+    clip = { items: descs.filter(d => ids.has(d.id)).map(d => JSON.parse(JSON.stringify(d))), pastes: 0 }
+    return clip.items.length
+  }
+  function cut() {
+    if (edit.active) return
+    if (!selected.length) { ctx.say('Select a piece to cut.'); return }
+    const n = copySelection(); removeSelected()
+    ctx.say(`Cut ${n} piece${n === 1 ? '' : 's'}. Ctrl/Cmd+V pastes ${n === 1 ? 'it' : 'them'} back.`)
+  }
+  function paste() {
+    clearTimeout(pasteTimer); pasteTimer = 0
+    if (edit.active || !visible) return false
+    if (!clip) { ctx.say('Nothing to paste: select pieces and press Ctrl/Cmd+C or X first.'); return false }
+    const ids = new Map(clip.items.map(d => [d.id, uid()]))
+    const inFolder = new Set(clip.items.filter(d => d.type === 'folder').flatMap(d => d.children))
+    const still = clip.items.some(d => descs.some(x => x.id === d.id))
+    clip.pastes++
+    const shift = 20 * (still ? clip.pastes : clip.pastes - 1)
+    const made = []
+    for (const src of clip.items) {
+      const d = JSON.parse(JSON.stringify(src))
+      d.id = ids.get(src.id)
+      d.name = descs.some(x => x.name === src.name) || made.some(x => x.name === src.name) ? nameFor(src.name.replace(/ \d+$/, '')) : src.name
+      if (!inFolder.has(src.id) && d.position) d.position[0] = round1(d.position[0] + shift)
+      if (d.type === 'folder') d.children = d.children.map(c => ids.get(c)).filter(Boolean)
+      descs.push(d); made.push(d)
+    }
+    rebuildAll(); select(made.filter((d, i) => !inFolder.has(clip.items[i].id)).map(d => d.id)); commit()
+    ctx.say(`Pasted ${made.length} piece${made.length === 1 ? '' : 's'}.`)
+    return true
+  }
+  // Ctrl+V: the page's paste event decides (a picture on the clipboard becomes fabric); if the
+  // browser sends none, the pieces are pasted a moment later.
+  function pasteSoon() { clearTimeout(pasteTimer); pasteTimer = setTimeout(paste, 150) }
+  function pasteCancel() { clearTimeout(pasteTimer); pasteTimer = 0 }
+
+  // ---- Sculpt (B): the pen pushes the selected piece like clay (Edit mode's Sculpt tab). With
+  // nothing selected, a ball of clay to start from. The first time, the Draw brush, which builds
+  // up where the pen goes.
+  let sculptedOnce = false
+  const sculpting = () => !!edit?.active && edit.tab === 'sculpt'
+  function sculptTool() {
+    if (sculpting()) { edit.leave(); renderTools(); return }
+    if (edit.active) { edit.enterTab('sculpt'); renderTools(); return }
+    let d = selected.length === 1 && descs.find(x => x.id === selected[0])
+    if (d && (!solid(d) || d.locked)) d = null
+    if (!d) {
+      d = addDesc({ id: uid(), name: nameFor('Clay'), type: 'sphere', position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1],
+        material: { ...neutral(), color: '#cfc6b8', finish: 'matte' }, mirror: false, hidden: false, locked: false })
+    }
+    if (!sculptedOnce) { edit.state.brush = 'draw'; sculptedOnce = true }
+    edit.enter(d.id, 'sculpt')
+    renderTools()
+  }
+
+  // ---- Show depth: after Draw makes a piece the view turns 30° round it and back, so a form
+  // drawn facing you shows it has depth. Any touch, click or scroll ends it at once.
+  let peeking = null
+  function peek(at) {
+    if (viewName !== 'persp' || cameraTools.looking || peeking || !visible) return
+    const t = (at || controls.target).clone(), start = camera.position.clone(), aim = controls.target.clone(), t0 = performance.now()
+    const A = 30 * DEG, OUT = 450, HOLD = 300, BACK = 450, Y = new THREE.Vector3(0, 1, 0)
+    const ease = k => k * k * (3 - 2 * k)
+    peeking = { start, aim }
+    const step = now => {
+      if (!peeking) return
+      const e = now - t0
+      const k = e < OUT ? ease(e / OUT) : e < OUT + HOLD ? 1 : e < OUT + HOLD + BACK ? 1 - ease((e - OUT - HOLD) / BACK) : -1
+      if (k < 0) { endPeek(); return }
+      camera.position.copy(start).sub(t).applyAxisAngle(Y, A * k).add(t)
+      controls.target.copy(aim).sub(t).applyAxisAngle(Y, A * k).add(t)
+      camera.lookAt(controls.target); invalidate()
+      requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  }
+  function endPeek() {
+    if (!peeking) return
+    camera.position.copy(peeking.start); controls.target.copy(peeking.aim); camera.lookAt(controls.target)
+    peeking = null; invalidate()
+  }
+  wrap.addEventListener('pointerdown', endPeek, { capture: true })
+  wrap.addEventListener('wheel', endPeek, { capture: true, passive: true })
+
   // ---- Cleanse (Ctrl/Cmd+E): the pieces go; the set, its lights and the cameras stay. A light
   // band sweeps across the view and each piece vanishes as it passes. Esc during the sweep
   // stops it; one undo brings everything back; the scene before is kept in the browser too.
@@ -1631,6 +1813,7 @@ export function mount(ctx) {
 
   // ---- keyboard (app.js passes keys here while 3D is on)
   function keydown(ev) {
+    endPeek()
     if (edit.keydown(ev)) return true
     if (tool === 'draw' && draw.keydown(ev)) return true
     if (cameraTools.keydown(ev)) return true
@@ -1650,6 +1833,8 @@ export function mount(ctx) {
     if (mod && key === 'z') { ev.preventDefault(); ev.shiftKey ? redo() : undo(); return true }
     if (mod && key === 'y') { ev.preventDefault(); redo(); return true }
     if (mod && key === 'd') { ev.preventDefault(); duplicate(); return true }
+    if (mod && key === 'x' && !ev.shiftKey) { ev.preventDefault(); cut(); return true }
+    if (mod && key === 'v' && !ev.shiftKey) { pasteSoon(); return true }   // (no preventDefault: the paste event comes)
     if (mod && key === 'g') { ev.preventDefault(); groupSelected(); return true }
     if (mod && key === 't') { ev.preventDefault(); setTool('move'); return true }
     if (mod) return false
@@ -1689,8 +1874,8 @@ export function mount(ctx) {
     rebuildOne, syncMirror, commit,
     select: ids => { selected = ids; refreshSelection() },
     frame: () => frame(),
-    refresh: () => { renderOptions(); refreshPanels(); refreshSelection() },
-    refreshOptions: () => renderOptions(),
+    refresh: () => { renderOptions(); refreshPanels(); refreshSelection(); renderTools() },
+    refreshOptions: () => { renderOptions(); renderTools() },
     relief,
     motifs: () => settings.motifs || [],
     addMotif: m => { settings.motifs = [...(settings.motifs || []), m]; commit() },
@@ -1706,7 +1891,7 @@ export function mount(ctx) {
     setCamera: cam => { camera = cam; controls.object = cam; gizmo.camera = cam; refreshNavigation() },
     setTool: id => setTool(id), setBusy: b => { busy = b }, eyeHeight: () => settings.eyeHeight || 165,
     showHelpers: on => {
-      gizmoHelper.visible = helpers.visible = on
+      gizmoHelper.visible = helpers.visible = outlines.visible = on
       grid.visible = on && settings.ground && !setBuilt
       for (const d of descs) if (d.type === 'camera') { const o = objects.get(d.id); if (o) o.visible = on && !d.hidden && cameraTools.looking !== d.id }
     },
@@ -1737,7 +1922,7 @@ export function mount(ctx) {
       return one ? new THREE.Box3().setFromObject(one).getCenter(new THREE.Vector3()) : controls.target.clone()
     },
     descs: () => descs, addDrawn, rebuildOne, commit, refreshOptions: () => renderOptions(),
-    clickSelect, objectOf: id => objects.get(id),
+    clickSelect, objectOf: id => objects.get(id), peek,
     rename: (old, base) => /^(Inflate|Extrude|Revolve) \d+$/.test(old) ? nameFor(base) : old,
   })
 
@@ -1753,11 +1938,11 @@ export function mount(ctx) {
   if (kept.size) restorePersisted(kept).then(() => { rebuildAll(); refreshPanels() })
 
   // For automated checks.
-  window.drampt3d = { descs: () => descs, settings: () => settings, objects, select, setTool, setView, addPrimitive, addDressForm,
+  window.drampt3d = { descs: () => descs, settings: () => settings, objects, select, selected: () => selected.slice(), setTool, setView, addPrimitive, addDressForm,
     addFromDrawing, addLight, draw: () => draw, tool: () => tool, THREE, addLoft, undo, redo, frame, toGlb, renderer, scene, camera: () => camera, gizmo,
-    edit: () => edit, cameraTools: () => cameraTools, addCamera, addModel, exportFile, importFile, relief, groupSelected, rebuildAll, commit, isolate: id => isolate(descs.find(d => d.id === id)), moveToFolder }
+    edit: () => edit, cameraTools: () => cameraTools, highlight: () => highlight, piecesIn, cut, paste, copySelection, clip: () => clip, peeking: () => !!peeking, addCamera, addModel, exportFile, importFile, relief, groupSelected, rebuildAll, commit, isolate: id => isolate(descs.find(d => d.id === id)), moveToFolder }
 
   return { show, hide, resize, renderTools, renderOptions, keydown, keyup, setColor, pasteImage, toPngBlob, toSvg, toGlb, hasContent, placeFrame,
     cleanse, bringBackCleansed, hasCleansed, get cleansing() { return cleansing }, undo, redo,
-    exportFile, importPicker }
+    exportFile, importPicker, copySelection, paste, pasteCancel }
 }

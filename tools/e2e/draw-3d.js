@@ -26,6 +26,7 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
   const stroke = async pts => { await p.mouse.move(...pts[0]); await p.mouse.down(); for (const q of pts.slice(1)) await p.mouse.move(...q, { steps: 2 }); await p.mouse.up(); await p.waitForTimeout(250) }
 
   await p.keyboard.press('d')
+  await p.evaluate(() => { drampt3d.draw().options.peek = false })   // (Show depth turns the view; 3d-select.js checks it)
   check('D picks the Draw tool, with its options', await p.evaluate(() => drampt3d.tool() === 'draw') && !!(await p.$('#draw3d-form-inflate')) && !!(await p.$('#draw3d-size')))
   const bx = await box(), C = [bx.x + bx.width / 2, bx.y + bx.height / 2]
 

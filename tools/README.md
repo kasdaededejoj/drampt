@@ -73,6 +73,10 @@ node tools/e2e/3d-print.js /path/to/out
 ```
 
 ```bash
+node tools/e2e/3d-select.js /path/to/out
+```
+
+```bash
 node tools/e2e/lite.js /path/to/out
 ```
 

@@ -214,6 +214,7 @@ body.touchpad #stageWrap::before { content: ""; position: absolute; inset: 0; z-
 #stage3d[hidden], #stage[hidden] { display: none; }
 #frame3d { position: absolute; border: 1.5px dashed var(--accent); pointer-events: none; box-shadow: 0 0 0 9999px rgba(0,0,0,.28); }
 #frame3d[hidden] { display: none; }
+#marquee3d { position: absolute; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; z-index: 2; }
 #draw3dLine { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 4; overflow: visible; }
 #draw3dLine polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 #draw3dLine .main { stroke: var(--accent); stroke-width: 2; }
@@ -236,7 +237,7 @@ body.touchpad #stageWrap::before { content: ""; position: absolute; inset: 0; z-
 #outliner li .off { opacity: .3; }
 #outliner li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 2px; }
 #outliner li input { flex: 1; min-width: 0; }
-#outlinerButtons { display: flex; gap: 4px; justify-content: flex-end; }
+#outlinerButtons { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 #properties { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 #properties > * { min-width: 0; }
 #properties h3 { margin: 2px 0 2px; font-size: 12px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -34,6 +34,7 @@ FILES = {
     "/sets3d.js": ("sets3d.js", "text/javascript; charset=utf-8"),
     "/camera3d.js": ("camera3d.js", "text/javascript; charset=utf-8"),
     "/draw3d.js": ("draw3d.js", "text/javascript; charset=utf-8"),
+    "/highlight3d.js": ("highlight3d.js", "text/javascript; charset=utf-8"),
     "/mp4.js": ("mp4.js", "text/javascript; charset=utf-8"),
     "/layout.js": ("layout.js", "text/javascript; charset=utf-8"),
     "/pdf.js": ("pdf.js", "text/javascript; charset=utf-8"),
