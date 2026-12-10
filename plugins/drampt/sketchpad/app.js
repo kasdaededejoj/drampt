@@ -47,6 +47,10 @@ const state = {
   stitchPath: { distance: 6, side: 1 },
   pen: { width: 2, fill: false },
   symmetry: false,
+  // Symmetry's mode (1.1.7): 'centre' (the vertical centre line, linked pairs), 'follow' (across a
+  // line you pick, following its curve), 'around' (copies round the centre), 'angled' (a straight
+  // line through the centre at an angle). `line`: the uid of the item Follow mirrors across.
+  sym: { mode: 'centre', spokes: 8, kaleido: true, angle: 30, line: null },
   simplify: 4,
 }
 
@@ -62,7 +66,7 @@ function saveBrushesNow() {
   const mine = Object.fromEntries(Object.entries(PRESETS).filter(([, v]) => v.mine))
   try {
     localStorage.setItem(BRUSH_KEY, JSON.stringify({ presets: state.presets, mine, brush: state.brush,
-      eraser: state.eraser, pen: state.pen, touchpad: state.touchpad, penSeen: state.penSeen, fingers: state.fingers, color: state.color, recent: state.recent }))
+      eraser: state.eraser, pen: state.pen, touchpad: state.touchpad, sym: state.sym, penSeen: state.penSeen, fingers: state.fingers, color: state.color, recent: state.recent }))
   } catch (_) { /* full or blocked: fine */ }
 }
 const saveBrushes = () => { clearTimeout(brushTimer); brushTimer = setTimeout(saveBrushesNow, 300) }
@@ -77,7 +81,8 @@ function loadBrushes() {
     else if (!state.presets[name]) state.presets[name] = deep(PRESETS[name])
   }
   if (saved.brush && PRESETS[saved.brush.preset]) Object.assign(state.brush, saved.brush)
-  for (const k of ['eraser', 'pen', 'touchpad']) if (saved[k]) Object.assign(state[k], saved[k])
+  for (const k of ['eraser', 'pen', 'touchpad', 'sym']) if (saved[k]) Object.assign(state[k], saved[k])
+  if (!['centre', 'follow', 'around', 'angled'].includes(state.sym.mode)) state.sym.mode = 'centre'
   if (typeof saved.color === 'string') state.color = saved.color
   state.penSeen = !!saved.penSeen
   if (['auto', 'draw', 'navigate'].includes(saved.fingers)) state.fingers = saved.fingers
@@ -208,6 +213,141 @@ function unlinkTwin(item) {
   const twin = findByUid(item.data.twin)
   if (twin) delete twin.data.twin
   delete item.data.twin
+}
+
+// ---- Follow, Around and Angled symmetry (1.1.7) ----------------------------------------------
+// Centre line is the linked pairs above. The others make copies as you draw: Follow mirrors
+// across a line you pick (a stroke's spine or a pen path), following its curve, so a branch is
+// the mirror for its leaves however it points; Around repeats round the centre (the scope's,
+// else the sheet's), every other copy mirrored with Kaleidoscope; Angled mirrors across a straight
+// line through the centre at an angle. A stroke and its copies share data.symSet: Move picks them
+// together; each can be edited on its own.
+const r2p = v => Math.round(v * 100) / 100
+const symCentre = () => doc.scope ? new paper.Point(doc.scope.x + doc.scope.w / 2, doc.scope.y + doc.scope.h / 2) : new paper.Point(SHEET.w / 2, SHEET.h / 2)
+const symNew = () => state.symmetry && state.sym.mode !== 'centre'
+// Around and Angled: { m (paper.Matrix), odd (a mirror image) } for each copy.
+function symMatrices() {
+  const c = symCentre(), out = []
+  if (state.sym.mode === 'angled') {
+    out.push({ m: new paper.Matrix().rotate(state.sym.angle, c).scale(-1, 1, c).rotate(-state.sym.angle, c), odd: true })
+  } else if (state.sym.mode === 'around') {
+    const N = Math.max(2, Math.min(24, Math.round(state.sym.spokes))), flip = new paper.Matrix().scale(-1, 1, c)
+    for (let k = 0; k < N; k++) {
+      const turnK = new paper.Matrix().rotate(360 * k / N, c)
+      if (k) out.push({ m: turnK, odd: false })
+      if (state.sym.kaleido) out.push({ m: turnK.clone().append(flip), odd: true })
+    }
+  }
+  return out
+}
+// Follow's mirror line: the picked item's spine (a brush stroke) or its path, as points.
+let followCache = null
+function followPoints() {
+  const item = findByUid(state.sym.line)
+  if (!item || !item.isInserted()) return null
+  const key = `${state.sym.line}|${item.bounds}|${item.data.spine?.segs?.length ?? ''}`
+  if (followCache?.key === key) return followCache.pts
+  let path = item.data.spine ? spinePath(item.data.spine) : null
+  if (!path) path = item instanceof paper.Path ? item : (item.getItems?.({ class: paper.Path, match: p => !fx.inPart(p) }) || [])[0]
+  if (!path || path.length < 4) return null
+  const L = path.length, n = Math.max(16, Math.min(800, Math.round(L / 2)))
+  const pts = Array.from({ length: n + 1 }, (_, i) => path.getPointAt(Math.min(L, L * i / n)))
+  followCache = { key, pts }
+  return pts
+}
+// The mirror image of a point across the Follow line: the nearest point on it (its ends carry
+// straight on), and as far again on the other side.
+function followReflect() {
+  const P = followPoints(); if (!P) return null
+  const n = P.length - 1
+  return p => {
+    let best = null, bd = Infinity
+    for (let i = 0; i < n; i++) {
+      const a = P[i], ab = P[i + 1].subtract(a), L2 = ab.dot(ab) || 1
+      let t = p.subtract(a).dot(ab) / L2
+      if (i > 0) t = Math.max(0, t)
+      if (i < n - 1) t = Math.min(1, t)
+      const q = a.add(ab.multiply(t)), d = q.getDistance(p, true)
+      if (d < bd) { bd = d; best = q }
+    }
+    return best.multiply(2).subtract(p)
+  }
+}
+const reflectSpine = (spine, R) => ({ ...spine, segs: spine.segs.map(([x, y, ix, iy, ox, oy]) => {
+  const p = R(new paper.Point(x, y)), hi = R(new paper.Point(x + ix, y + iy)).subtract(p), ho = R(new paper.Point(x + ox, y + oy)).subtract(p)
+  return [p.x, p.y, hi.x, hi.y, ho.x, ho.y].map(r2p)
+}) })
+function reflectFollow(item, R) {
+  if (item instanceof paper.Path) {
+    for (const seg of item.segments) {
+      const p = seg.point.clone(), np = R(p), ni = R(p.add(seg.handleIn)), no = R(p.add(seg.handleOut))
+      seg.point = np; seg.handleIn = ni.subtract(np); seg.handleOut = no.subtract(np)
+    }
+  } else if (item.children) for (const c of item.children) reflectFollow(c, R)
+  if (item._data?.spine) item._data.spine = reflectSpine(item._data.spine, R)
+}
+// The images symmetry makes of an item, not inserted: [{ item, odd }].
+function symImages(item) {
+  if (!state.symmetry) return []
+  if (state.sym.mode === 'centre') return [{ item: mirrored(item, currentAxis()), odd: true }]
+  if (state.sym.mode === 'follow') {
+    const R = followReflect(); if (!R) return []
+    const c = item.clone({ insert: false }); reflectFollow(c, R)
+    return [{ item: c, odd: true }]
+  }
+  return symMatrices().map(({ m, odd }) => { const c = item.clone({ insert: false }); c.transform(m); return { item: c, odd } })
+}
+// Symmetry for a new item: its linked twin (Centre line) or its copies, inserted above it.
+function addSymmetry(item) {
+  if (!state.symmetry) return []
+  if (state.sym.mode === 'centre') return [addTwin(item)]
+  const imgs = symImages(item); if (!imgs.length) return []
+  const set = item.data.symSet || nextUid()
+  item.data.symSet = set
+  let above = item
+  return imgs.map(({ item: c, odd }) => {
+    const { twin: _t, axis: _a, ...rest } = c.data
+    c.data = { ...rest, uid: nextUid(), symSet: set }
+    if (fx.isFx(c)) { if (odd) c.data.fxMirror = !item.data.fxMirror; if (state.sym.mode === 'follow') fx.refresh(c) }
+    c.insertAbove(above); above = c
+    return c
+  })
+}
+// Pick the line Follow mirrors across (Pick line, then a click; or Alt-click with a drawing tool).
+let pickingLine = false
+function pickMirrorLine(point) {
+  pickingLine = false
+  const hit = hitItem(point)
+  if (!hit) { say('Pick line: click a stroke or a pen path to mirror across.'); renderOptions(); return }
+  const item = topItem(hit.item)
+  if (!item.data.uid) item.data.uid = nextUid()
+  state.sym.line = item.data.uid; followCache = null; saveBrushes()
+  renderOptions(); refreshSymGuide()
+  say('Follow: you\'re mirroring across that line now. Draw beside it; Alt-click another line to switch.')
+}
+// The guides: the Follow line, Around's spokes, Angled's line (Centre line has axisLine).
+let symGuide = null
+function refreshSymGuide() {
+  symGuide?.remove(); symGuide = null
+  axisLine.visible = state.symmetry && state.sym.mode === 'centre'
+  if (!symNew()) return
+  const g = new paper.Group({ insert: false }), c = symCentre(), R = 6000, PURPLE = '#c13cff'
+  const line = (pts, opts = {}) => g.addChild(new paper.Path({ segments: pts, strokeColor: PURPLE, strokeWidth: 1, dashArray: [6, 4], strokeScaling: false, insert: false, ...opts }))
+  if (state.sym.mode === 'follow') {
+    const P = followPoints()
+    if (P) {
+      const a = P[0].add(P[0].subtract(P[1]).normalize(60 / view.zoom)), b = P.at(-1).add(P.at(-1).subtract(P.at(-2)).normalize(60 / view.zoom))
+      line([a, ...P, b], { strokeWidth: 2, dashArray: [10, 4, 2, 4] })
+    }
+  }
+  if (state.sym.mode === 'around') {
+    const N = Math.round(state.sym.spokes)
+    for (let k = 0; k < N; k++) line([c, c.add(new paper.Point(0, -R).rotate(360 * k / N))], k ? { opacity: 0.45 } : { strokeWidth: 1.5 })
+  }
+  if (state.sym.mode === 'angled') { const d = new paper.Point(0, -R).rotate(state.sym.angle); line([c.subtract(d), c.add(d)], { strokeWidth: 1.5 }) }
+  if (state.sym.mode !== 'follow') g.addChild(new paper.Path.Circle({ center: c, radius: 4 / view.zoom, fillColor: PURPLE, insert: false }))
+  g.locked = true
+  overlay.addChild(g); symGuide = g
 }
 
 // ---- history (and autosave) ----------------------------------------------------
@@ -482,9 +622,10 @@ function eraserOptions(last) {
 function strokeSession(layer, presetName, isPen, pressureOn = state.brush.pressure) {
   const pts = [], settings = state.presets[presetName]
   const seed = Math.round(Math.random() * 1000)
-  let live = null, liveTwin = null
+  let live = null, liveTwins = []
+  const dropLive = () => { live?.remove(); for (const t of liveTwins) t.remove(); live = null; liveTwins = [] }
   function render(last) {
-    live?.remove(); liveTwin?.remove(); live = liveTwin = null
+    dropLive()
     const context = { color: state.color, isPen, last, pressureOn, seed }
     const drawn = steady(pts, settings.smoothing, view.zoom)
     const body = buildStroke(presetName, drawn, settings, context)
@@ -496,7 +637,7 @@ function strokeSession(layer, presetName, isPen, pressureOn = state.brush.pressu
     const item = fx.dress(body, data, { draft: !last })
     layer.addChild(item)
     live = item
-    if (state.symmetry) liveTwin = addTwin(item)
+    liveTwins = addSymmetry(item)
   }
   return {
     get count() { return pts.length },
@@ -507,7 +648,7 @@ function strokeSession(layer, presetName, isPen, pressureOn = state.brush.pressu
       render(false)
     },
     drop(n) { if (n > 0) pts.splice(-n) },        // Touchpad mode: take back a dash off the canvas
-    cancel() { live?.remove(); liveTwin?.remove(); live = liveTwin = null },     // a second finger landed: no stroke
+    cancel() { dropLive() },     // a second finger landed: no stroke
     finish() { render(true); return live !== null },
   }
 }
@@ -728,7 +869,7 @@ tools.eraser = (() => {
     const s = shapeFor(false); if (!s) return
     const group = new paper.Group({ insert: false })
     group.addChild(s)
-    if (state.symmetry) group.addChild(mirrored(s, currentAxis()))
+    for (const { item } of symImages(s)) group.addChild(item)
     group.fillColor = new paper.Color(1, 0.3, 0.3, 0.35)
     overlay.addChild(group)
     preview = group
@@ -830,13 +971,13 @@ tools.eraser = (() => {
       if (shape && target) {
         const twin = findByUid(topItem(target).data?.twin)
         eraseOne(target, shape)
-        if (state.symmetry && twin) {
+        if (state.symmetry && state.sym.mode === 'centre' && twin) {
           const twinPath = twin instanceof paper.PathItem ? twin : null
           if (twinPath) eraseOne(twinPath, mirrored(shape, currentAxis()))
         }
       } else if (shape) {
         eraseWith(shape)
-        if (state.symmetry) eraseWith(mirrored(shape, currentAxis()))
+        for (const { item } of symImages(shape)) eraseWith(item)
       }
       for (const g of touched) {
         if (!g.isInserted()) continue
@@ -851,14 +992,12 @@ tools.eraser = (() => {
 })()
 
 tools.pen = (() => {
-  let path = null, twin = null, dragging = null, closing = false, layer = null
+  let path = null, twins = [], dragging = null, closing = false, layer = null
   const nearFirst = p => path && path.segments.length > 1 &&
     path.firstSegment.point.getDistance(p) < 8 / view.zoom
   function updateTwin() {
-    twin?.remove(); twin = null
-    if (path && state.symmetry) {
-      twin = mirrored(path, currentAxis()); twin.selected = false; overlay.addChild(twin)
-    }
+    for (const t of twins) t.remove(); twins = []
+    if (path) for (const { item } of symImages(path)) { item.selected = false; overlay.addChild(item); twins.push(item) }
   }
   function updateRubber(p) {
     rubber.removeSegments()
@@ -868,13 +1007,13 @@ tools.pen = (() => {
   }
   function finish() {
     rubber.removeSegments()
-    twin?.remove(); twin = null
+    for (const t of twins) t.remove(); twins = []
     if (!path) return
     const done = path; path = null; dragging = null; closing = false
     done.selected = false
     if (done.segments.length < 2) { done.remove(); refresh(); return }
     done.data = { kind: 'pen', uid: nextUid(), axis: currentAxis() }
-    if (state.symmetry) addTwin(done)
+    addSymmetry(done)
     commit()
   }
   return {
@@ -1032,8 +1171,9 @@ tools.direct = (() => {
     for (const sg of path.segments) sg.selected = false
     segment.selected = true
     if (spineEdit && path === spineEdit.proxy) path.selected = true
-    partner = state.symmetry && !owner.data.twin ? findPartner(path, segment, currentAxis()) : null
-    if (state.symmetry && !owner.data.twin && !partner) say('Symmetry: this point has no mirror partner in its path, so only it moves.')
+    const centreSym = state.symmetry && state.sym.mode === 'centre'
+    partner = centreSym && !owner.data.twin ? findPartner(path, segment, currentAxis()) : null
+    if (centreSym && !owner.data.twin && !partner) say('Symmetry: this point has no mirror partner in its path, so only it moves.')
   }
 
   return {
@@ -1096,7 +1236,7 @@ tools.direct = (() => {
       if (!item) return
       item.data = { kind: 'stitch', uid: nextUid(), axis: currentAxis() }
       item.insertAbove(topItem(directPath))
-      if (state.symmetry) addTwin(item)
+      addSymmetry(item)
       commit()
       say('Topstitch added along the path. Change stitch settings under Brush → Topstitch.')
     },
@@ -1148,6 +1288,13 @@ tools.direct = (() => {
   }
 })()
 
+// The items drawn together with symmetry's copies (Follow, Around, Angled), or just the item.
+function setOf(item) {
+  const id = item.data?.symSet
+  if (!id) return [item]
+  return leafLayers().flatMap(l => l.children.filter(c => c.data?.symSet === id))
+}
+
 tools.move = (() => {
   let last = null, moved = false
   function twinsOf(items) {
@@ -1165,8 +1312,9 @@ tools.move = (() => {
       moved = false; last = e.point
       if (!hit) { clearSelection(); refresh(); return }
       const item = topItem(hit.item)
-      if (e.shift) select(selection.includes(item) ? selection.filter(i => i !== item) : [...selection, item])
-      else if (!selection.includes(item)) select([item])
+      const set = setOf(item)       // (a stroke drawn with Follow, Around or Angled comes with its copies)
+      if (e.shift) select(selection.includes(item) ? selection.filter(i => !set.includes(i)) : [...selection, ...set.filter(i => !selection.includes(i))])
+      else if (!selection.includes(item)) select(set)
       refresh()
     },
     drag(e) {
@@ -1596,6 +1744,10 @@ stage.addEventListener('pointerdown', ev => {
   if (touchDown(ev)) { ev.stopImmediatePropagation(); return }     // (navigating: the tools don't step back)
   if (sizeDrag.on) return
   if (sizeDragWanted(ev)) { ev.preventDefault(); capture(ev); sizeDragStart(ev); return }
+  // Follow symmetry: Pick line, or Alt-click, picks the line to mirror across
+  if (ev.button === 0 && state.symmetry && state.sym.mode === 'follow' && ['brush', 'hover', 'eraser', 'pen'].includes(state.tool) && (pickingLine || ev.altKey)) {
+    ev.preventDefault(); pickMirrorLine(toEvent(ev).point); return
+  }
   if (ev.button === 2 && ['brush', 'hover', 'eraser'].includes(state.tool) && !ft.active) {   // hold: the brush wheel
     ev.preventDefault(); capture(ev); wheelRight = true; wheel.open(ev.clientX, ev.clientY); return
   }
@@ -1679,7 +1831,7 @@ function refreshRing() {
 
 function refreshCursor() {
   stage.style.cursor = spacePan ? 'grab' : ft.active ? 'default' : tools[state.tool].cursor
-  axisLine.visible = state.symmetry
+  refreshSymGuide()
 }
 
 // ---- keyboard -------------------------------------------------------------------------
@@ -2607,7 +2759,27 @@ function renderOptions() {
     const title = t.id === 'direct' ? 'Symmetry: a point moves its mirror partner in the same path (a path crossing the centre line)'
       : 'Butterfly symmetry: mirror across the vertical centre line'
     const b = add(`<button id="opt-symmetry" class="text" aria-pressed="${state.symmetry}" title="${title}">⟷ Symmetry</button>`)
-    b.addEventListener('click', () => { state.symmetry = !state.symmetry; refreshCursor(); renderOptions() })
+    b.addEventListener('click', () => { state.symmetry = !state.symmetry; pickingLine = false; refreshCursor(); renderOptions() })
+    if (state.symmetry && t.id !== 'direct') {
+      const S = state.sym, modes = add('<div class="seg" role="group" aria-label="Symmetry mode"></div>')
+      for (const [m, label, tip] of [['centre', 'Centre line', 'Across the upright centre line (the scope\'s, else the sheet\'s); pairs stay linked'],
+        ['follow', 'Follow', 'Across a line you pick, following its curve (Alt-click a stroke)'], ['around', 'Around', 'Copies round the centre, pointing every way'],
+        ['angled', 'Angled', 'Across a straight line through the centre, at an angle']]) {
+        const mb = document.createElement('button'); mb.id = `opt-sym-${m}`; mb.textContent = label; mb.title = tip; mb.setAttribute('aria-pressed', String(S.mode === m))
+        mb.addEventListener('click', () => { S.mode = m; pickingLine = m === 'follow' && !findByUid(S.line); saveBrushes(); refreshSymGuide(); renderOptions()
+          if (pickingLine) say('Follow: click the line to mirror across (a trunk, a branch, a seam). Alt-click switches it later.') })
+        modes.appendChild(mb)
+      }
+      if (S.mode === 'follow') {
+        const pick = add(`<button id="opt-sym-pick" class="text" aria-pressed="${pickingLine}" title="Click, then click a stroke or pen path to mirror across (or Alt-click one any time)">${findByUid(S.line) ? 'Pick another line' : 'Pick line'}</button>`)
+        pick.addEventListener('click', () => { pickingLine = !pickingLine; renderOptions(); if (pickingLine) say('Click the line to mirror across.') })
+      }
+      if (S.mode === 'around') {
+        slider('Copies', 'opt-sym-spokes', S.spokes, 2, 24, '', v => { S.spokes = v; refreshSymGuide(); saveBrushes() })
+        toggle('opt-sym-kaleido', 'Kaleidoscope', S.kaleido, 'Mirror every other copy, as a kaleidoscope does', () => { S.kaleido = !S.kaleido; saveBrushes(); refreshSymGuide() })
+      }
+      if (S.mode === 'angled') slider('Angle', 'opt-sym-angle', S.angle, -90, 90, '°', v => { S.angle = v; refreshSymGuide(); saveBrushes() })
+    }
   }
   if (t.id === 'scope') {
     add(`<span class="readout">${doc.scope ? `${doc.scope.w} × ${doc.scope.h} px` : 'No scope set'}</span>`)
@@ -2979,6 +3151,7 @@ function refreshStatus() {
 
 function refresh() {
   if (is3d) return
+  if (symNew()) refreshSymGuide()
   renderLayers()
   fxPanel?.render()
   refreshStatus()

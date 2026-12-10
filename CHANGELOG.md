@@ -5,6 +5,13 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-10
 
 ### Added
+- [Claude] drampt 1.1.7, **2D symmetry: Follow, Around and Angled** (asked for by Adam: "a 'following' symmetry… draw symmetry of objects in all angles"; all three readings, after the visualiser):
+  - Symmetry gets four modes in the options bar: **Centre line** (as before: linked pairs across the upright centre line), **Follow**, **Around** and **Angled**.
+  - **Follow** mirrors across a line you pick, at any angle, following its curve: Pick line then click a stroke or pen path, or Alt-click one any time. Draw a trunk, pick it, draw branches; Alt-click a branch and its leaves mirror across it. A purple dashed line shows the mirror.
+  - **Around** repeats each stroke round the centre (the scope's, else the sheet's), 2 to 24 copies, with **Kaleidoscope** (every other copy mirrored). It's The Turn's idea, live while you draw.
+  - **Angled** mirrors across a straight line through the centre at an angle (−90° to 90°, 30° to start).
+  - The Brush, Touchpad mode, the Pen, the Eraser and Topstitch along a path all follow the mode. A stroke and its copies are a set: Move picks them together, Delete removes them, one undo takes them back. Each can still be edited on its own; unlike Centre line pairs, they aren't live-linked. The mode, copies, Kaleidoscope and angle are remembered.
+  - Test `tools/e2e/sym-2d.js` (20 checks).
 - [Claude] drampt 1.1.6, **3D symmetry on X, Y and Z** (asked for by Adam: "can we do symmetry on x y z, instead of just x"):
   - **X · Y · Z toggles everywhere symmetry was X only:** Mirror in Properties, Draw, and Edit mode's Points, Sculpt and Relief. X is left and right, Y top and bottom, Z front and back. Two axes make 4 in all, three make 8. Each letter is in its axis's colour (X red, Y green, Z blue, as the move handles).
   - **You can see the mirrors:** a faint plane in each axis's colour shows where each one sits, in Edit mode, while Draw is on, and on a selected piece that has Mirror on. They're left out of renders and exports.
