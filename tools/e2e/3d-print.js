@@ -3,6 +3,7 @@
 // sense). 1.2 adds Bake to surface here.
 // Usage: node tools/e2e/3d-print.js <out folder>   (needs WebGL; stops, never fakes a pass, without it)
 const { chromium } = require('playwright')
+const fs = require('fs')
 const out = process.argv[2]
 const results = []
 const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`) }
@@ -49,6 +50,7 @@ function usdzInfo(buf) {
 ;(async () => {
   const b = await chromium.launch()
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:47717' })
   await ctx.addInitScript(() => { try { localStorage.setItem('drampt.layout', 'full') } catch (_) { /* fine */ } })
   const p = await ctx.newPage()
   const errors = []; p.on('pageerror', e => { errors.push(e.message); console.log('PAGE ERROR', e.message) })
@@ -157,6 +159,27 @@ function usdzInfo(buf) {
   check('the Export menu names the units', /GLB.*\(metres\)/.test(menu) && /OBJ.*\(mm\)/.test(menu) && /STL.*\(mm\)/.test(menu) && /USDZ.*\(metres\)/.test(menu), menu.replace(/\s+/g, ' ').slice(0, 200))
   await p.screenshot({ path: out + '/print-1-export-menu.png', clip: { x: 0, y: 0, width: 900, height: 520 } })
   await p.keyboard.press('Escape')
+
+  // ---- (1.1.3) Ctrl/Cmd+C in 3D: a numbered Copy list at the top right; a number copies
+  if (!(await p.evaluate(() => drampt3d.descs().some(d => d.type === 'box')))) await p.evaluate(() => drampt3d.addPrimitive('box'))
+  await p.mouse.click(700, 500); await p.keyboard.press('Escape')
+  await p.keyboard.press('Control+c'); await p.waitForTimeout(200)
+  const items = await p.$$eval('#copy3dMenu button', bs => bs.map(b => b.textContent.replace(/\s+/g, ' ').trim()))
+  const where = await p.evaluate(() => { const r = document.getElementById('copy3dMenu').getBoundingClientRect(); return { left: r.left, top: r.top } })
+  check('Ctrl+C opens the Copy list, numbered 1 to 6 in order, at the top right', items.length === 6 && items.every((t, i) => t.startsWith(String(i + 1))) && /^1PNG/.test(items[0]) && /^3GLB/.test(items[2]) && /^6USDZ/.test(items[5]) && where.left > 900 && where.top < 120, `${items.join(' | ')} at ${Math.round(where.left)},${Math.round(where.top)}`)
+  await p.screenshot({ path: out + '/print-2-copy-list.png', clip: { x: 640, y: 0, width: 800, height: 520 } })
+  await p.keyboard.press('3'); await p.waitForTimeout(2500)
+  const clip = await p.evaluate(() => navigator.clipboard.readText()).catch(e => 'ERR ' + e.message)
+  const glbOk = /\.glb$/.test(clip) && fs.existsSync(clip) && fs.readFileSync(clip).subarray(0, 4).toString() === 'glTF'
+  check('…3 saves a GLB in drampt-sketches and copies its full path', glbOk && clip.includes('drampt-sketches') && !(await p.$('#copy3dMenu')), `${clip} · ${await p.textContent('#status')}`)
+  await p.keyboard.press('Control+c'); await p.waitForTimeout(150); await p.keyboard.press('5'); await p.waitForTimeout(2500)
+  const clip5 = await p.evaluate(() => navigator.clipboard.readText()).catch(() => '')
+  check('…5 copies an STL\'s path', /\.stl$/.test(clip5) && fs.existsSync(clip5) && fs.statSync(clip5).size > 84, clip5)
+  await p.keyboard.press('Control+c'); await p.waitForTimeout(150); await p.keyboard.press('1'); await p.waitForTimeout(800)
+  const png = await p.evaluate(async () => { const items = await navigator.clipboard.read(); return items[0]?.types.join(',') }).catch(e => 'ERR ' + e.message)
+  check('…1 copies the view as a PNG image', /image\/png/.test(png), png)
+  await p.keyboard.press('Control+c'); await p.waitForTimeout(150); await p.keyboard.press('Escape'); await p.waitForTimeout(100)
+  check('…Esc closes the list', !(await p.$('#copy3dMenu')))
 
   check('no page errors', errors.length === 0, errors.join(' | '))
   console.log(`\n${results.filter(Boolean).length}/${results.length} passed`)

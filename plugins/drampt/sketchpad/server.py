@@ -9,6 +9,9 @@ Talks to the drampt mod through stdout, one line each:
   READY <url>        the page is being served at <url>
   SAVED <json>       a sketch was saved: {"png", "svg", "note"}, plus "glb" for a 3D model
                      and "video" for a recorded video (.mp4 or .webm)
+
+POST /model saves one 3D file (Copy in 3D: GLB, OBJ, STL or USDZ) into the same folder and
+answers with its full path, which the page puts on the clipboard. It isn't sent to Claude.
 """
 import base64
 import json
@@ -73,6 +76,13 @@ MAX_GLB = 30 * 1024 * 1024
 MAX_VIDEO = 60 * 1024 * 1024
 # A video must be what it says: MP4 has an "ftyp" box first, WebM the EBML signature.
 VIDEO_CHECKS = {"mp4": lambda b: b[4:8] == b"ftyp", "webm": lambda b: b.startswith(b"\x1a\x45\xdf\xa3")}
+# A 3D file copied from the page must be what it says.
+MODEL_CHECKS = {
+    "glb": lambda b: b.startswith(b"glTF"),
+    "obj": lambda b: b.lstrip()[:1] in (b"#", b"v", b"o", b"g", b"m"),
+    "stl": lambda b: len(b) >= 84,
+    "usdz": lambda b: b.startswith(b"PK\x03\x04"),
+}
 PREFERRED_PORT = 47717
 
 
@@ -89,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
         # Only our own page may send: same host, same origin, JSON body.
         # (A cross-site page cannot send JSON here without a preflight we never answer.)
         if (
-            self.path != "/send"
+            self.path not in ("/send", "/model")
             or not self.is_own_host()
             or self.headers.get("Origin") != self.origin()
             or self.headers.get("Content-Type") != "application/json"
@@ -98,6 +108,8 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         if not 0 < length <= MAX_BYTES:
             return self.send_error(413)
+        if self.path == "/model":
+            return self.save_model(length)
         try:
             data = json.loads(self.rfile.read(length))
             png = base64.b64decode(data["png"], validate=True)
@@ -137,6 +149,25 @@ class Handler(BaseHTTPRequestHandler):
             saved["video"] = stem + "." + video_ext
         print("SAVED " + json.dumps(saved), flush=True)
         self.reply(200, "application/json", json.dumps(saved).encode())
+
+    def save_model(self, length):
+        try:
+            data = json.loads(self.rfile.read(length))
+            ext = data["ext"]
+            body = base64.b64decode(data["data"], validate=True)
+            if ext not in MODEL_CHECKS or not MODEL_CHECKS[ext](body) or len(body) > MAX_GLB:
+                raise ValueError("not a 3D file")
+        except Exception:
+            return self.send_error(400)
+        os.makedirs(OUT_DIR, exist_ok=True)
+        stem = os.path.join(OUT_DIR, time.strftime("model-%Y%m%d-%H%M%S"))
+        n = 1
+        while os.path.exists(stem + (f"-{n}" if n > 1 else "") + "." + ext):
+            n += 1
+        path = stem + (f"-{n}" if n > 1 else "") + "." + ext
+        with open(path, "wb") as f:
+            f.write(body)
+        self.reply(200, "application/json", json.dumps({"path": os.path.abspath(path)}).encode())
 
     def origin(self):
         return f"http://127.0.0.1:{self.server.server_port}"

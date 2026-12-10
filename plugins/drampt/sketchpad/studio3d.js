@@ -70,7 +70,7 @@ const TOOLS = [
   { id: 'orbit', key: 'o', name: 'Orbit', hint: 'Drag to orbit around the scene (good on a touchpad).' },
   { id: 'pan', key: null, name: 'Pan', hint: 'Drag to pan. Hold Space with any tool to pan.' },
   { id: 'walk', key: '`', name: 'Walk', hint: 'W/A/S/D to move at eye height (Shift faster); the mouse looks around, or drag. Esc stops. With a camera selected, ＋ Shot keeps the view.' },
-  { id: 'dolly', key: 'z', name: 'Zoom', hint: 'Drag up or down to zoom. With any tool, hold Z and move up or down. Scroll or pinch also zooms.' },
+  { id: 'dolly', key: 'z', name: 'Zoom', hint: 'Click to zoom in, Alt-click to zoom out, or drag up or down. With any tool, hold Z and click or drag. Scroll or pinch also zooms.' },
 ]
 
 const ICONS = {
@@ -1009,30 +1009,49 @@ export function mount(ctx) {
     controls.update(); invalidate(); cameraTools.viewMoved()
   }, { passive: false, capture: true })
 
-  // Hold Z with any tool and move up (closer) or down (further), no button needed; a tap picks Zoom.
-  let zoomHold = null, lastPointerY = null
-  canvas.addEventListener('pointermove', ev => { lastPointerY = ev.clientY })
-  addEventListener('pointermove', ev => {   // the whole window, so a long move keeps zooming
-    if (!zoomHold || ev.buttons || !visible) return
-    if (zoomHold.y === null) { zoomHold.y = ev.clientY; return }
-    const dy = ev.clientY - zoomHold.y
-    if (Math.abs(dy) > 3) zoomHold.moved = true
-    if (!zoomHold.moved) return
-    const k = 2 ** (dy / 150)
-    if (camera.isOrthographicCamera) { camera.zoom = Math.min(50, Math.max(0.05, zoomHold.zoom / k)); camera.updateProjectionMatrix() }
-    else camera.position.copy(controls.target).add(zoomHold.offset.clone().multiplyScalar(Math.min(20, Math.max(0.02, k))))
-    controls.update(); invalidate()
-  })
+  // Zoom by clicking: hold Z with any tool and click to zoom in (Alt-click out), or drag up
+  // (closer) or down (further). The Zoom tool (a tap on Z) does the same without holding Z.
+  // Moving the mouse alone never zooms.
+  let zoomHold = null, zoomDrag = null
+  const zoomClicks = () => zoomHold || (tool === 'dolly' && !spaceHeld)
+  function zoomBy(k, from) {       // k > 1: further away
+    if (camera.isOrthographicCamera) { camera.zoom = Math.min(50, Math.max(0.05, from.zoom / k)); camera.updateProjectionMatrix() }
+    else camera.position.copy(controls.target).add(from.offset.clone().multiplyScalar(Math.min(20, Math.max(0.02, k))))
+    controls.update(); invalidate(); cameraTools.viewMoved?.()
+  }
+  canvas.addEventListener('pointerdown', ev => {
+    if (!visible || !zoomClicks() || ev.button !== 0 || !ev.isPrimary || edit?.active) return
+    ev.preventDefault(); ev.stopImmediatePropagation()
+    try { canvas.setPointerCapture(ev.pointerId) } catch (_) { /* synthetic events */ }
+    zoomDrag = { id: ev.pointerId, y: ev.clientY, moved: false, out: ev.altKey, zoom: camera.zoom, offset: camera.position.clone().sub(controls.target) }
+    if (zoomHold) zoomHold.used = true
+  }, { capture: true })
+  canvas.addEventListener('pointermove', ev => {
+    if (!zoomDrag || ev.pointerId !== zoomDrag.id) return
+    ev.stopImmediatePropagation()
+    const dy = ev.clientY - zoomDrag.y
+    if (Math.abs(dy) > 3) zoomDrag.moved = true
+    if (zoomDrag.moved) zoomBy(2 ** (dy / 150), zoomDrag)
+  }, { capture: true })
+  const zoomUp = ev => {
+    if (!zoomDrag || ev.pointerId !== zoomDrag.id) return
+    ev.stopImmediatePropagation()
+    const z = zoomDrag; zoomDrag = null
+    if (!z.moved && ev.type === 'pointerup') zoomBy(z.out ? 1.5 : 1 / 1.5, z)     // a click: a step in (Alt: out)
+  }
+  canvas.addEventListener('pointerup', zoomUp, { capture: true })
+  canvas.addEventListener('pointercancel', zoomUp, { capture: true })
   function zoomHoldStart() {
-    zoomHold = { y: lastPointerY, moved: false, zoom: camera.zoom, offset: camera.position.clone().sub(controls.target) }
+    zoomHold = { used: false }
+    controls.enabled = false
     canvas.style.cursor = 'zoom-in'
   }
   function zoomHoldEnd() {
     const z = zoomHold; if (!z) return
-    zoomHold = null; refreshNavigation()
-    if (!z.moved) setTool('dolly')
+    zoomHold = null; controls.enabled = true; refreshNavigation()
+    if (!z.used) setTool('dolly')
   }
-  addEventListener('blur', () => { if (zoomHold) { zoomHold.moved = true; zoomHoldEnd() } })
+  addEventListener('blur', () => { if (zoomHold) { zoomHold.used = true; zoomHoldEnd() } })
 
   function setView(name) {
     if (cameraTools.looking) cameraTools.unlook()

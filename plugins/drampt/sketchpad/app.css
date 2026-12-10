@@ -277,6 +277,11 @@ body.touchpad #stageWrap::before { content: ""; position: absolute; inset: 0; z-
 .menu { position: fixed; z-index: 20; min-width: 260px; max-height: 70vh; overflow-y: auto; display: flex; flex-direction: column;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px; box-shadow: 0 12px 32px rgba(0,0,0,.55); }
 .menu button { text-align: left; padding: 6px 10px; border-radius: 4px; }
+#copy3dMenu { max-width: 340px; }
+#copy3dMenu button { display: flex; align-items: baseline; gap: 8px; }
+#copy3dMenu .num { flex: 0 0 18px; height: 18px; line-height: 18px; text-align: center; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; color: var(--text); }
+#copy3dMenu .what { color: var(--dim); }
+.menu .menunote { display: block; font-size: 11px; color: var(--dim); padding: 6px 10px 4px; line-height: 1.4; }
 .menu .menuhead { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding: 8px 10px 3px; }
 #app.is3d #canvasMode, #app.is3d #newSheet { display: none; }
 

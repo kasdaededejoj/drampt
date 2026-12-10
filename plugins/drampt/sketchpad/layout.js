@@ -51,7 +51,7 @@ export function setupLayout({ $, is3d, fit, color, menu, undo, redo }) {
   const more = document.createElement('button'); more.id = 'moreBtn'; more.className = 'more'; more.textContent = '⋯'
   more.title = 'New, Sheet or Infinite, Export, more tools, Focus, Full layout'; more.setAttribute('aria-label', 'Menu')
   const copy = document.createElement('button'); copy.id = 'copyMenuBtn'; copy.className = 'text'; copy.textContent = 'Copy ▾'
-  copy.title = 'Copy the sheet (or scope, or 3D view) as PNG or SVG'
+  copy.title = 'Copy the sheet (or scope, or 3D view) as PNG or SVG; in 3D also as GLB, OBJ, STL or USDZ'
   const rail = make('rail', `<button id="railColor" title="Colour"><span class="dot"></span></button><button id="railPanel" title="Layers">${LAYERS_ICON}</button>` +
     '<button id="railFx" class="fx" title="Effects: shadow, glow, echo, grain, outline, gradient">fx</button>')
   const zoom = make('zoomchip'); zoom.id = 'zoomChip'; zoom.title = 'Fit the view'

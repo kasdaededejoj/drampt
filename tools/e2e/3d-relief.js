@@ -202,13 +202,22 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
   }, [box, form, sheath]); await p.waitForTimeout(800)
   await p.screenshot({ path: out + '/relief-4-sheath.png' })
 
-  // Hold Z and move up or down zooms the 3D view; a tap picks the Zoom tool
-  { const r = await canvasBox(); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
-    const dist = () => p.evaluate(() => { const c = drampt3d.camera(); return c.position.length() })
+  // (1.1.3) Zoom by clicking: hold Z and click or drag; moving alone doesn't zoom; a tap picks Zoom
+  { const r = await canvasBox(), cx = r.x + r.width / 2, cy = r.y + r.height / 2; await p.mouse.move(cx, cy)
+    const dist = () => p.evaluate(() => { const c = drampt3d.camera(); return c.position.distanceTo(drampt3d.target ? drampt3d.target() : new drampt3d.THREE.Vector3()) })
+    const n0 = await p.evaluate(() => drampt3d.descs().length)
     const d0 = await dist()
-    await p.keyboard.down('z'); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2 - 150, { steps: 8 }); await p.keyboard.up('z')
+    await p.keyboard.down('z'); await p.mouse.move(cx, cy - 150, { steps: 8 })
+    const dHover = await dist()
+    check('3D: holding Z and only moving the pointer no longer zooms', Math.abs(dHover - d0) < 0.01 * d0, `${d0.toFixed(0)} → ${dHover.toFixed(0)}`)
+    await p.mouse.down(); await p.mouse.move(cx, cy - 300, { steps: 8 }); await p.mouse.up()
     const d1 = await dist()
-    check('3D: hold Z and move up brings the view closer', d1 < d0 * 0.8, `${d0.toFixed(0)} → ${d1.toFixed(0)}`)
+    check('3D: hold Z and drag up brings the view closer', d1 < d0 * 0.6, `${d0.toFixed(0)} → ${d1.toFixed(0)}`)
+    await p.mouse.click(cx, cy); const d2 = await dist()
+    await p.keyboard.down('Alt'); await p.mouse.click(cx, cy); await p.keyboard.up('Alt'); const d3 = await dist()
+    await p.keyboard.up('z')
+    check('3D: hold Z and click zooms in a step, Alt-click out; nothing selected or drawn', d2 < d1 * 0.9 && d3 > d2 * 1.15 && (await p.evaluate(() => drampt3d.descs().length)) === n0, `${d1.toFixed(0)} → ${d2.toFixed(0)} → ${d3.toFixed(0)}`)
+    check('3D: using Z this way keeps the tool', await p.evaluate(() => document.getElementById('tool3d-dolly').getAttribute('aria-pressed') !== 'true'))
     await p.keyboard.press('z')
     check('3D: a tap of Z picks the Zoom tool', await p.evaluate(() => document.getElementById('tool3d-dolly').getAttribute('aria-pressed') === 'true')) }
 

@@ -9,7 +9,7 @@ Everything from 0.7.0 to 1.1.0 is built and tested by the browser tests, but it'
 | 1 | **Try what's built** (no install needed, or in Claude Code), with a short checklist below | Your time |
 | 2 | **1.1.1: right sizes in every export.** Found while planning 1.2: GLB and USDZ open 100× too big, and STL prints 10× too small | Small |
 | 2b | **1.1.2: outlines in several strokes, and selecting with Draw.** From Adam trying Draw in 3D | Small, built |
-| 3 | **Release:** merge pull request #1 (now 0.7.0 to 1.1.2) into `main`, tag v1.1.2 | Small (your click) |
+| 3 | **Release:** merge pull request #1 (now 0.7.0 to 1.1.3) into `main`, tag v1.1.3 | Small (your click) |
 | 4 | **1.2: 3D you can make:** Bake relief to surface (for 3D printing), a Glow finish with bloom, Grain on any finish, the brush wheel and Touchpad mode in Edit mode | Medium–large |
 | 5 | 1.3 (2D), as already planned in [PLAN-whats-left.md](PLAN-whats-left.md) | Medium–large |
 

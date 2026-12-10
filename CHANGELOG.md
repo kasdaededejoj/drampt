@@ -2,6 +2,15 @@
 
 Every change to the plan or the product, newest first, under **Improved**, **Added** and **Removed** (an empty heading is left out). Rule for all of Adam's projects (completeness `START_HERE.md`).
 
+## 2026-12-10
+
+### Improved
+- [Claude] drampt 1.1.3, **3D: zoom by clicking, and Copy as a 3D file** (asked for by Adam):
+  - **Z zooms by clicking, not hovering:** hold Z with any tool and click to zoom in a step, Alt-click to zoom out, or drag up and down. Moving the mouse alone no longer zooms. A tap of Z still picks the Zoom tool, which now does the same without holding Z. (2D is unchanged.)
+  - **Ctrl/Cmd+C in 3D opens a numbered Copy list at the top right** (under Send; in Lite under Copy ▾): press **1** PNG, **2** SVG, **3** GLB, **4** OBJ, **5** STL or **6** USDZ, or click one. PNG and SVG go on the clipboard. A browser page can't put a model file on the clipboard, so a 3D file is saved into the project's `drampt-sketches/` folder and its **full path** is copied: paste it into File › Import in Blender (or the open box in CLO3D, Marvelous Designer), or into the chat. On the test page the file downloads instead. Ctrl/Cmd+Shift+C still copies SVG straight away.
+  - The server gains one small, checked route for this (`POST /model`: GLB, OBJ, STL or USDZ only, each checked to be what it says, up to 30 MB); its file list is unchanged and nothing copied is sent to Claude.
+  - Tests: `3d-relief.js` checks clicking and dragging with Z (and that hovering doesn't zoom), `3d-print.js` the Copy list (25 checks).
+
 ## 2026-12-09
 
 ### Added

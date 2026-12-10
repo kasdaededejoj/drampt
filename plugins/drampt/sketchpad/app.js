@@ -1686,8 +1686,9 @@ document.addEventListener('keydown', ev => {
     if (!ev.repeat && !wheel.isOpen) { wheelKey = { time: performance.now(), ...lastClient }; wheel.open(lastClient.x, lastClient.y) }
     return
   }
+  if (copy3dKey(ev)) return
   if (is3d) {
-    if (mod && key === 'c') { ev.preventDefault(); ev.shiftKey ? copySvg() : copyPng(); return }
+    if (mod && key === 'c') { ev.preventDefault(); ev.shiftKey ? copySvg() : openCopy3d(); return }
     studio.keydown(ev)
     return
   }
@@ -1977,6 +1978,75 @@ async function copySvg() {
   if (!src.has()) { say('Nothing to copy yet.'); return }
   try { await navigator.clipboard.writeText(await src.svg()); say(`Copied ${src.name} as SVG.`) }
   catch (_) { say('This browser blocked copying. Use Send.') }
+}
+
+// ---- Copy in 3D (Ctrl/Cmd+C, or Copy ▾): a numbered list at the top right; press its number.
+// PNG and SVG go on the clipboard as they are. A browser page can't put a model file on the
+// clipboard, so a 3D file is saved into the project's drampt-sketches folder (by the drampt
+// server) and its full path is copied: paste it into Blender's File › Import path bar, into
+// CLO3D's or Marvelous Designer's open box, or into the chat for Claude.
+const COPY3D = [
+  ['png', 'PNG', 'image of this view: pastes anywhere'],
+  ['svg', 'SVG', 'this view, for Illustrator and Figma'],
+  ['glb', 'GLB', 'Blender, web, AR (metres)'],
+  ['obj', 'OBJ', 'CLO3D, Marvelous, ZBrush (mm)'],
+  ['stl', 'STL', '3D printing (mm)'],
+  ['usdz', 'USDZ', 'Apple AR, iPhone and iPad (metres)'],
+]
+function closeCopy3d() { $('copy3dMenu')?.remove() }
+function openCopy3d() {
+  if ($('copy3dMenu')) { closeCopy3d(); return }
+  const m = document.createElement('div')
+  m.id = 'copy3dMenu'; m.className = 'menu'; m.setAttribute('role', 'menu')
+  m.insertAdjacentHTML('beforeend', '<span class="menuhead">Copy as… press a number</span>')
+  COPY3D.forEach(([fmt, name, what], i) => {
+    const b = document.createElement('button'); b.id = `copy3d-${fmt}`; b.setAttribute('role', 'menuitem')
+    b.innerHTML = `<span class="num">${i + 1}</span><b>${name}</b> <span class="what">${what}</span>`
+    b.addEventListener('click', () => copy3dAs(fmt))
+    m.appendChild(b)
+  })
+  m.insertAdjacentHTML('beforeend', '<span class="menunote">3D files are saved in drampt-sketches and their path is copied: paste it into File › Import in Blender, or into the chat.</span>')
+  document.body.appendChild(m)
+  placeMenu(m, document.body.classList.contains('lite') && $('copyMenuBtn') ? $('copyMenuBtn') : $('send'))
+}
+function copy3dKey(ev) {
+  if (!$('copy3dMenu')) return false
+  if (ev.key === 'Escape') { ev.preventDefault(); closeCopy3d(); return true }
+  const n = Number(ev.key)
+  if (Number.isInteger(n) && n >= 1 && n <= COPY3D.length && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.preventDefault(); copy3dAs(COPY3D[n - 1][0]); return true }
+  return false
+}
+document.addEventListener('pointerdown', ev => { if ($('copy3dMenu') && !ev.target.closest('#copy3dMenu, #copyMenuBtn')) closeCopy3d() })
+document.addEventListener('click', ev => {     // in 3D, Lite's Copy ▾ opens the numbered list
+  if (is3d && ev.target.closest?.('#copyMenuBtn')) { ev.stopPropagation(); ev.preventDefault(); openCopy3d() }
+}, { capture: true })
+
+async function copy3dAs(fmt) {
+  closeCopy3d()
+  if (fmt === 'png') return copyPng()
+  if (fmt === 'svg') return copySvg()
+  const name = COPY3D.find(c => c[0] === fmt)[1]
+  if (!studio?.hasContent()) { say('Add something in 3D first.'); return }
+  say(`Copying as ${name}…`)
+  // The clipboard write starts now, while the key press still counts, and fills in when the file is saved.
+  let saved
+  const path = (async () => {
+    const out = await studio.exportFile(fmt)
+    if (!out) throw new Error('empty')
+    if (window.dramptSave) { saved = `drampt-3d-${stampNow()}.${out.ext}`; await saveFile(saved, out.blob); throw Object.assign(new Error('page'), { code: 'page' }) }
+    const res = await fetch('/model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ext: out.ext, data: await toBase64(out.blob) }) })
+    if (!res.ok) throw new Error(String(res.status))
+    return (await res.json()).path
+  })()
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': path.then(p => new Blob([p], { type: 'text/plain' })) })])
+    say(`Copied as ${name}: the file is saved in drampt-sketches and its path is on the clipboard (${(await path).split(/[\\/]/).pop()}). Paste it into File › Import in Blender, or into the chat.`)
+  } catch (err) {
+    const p = await path.catch(e => e)
+    if (p?.code === 'page') say(`Saved as ${saved}: this test page can't put a 3D file on the clipboard (in Claude Code its path is copied).`)
+    else if (typeof p === 'string') say(`Saved ${p}, but the browser blocked the clipboard: copy the path from here.`)
+    else say(`Couldn't copy as ${name}: is Claude Code still open?`)
+  }
 }
 
 // Send: to the project through the drampt server, or (test page) to whatever
