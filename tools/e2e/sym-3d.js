@@ -17,7 +17,7 @@ const near = (a, b, t = 0.6) => Math.abs(a - b) <= t
   const errors = []; p.on('pageerror', e => { errors.push(e.message); console.log('PAGE ERROR', e.message) })
   await p.goto('http://127.0.0.1:47717/'); await p.waitForTimeout(400)
   if (!await p.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))) { console.log('STOP  no WebGL'); process.exit(2) }
-  await p.evaluate(() => { localStorage.removeItem('drampt.scene.v1'); localStorage.removeItem('drampt.draw3d.v1'); localStorage.setItem('drampt.mode', '2d') })
+  await p.evaluate(() => { localStorage.removeItem('drampt.scene.v1'); localStorage.setItem('drampt.draw3d.v1', '{"kind":"forms"}'); localStorage.setItem('drampt.mode', '2d')   /* (Forms: Ink is the default since 1.1.8) */ })
   await p.reload(); await p.waitForTimeout(500)
   await p.click('#mode3d'); await p.waitForTimeout(1000)
   const D = id => p.evaluate(id => drampt3d.descs().find(d => d.id === id), id)

@@ -5,6 +5,15 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-10
 
 ### Added
+- [Claude] drampt 1.1.8, **Ink: drawing in 3D, like drawing in 2D** (asked for by Adam after trying Sculpt: "I want something where I'm drawing in 3D literally… something like a 2D drawing but in 3D"). Plan and reasoning: `docs/PLAN-ink-3d.md`.
+  - The Draw tool (D) gets two kinds at the start of its options bar: **Ink** (new, the default) and **Forms** (everything Draw did before).
+  - **Ink keeps every stroke as a line in space:** flat and unlit like ink, the same width from every side (a very thin tube, so it exports, mirrors, selects and undoes like any piece), in the current colour. A closed outline stays a line; nothing puffs.
+  - **Joining gives lines depth:** a stroke that starts or ends on a line joins it at its depth; from one line to another it lies between them, both ends exact. A ring shows where it will join. Otherwise a line lands on the piece under the pen (on its surface) or on the sheet facing you; **Shift** keeps the last sheet. Where two lines overlap on screen, the one in front is joined.
+  - **E erases** (rub over lines; one undo brings them back), **D** draws again. Width (Alt + right-drag too), Smoothing, Pressure, Join lines, Erase and Symmetry X · Y · Z (off to start) in the options bar.
+  - Ink lines: Properties shows Width cm and no Finish; **Line → form** makes a form from selected ink lines; double-click doesn't open Edit mode on them (it says why); Sculpt (B) with an ink line selected starts a ball of clay instead. New lines aren't selected, so the sheet and the mirrors stay where they were.
+  - Fixed while building: a double-click on a line lying on a piece opened Edit mode on the piece behind it.
+  - The try-it page (drampt sketchpad, https://claude.ai/artifact/2r8u2raxs7GoyBbMHnn2Bh) is republished with 1.1.8; `tools/build-test-page.py` now starts it with a doctype and a short description.
+  - Test `tools/e2e/ink-3d.js` (33 checks). `draw-3d.js`, `3d-select.js` and `sym-3d.js` now start in Forms. Every 3D and layout test still passes (draw-3d 47, sym-3d 23, 3d-select 26, 3d-print 25, history-select 23, 3d 28, 3d-shape 35, 3d-relief 29, sets-camera 32, lite 30, tablet-phone 56).
 - [Claude] drampt 1.1.7, **2D symmetry: Follow, Around and Angled** (asked for by Adam: "a 'following' symmetry… draw symmetry of objects in all angles"; all three readings, after the visualiser):
   - Symmetry gets four modes in the options bar: **Centre line** (as before: linked pairs across the upright centre line), **Follow**, **Around** and **Angled**.
   - **Follow** mirrors across a line you pick, at any angle, following its curve: Pick line then click a stroke or pen path, or Alt-click one any time. Draw a trunk, pick it, draw branches; Alt-click a branch and its leaves mirror across it. A purple dashed line shows the mirror.

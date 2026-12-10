@@ -1,4 +1,16 @@
-// drampt 3D: the Draw tool (D). Draw on the 3D view and what you draw becomes a piece:
+// drampt 3D: the Draw tool (D). Two kinds, chosen at the start of its options bar:
+//
+// INK (the default, 1.1.8): lines stay lines, like a pen in space. Each stroke is a thin line,
+// flat and unlit like ink, as wide from every side (a very thin tube, so it exports, mirrors and
+// selects like any piece). It lands where a 2D stroke would: under the pen, on
+//   - a line it starts or ends on ("Join lines"): it takes that line's depth there. A stroke from
+//     one line to another lies between them, so lines join into a drawing that holds in 3D;
+//   - else the piece under the pen (drawn on its surface);
+//   - else the sheet: an upright plane facing you through the selected piece or the middle of the
+//     view (the view's own plane in Front, Side and Top). Shift keeps the last sheet.
+// E erases (rub over lines), D draws again. Closed outlines stay lines; click lines to make a form.
+//
+// FORMS: draw on the 3D view and what you draw becomes a piece:
 //
 //   a closed outline in space    → a form: Inflate (padded), Extrude (a panel) or Revolve (spun)
 //   a closed outline on a piece  → a panel that follows its surface, with a thickness
@@ -22,7 +34,8 @@
 import * as THREE from 'three'
 import { simplify, flipsOf, symToggles } from './shape3d.js'
 
-export const DRAW_DEFAULTS = { form: 'inflate', size: 1.2, thickness: 0.6, smoothing: 50, pressure: true, sym: { x: true, y: false, z: false }, peek: true }
+export const DRAW_DEFAULTS = { kind: 'ink', form: 'inflate', size: 1.2, thickness: 0.6, smoothing: 50, pressure: true, sym: { x: true, y: false, z: false }, peek: true,
+  ink: 0.6, inkSym: { x: false, y: false, z: false }, snap: true }
 const KEY = 'drampt.draw3d.v1'
 const CLOSE_PX = 24           // a stroke ending this near its start is an outline (or 12% of its size, if more)
 const JOIN_PX = 24            // a stroke starting this near the open end of the last line carries it on (touch: 34)
@@ -153,6 +166,11 @@ export function createDrawTool(api) {
   try { Object.assign(opt, JSON.parse(localStorage.getItem(KEY) || '{}')) } catch (_) { /* first visit */ }
   if (typeof opt.symmetry === 'boolean') { opt.sym = { x: opt.symmetry, y: false, z: false }; delete opt.symmetry }   // (saved before 1.1.6)
   opt.sym = { x: !!opt.sym?.x, y: !!opt.sym?.y, z: !!opt.sym?.z }
+  opt.inkSym = { x: !!opt.inkSym?.x, y: !!opt.inkSym?.y, z: !!opt.inkSym?.z }
+  if (opt.kind !== 'forms') opt.kind = 'ink'
+  const ink = () => opt.kind === 'ink'
+  let eraseOn = false, rub = null, inkCount = 0     // Ink: erasing (E), the rub in progress, lines drawn this visit
+  const snapPx = pen => pen ? 18 : 12
   const remember = () => { try { localStorage.setItem(KEY, JSON.stringify(opt)) } catch (_) { /* storage blocked */ } }
 
   const raycaster = new THREE.Raycaster()
@@ -164,9 +182,17 @@ export function createDrawTool(api) {
   const NS = 'http://www.w3.org/2000/svg'
   const svg = document.createElementNS(NS, 'svg')
   svg.id = 'draw3dLine'
-  svg.innerHTML = '<polyline class="main"/>' + '<polyline class="twin"/>'.repeat(7)
+  svg.innerHTML = '<polyline class="main"/>' + '<polyline class="twin"/>'.repeat(7) + '<circle class="snap" r="0"/>'
   wrap.appendChild(svg)
-  const [lineMain, ...lineTwins] = svg.children
+  const ring = svg.lastElementChild                       // Ink: where a stroke would join a line; the eraser
+  const [lineMain, ...lineTwins] = [...svg.children].slice(0, 8)
+  const fitSvg = () => Object.assign(svg.style, { left: `${canvas.offsetLeft}px`, top: `${canvas.offsetTop}px`, width: `${canvas.clientWidth}px`, height: `${canvas.clientHeight}px` })
+  function showRing(xy, r, kind) {
+    if (!xy) { ring.setAttribute('r', '0'); return }
+    fitSvg()
+    ring.setAttribute('cx', xy.x.toFixed(1)); ring.setAttribute('cy', xy.y.toFixed(1)); ring.setAttribute('r', String(r))
+    ring.setAttribute('class', `snap ${kind}`)
+  }
 
   // The drawing plane's grid, shown while a stroke is on a plane.
   const grid = new THREE.GridHelper(200, 20, 0x3b8cf6, 0x9ec4fa)
@@ -252,8 +278,8 @@ export function createDrawTool(api) {
     return { p: h.point.clone(), n: nrm, facing: -nrm.dot(raycaster.ray.direction) }   // 1: square on, 0: edge on
   }
 
-  function makePlane() {
-    const cam = api.camera(), C = api.centre()
+  function makePlane(C = api.centre()) {
+    const cam = api.camera()
     let N
     if (api.viewName() !== 'persp') N = cam.position.clone().sub(api.target()).normalize()
     else {
@@ -282,6 +308,7 @@ export function createDrawTool(api) {
     ev.preventDefault(); ev.stopImmediatePropagation()
     closeChip()
     try { canvas.setPointerCapture(ev.pointerId) } catch (_) { /* synthetic events */ }
+    if (ink()) { inkDown(ev); return }
     const xy = local(ev), link = linkAt(xy, ev.pointerType === 'mouse' ? JOIN_PX : 34)
     stroke = { id: ev.pointerId, pts: [], pen: ev.pointerType !== 'mouse' }
     if (link) {               // carrying the last line on: the same plane, or the same piece
@@ -297,6 +324,50 @@ export function createDrawTool(api) {
     stroke.frame = symFrame(stroke)
     addPoint(ev)
   }, { capture: true })
+
+  // Ink: a stroke starts on a line (taking its depth), else on the piece under the pen, else on
+  // the sheet. With Erase on, it rubs lines out instead.
+  function inkDown(ev) {
+    const xy = local(ev), pen = ev.pointerType !== 'mouse'
+    showRing(null)
+    if (eraseOn) { rub = { id: ev.pointerId, ids: new Set(), pen, at: xy }; rubAt(xy); return }
+    stroke = { id: ev.pointerId, pts: [], pen, ink: true }
+    const keep = ev.shiftKey && lastPlane          // Shift keeps the last sheet: no joining, no surface
+    const from = !keep && opt.snap ? api.lineAt(xy.x, xy.y, { near: snapPx(pen) }) : null
+    const on = keep || from ? null : surfaceAt(xy.x, xy.y)
+    if (keep) { Object.assign(stroke, { mode: 'plane', keep: true, P: lastPlane }); showGrid(stroke.P) }
+    else if (from) { Object.assign(stroke, { mode: 'plane', from: from.w, P: makePlane(from.w) }); showGrid(stroke.P) }
+    else if (on) Object.assign(stroke, { mode: 'surface', obj: on.obj, part: on.hit.object })
+    else { stroke.mode = 'plane'; stroke.P = makePlane(); lastPlane = stroke.P; showGrid(stroke.P) }
+    stroke.frame = symFrame(stroke)
+    addPoint(ev)
+  }
+
+  // Ink's eraser: every ink line the pen passes over (within a few pixels, not hidden behind a
+  // piece) goes, in one step when the pen lifts. Lines vanish as you rub; Esc brings them back.
+  function rubAt(xy) {
+    const from = rub.at, n = Math.max(1, Math.ceil(Math.hypot(xy.x - from.x, xy.y - from.y) / 4))
+    for (let i = 1; i <= n; i++) {
+      const x = from.x + (xy.x - from.x) * i / n, y = from.y + (xy.y - from.y) * i / n
+      const h = api.lineAt(x, y, { near: rub.pen ? 14 : 9, ink: true })
+      if (h && !rub.ids.has(h.id)) { rub.ids.add(h.id); const o = api.objectOf(h.id); if (o) o.visible = false; api.invalidate() }
+    }
+    rub.at = xy
+    showRing(xy, rub.pen ? 14 : 9, 'rub')
+  }
+  function endRub(cancelled) {
+    const r = rub; rub = null
+    if (!r) return
+    if (cancelled || !r.ids.size) { for (const id of r.ids) { const o = api.objectOf(id); if (o) o.visible = true } api.invalidate(); return }
+    api.removePieces([...r.ids])
+    api.say(`Erased ${r.ids.size === 1 ? 'a line' : `${r.ids.size} lines`}. Ctrl/Cmd+Z brings ${r.ids.size === 1 ? 'it' : 'them'} back; D draws again.`)
+  }
+  // While the pen hovers (no button): the ring shows where a stroke would join a line, or the eraser.
+  function hover(xy, pen) {
+    if (eraseOn) { showRing(xy, pen ? 14 : 9, 'rub'); return }
+    const h = opt.snap ? api.lineAt(xy.x, xy.y, { near: snapPx(pen) }) : null
+    showRing(h && toScreen(h.w), 7, 'join')
+  }
 
   // Whether a stroke starting at xy carries on the last line (from its end, or back from its start).
   function linkAt(xy, near) {
@@ -324,8 +395,12 @@ export function createDrawTool(api) {
   }
 
   function preview() {
-    Object.assign(svg.style, { left: `${canvas.offsetLeft}px`, top: `${canvas.offsetTop}px`, width: `${canvas.clientWidth}px`, height: `${canvas.clientHeight}px` })
+    fitSvg()
     const s = steady(stroke.pts, opt.smoothing)
+    if (stroke.ink && opt.snap && !stroke.keep && stroke.pts.length > 3) {      // where it would end on a line
+      const q = stroke.pts.at(-1), h = api.lineAt(q.x, q.y, { near: snapPx(stroke.pen) })
+      showRing(h && toScreen(h.w), 7, 'join')
+    }
     lineMain.setAttribute('points', s.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '))
     lineMain.style.strokeWidth = stroke.pts.length ? 2 : 0
     const ws = stroke.pts.filter(p => p.w).map(p => p.w), spec = ws.length ? mirrorFor(stroke, ws) : null
@@ -339,12 +414,19 @@ export function createDrawTool(api) {
   canvas.addEventListener('pointermove', ev => {
     if (sizing) { sizeMove(ev); return }
     if (!stroke && api.active() && ev.pointerType === 'pen' && ev.altKey && (ev.buttons & 2) === 2) { sizeStart(ev, true); return }
+    if (rub && ev.pointerId === rub.id) {
+      ev.stopImmediatePropagation()
+      for (const e of ev.getCoalescedEvents?.().length ? ev.getCoalescedEvents() : [ev]) rubAt(local(e))
+      return
+    }
+    if (!stroke && ink() && api.active() && ev.pointerType !== 'touch' && !ev.buttons) hover(local(ev), ev.pointerType === 'pen')
     if (!stroke || ev.pointerId !== stroke.id) return
     ev.stopImmediatePropagation()
     addPoint(ev)
   }, { capture: true })
   const end = ev => {
     if (sizing && !sizing.hover) { sizeEnd(ev.type === 'pointercancel'); return }
+    if (rub && ev.pointerId === rub.id) { ev.stopImmediatePropagation(); showRing(null); endRub(ev.type === 'pointercancel'); return }
     if (!stroke || ev.pointerId !== stroke.id) return
     ev.stopImmediatePropagation()
     const s = stroke; stroke = null
@@ -355,7 +437,7 @@ export function createDrawTool(api) {
     const before = new Set(api.descs().map(d => d.id))
     finish(s)
     // Show depth: a new form or panel (not a line, which may go on) turns the view a little and back.
-    const fresh = api.descs().find(d => !before.has(d.id) && d.type !== 'tube')
+    const fresh = api.descs().find(d => !before.has(d.id) && d.type !== 'tube' && d.type !== 'ink')
     if (opt.peek && fresh) {
       const o = api.objectOf(fresh.id)
       api.peek?.(o && new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()))
@@ -363,15 +445,19 @@ export function createDrawTool(api) {
   }
   canvas.addEventListener('pointerup', end, { capture: true })
   canvas.addEventListener('pointercancel', end, { capture: true })
+  canvas.addEventListener('pointerleave', () => { if (!rub) showRing(null) })
 
-  function clearLine() { lineMain.setAttribute('points', ''); for (const l of lineTwins) l.setAttribute('points', ''); grid.visible = false; api.invalidate() }
-  function cancel() { if (!stroke) return false; stroke = null; clearLine(); api.say('Stroke cancelled.'); return true }
+  function clearLine() { lineMain.setAttribute('points', ''); for (const l of lineTwins) l.setAttribute('points', ''); showRing(null); grid.visible = false; api.invalidate() }
+  function cancel() {
+    if (rub) { showRing(null); endRub(true); api.say('Erasing cancelled.'); return true }
+    if (!stroke) return false; stroke = null; clearLine(); api.say('Stroke cancelled.'); return true
+  }
 
   // A click or tap with Draw on selects the piece under it (Shift adds), as the Select tool does.
   // Lines selected this way can be joined into a form, from the chip beside them.
   function tapped(ev) {
     const ids = api.clickSelect(ev), all = api.descs()
-    const lines = ids.map(id => all.find(d => d.id === id)).filter(d => d?.type === 'tube')
+    const lines = ids.map(id => all.find(d => d.id === id)).filter(d => d?.type === 'tube' || d?.type === 'ink')
     if (lines.length && lines.length === ids.length) openLinesChip(ids, local(ev))
   }
 
@@ -381,11 +467,57 @@ export function createDrawTool(api) {
     let length = 0
     for (let i = 1; i < pts.length; i++) length += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
     if (pts.length < 3 || length < 8) return
+    if (s.ink) { chain = null; return inkFrom(s, pts) }
     if (s.link) return carryOn(s, pts)
     chain = null
     if (comesBack(pts)) return s.mode === 'plane' ? formFrom(s, pts.map(p => onPlane(s.P, p.x, p.y)).filter(Boolean), pts.at(-1)) : panelFrom(s, pts)
     const made = tubeFrom(s, pts)
     if (made) chain = { mode: s.mode, P: s.P, objId: s.obj?.userData.id, ids: made.list.map(d => d.id), w: made.w }
+  }
+
+  // ---- Ink: a stroke kept as a line in space
+  const inkR = (p, s) => (opt.ink / 2) * (opt.pressure && s.pen ? 0.3 + 0.7 * Math.min(1, p.pressure) : 1)
+  // The plane through two points on lines (a stroke from one line to another), turned to face you
+  // as squarely as it can; none when one point is almost straight behind the other.
+  function planeBetween(A, B) {
+    const cam = api.camera(); cam.updateMatrixWorld()
+    const d = B.clone().sub(A).normalize(), toCam = cam.getWorldDirection(new THREE.Vector3()).negate()
+    const N = toCam.addScaledVector(d, -toCam.dot(d))
+    if (N.length() < 0.25) return null
+    N.normalize()
+    const V = new THREE.Vector3().crossVectors(N, d).normalize()
+    return { o: A.clone(), u: d, v: V, n: N, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(N, A) }
+  }
+  function inkFrom(s, pts) {
+    const q = pts.at(-1)
+    let to = opt.snap && !s.keep ? api.lineAt(q.x, q.y, { near: snapPx(s.pen) }) : null
+    let out
+    if (s.mode === 'surface') {
+      const cast = nearPart(s.obj, boxOf(pts.map(p => [p.x, p.y]), 24))
+      out = pts.map(p => { const r = inkR(p, s), h = cast(p.x, p.y); return h && { w: h.p.addScaledVector(h.n, r + 0.05), r } }).filter(Boolean)
+    } else {
+      let P = s.P
+      if (s.from && to && to.w.distanceTo(s.from) > 0.5) P = planeBetween(s.from, to.w) || P
+      else if (!s.from && to) P = makePlane(to.w)
+      const land = P => pts.map(p => { const w = onPlane(P, p.x, p.y); return w && { w, r: inkR(p, s) } }).filter(Boolean)
+      out = land(P)
+      if (P !== s.P && out.length < pts.length * 0.9) { P = s.P; to = null; out = land(P) }   // (that depth is behind you here)
+      lastPlane = P
+    }
+    if (out.length < 2) { if (s.mode === 'surface') api.say('That line is off the piece: draw it over the surface.'); return }
+    if (s.from) out[0].w.copy(s.from)
+    if (to) out.at(-1).w.copy(to.w)
+    const kept = [out[0]]                     // points closer than a fraction of the width add nothing
+    for (const p of out.slice(1, -1)) if (p.w.distanceTo(kept.at(-1).w) >= Math.max(0.03, p.r * 0.3)) kept.push(p)
+    kept.push(out.at(-1))
+    const centre = new THREE.Vector3(); for (const p of kept) centre.add(p.w); centre.divideScalar(kept.length)
+    const desc = { type: 'ink', tube: { pts: kept.map(p => p.w.clone().sub(centre).toArray().map(r2)), r: kept.map(p => r2(Math.max(0.02, p.r))) },
+      position: centre.toArray().map(r2), rotation: [0, 0, 0], scale: [1, 1, 1] }
+    api.addDrawn([desc], mirrorFor(s, kept.map(p => p.w)) || false, [], { select: false })
+    inkCount++
+    if (s.from && to) api.say('Joined between two lines: it lies at their depths.')
+    else if (s.from || to) api.say(`Joined to a line, at its depth.${inkCount < 4 ? ' Turn the view (right-drag) to see it from the side.' : ''}`)
+    else if (inkCount === 1) api.say('A line in space. Turn the view (right-drag) and draw from it: a stroke that starts or ends on a line joins it, at its depth.')
   }
 
   // A stroke that starts at the open end of the last line carries it on. When the line comes
@@ -433,8 +565,8 @@ export function createDrawTool(api) {
   // Selected lines (tubes) joined into one outline and made a form: the plane that fits them best,
   // facing you. Lines with a mirrored copy give the form one; a live Mirror X stays live.
   function linesToForm(ids, mode = opt.form) {
-    const all = api.descs(), ds = ids.map(id => all.find(d => d.id === id)).filter(d => d?.type === 'tube')
-    if (!ds.length) { api.say('Select lines (tubes) first: click them with Draw on, Shift-click for more.'); return null }
+    const all = api.descs(), ds = ids.map(id => all.find(d => d.id === id)).filter(d => d?.type === 'tube' || d?.type === 'ink')
+    if (!ds.length) { api.say('Select lines first: click them with Draw on, Shift-click for more.'); return null }
     const paths = ds.map(d => {
       const o = api.objectOf(d.id); o.updateMatrixWorld(true)
       return d.tube.pts.map(p => new THREE.Vector3(...p).applyMatrix4(o.matrixWorld))
@@ -508,7 +640,8 @@ export function createDrawTool(api) {
     return { at: new THREE.Box3().setFromObject(part).getCenter(new THREE.Vector3()), q: part.getWorldQuaternion(new THREE.Quaternion()) }
   }
   function mirrorFor(s, pts) {
-    const axes = ['x', 'y', 'z'].filter(a => opt.sym[a]); if (!axes.length || !pts.length) return null
+    const sym = s.ink ? opt.inkSym : opt.sym
+    const axes = ['x', 'y', 'z'].filter(a => sym[a]); if (!axes.length || !pts.length) return null
     const { at, q } = s.frame || symFrame(s), qi = q.clone().invert(), v = new THREE.Vector3()
     const lo = { x: Infinity, y: Infinity, z: Infinity }, hi = { x: -Infinity, y: -Infinity, z: -Infinity }
     for (const p of pts) { v.copy(p).sub(at).applyQuaternion(qi); for (const a of axes) { lo[a] = Math.min(lo[a], v[a]); hi[a] = Math.max(hi[a], v[a]) } }
@@ -685,7 +818,8 @@ export function createDrawTool(api) {
   let sizing = null
   function sizeStart(ev, hover = false) {
     const hud = document.createElement('div'); hud.id = 'brushHud'; wrap.appendChild(hud)
-    sizing = { from: [ev.clientX, ev.clientY], start: { size: opt.size, smoothing: opt.smoothing }, axis: null, hud, hover, xy: local(ev) }
+    const key = ink() ? 'ink' : 'size'
+    sizing = { from: [ev.clientX, ev.clientY], key, start: { [key]: opt[key], smoothing: opt.smoothing }, axis: null, hud, hover, xy: local(ev) }
     sizeShow()
   }
   function sizeMove(ev) {
@@ -696,12 +830,12 @@ export function createDrawTool(api) {
       const a = Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI
       sizing.axis = a >= 60 ? 'v' : 'd'     // (nothing goes sideways: level counts as diagonal)
     }
-    if (sizing.axis === 'v') opt.size = r2(Math.max(0.1, Math.min(20, sizing.start.size * 2 ** (dy / 150))))
+    if (sizing.axis === 'v') opt[sizing.key] = r2(Math.max(0.1, Math.min(20, sizing.start[sizing.key] * 2 ** (dy / 150))))
     else opt.smoothing = Math.max(0, Math.min(100, Math.round(sizing.start.smoothing + Math.sign(dy) * Math.hypot(dx, dy) / 2)))
     sizeShow()
   }
   function sizeShow() {
-    const s = sizing, a = `↕ Size ${opt.size} cm`, b = `⤢ Smoothing ${opt.smoothing} %`
+    const s = sizing, a = `↕ ${s.key === 'ink' ? 'Width' : 'Size'} ${opt[s.key]} cm`, b = `⤢ Smoothing ${opt.smoothing} %`
     s.hud.textContent = s.axis === 'v' ? a : s.axis === 'd' ? b : `${a} · ${b}`
     Object.assign(s.hud.style, { left: `${canvas.offsetLeft + s.xy.x + 16}px`, top: `${canvas.offsetTop + s.xy.y - 12}px` })
   }
@@ -718,7 +852,35 @@ export function createDrawTool(api) {
   }, { capture: true })
 
   // ---- the options bar (while Draw is the tool)
+  function setKind(kind) { opt.kind = kind === 'forms' ? 'forms' : 'ink'; eraseOn = false; chain = null; closeChip(); showRing(null); remember(); api.refreshOptions() }
+  function setErase(on) { if (!ink()) return; eraseOn = !!on; showRing(null); api.refreshOptions() }
   function renderOptions(add) {
+    const kinds = add('<div class="seg" role="group" aria-label="What a line becomes" title="Ink: lines stay lines, like a pen in space. Forms: what you draw becomes a solid piece"></div>')
+    for (const [kind, label, title] of [['ink', 'Ink', 'Lines stay lines, like a pen in space: turn the view and draw from them'],
+      ['forms', 'Forms', 'Closed outlines become forms, open lines tubes']]) {
+      const b = document.createElement('button')
+      b.textContent = label; b.id = `draw3d-kind-${kind}`; b.title = title; b.setAttribute('aria-pressed', String(opt.kind === kind))
+      b.addEventListener('click', () => setKind(kind))
+      kinds.appendChild(b)
+    }
+    const range = (id, label, key, min, max, step, unit, title = label) => {
+      const el = add(`<label class="opt" for="${id}" title="${title}">${label} <input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${opt[key]}"><span class="val">${opt[key]} ${unit}</span></label>`)
+      const input = el.querySelector('input'), val = el.querySelector('.val')
+      input.addEventListener('input', () => { opt[key] = Number(input.value); val.textContent = `${opt[key]} ${unit}` })
+      input.addEventListener('change', () => { remember(); input.blur() })
+    }
+    const toggle = (id, label, key, title) => add(`<button id="${id}" class="text" aria-pressed="${opt[key]}" title="${title}">${label}</button>`)
+      .addEventListener('click', () => { opt[key] = !opt[key]; remember(); api.refreshOptions() })
+    if (ink()) {
+      range('draw3d-ink', 'Width', 'ink', 0.1, 5, 0.1, 'cm', 'How wide the line is, at full pressure (Alt + right-drag on the view changes it too)')
+      range('draw3d-smoothing', 'Smoothing', 'smoothing', 0, 100, 1, '%')
+      toggle('draw3d-pressure', 'Pressure', 'pressure', 'Lines are thinner where the pen presses lightly')
+      toggle('draw3d-snap', 'Join lines', 'snap', 'A stroke that starts or ends on a line joins it, at its depth; from one line to another, it lies between them. A ring shows where it joins')
+      add(`<button id="draw3d-erase" class="text" aria-pressed="${eraseOn}" title="Rub over lines to remove them (E); D draws again">Erase</button>`)
+        .addEventListener('click', () => setErase(!eraseOn))
+      symToggles(add, opt.inkSym, 'draw3d', () => { remember(); api.refreshOptions() })
+      return
+    }
     add('<span class="optlabel" title="What a closed outline drawn in space becomes: draw it in one stroke, or in several that meet end to end">Outlines become</span>')
     const seg = add('<div class="seg" role="group" aria-label="Outlines become" title="What a closed outline drawn in space becomes"></div>')
     for (const [mode, label] of [['inflate', 'Inflate'], ['extrude', 'Extrude'], ['revolve', 'Revolve']]) {
@@ -727,17 +889,9 @@ export function createDrawTool(api) {
       b.addEventListener('click', () => { opt.form = mode; remember(); api.refreshOptions() })
       seg.appendChild(b)
     }
-    const range = (id, label, key, min, max, step, unit) => {
-      const el = add(`<label class="opt" for="${id}" title="${label}">${label} <input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${opt[key]}"><span class="val">${opt[key]} ${unit}</span></label>`)
-      const input = el.querySelector('input'), val = el.querySelector('.val')
-      input.addEventListener('input', () => { opt[key] = Number(input.value); val.textContent = `${opt[key]} ${unit}` })
-      input.addEventListener('change', () => { remember(); input.blur() })
-    }
     range('draw3d-size', 'Tube', 'size', 0.1, 10, 0.1, 'cm')
     range('draw3d-thickness', 'Panel', 'thickness', 0.2, 5, 0.1, 'cm')
     range('draw3d-smoothing', 'Smoothing', 'smoothing', 0, 100, 1, '%')
-    const toggle = (id, label, key, title) => add(`<button id="${id}" class="text" aria-pressed="${opt[key]}" title="${title}">${label}</button>`)
-      .addEventListener('click', () => { opt[key] = !opt[key]; remember(); api.refreshOptions() })
     toggle('draw3d-pressure', 'Pressure', 'pressure', 'Tubes are thinner where the pen presses lightly')
     symToggles(add, opt.sym, 'draw3d', () => { remember(); api.refreshOptions() })
     toggle('draw3d-peek', 'Show depth', 'peek', 'After a form or panel is made, the view turns a little and back, so you see it is 3D')
@@ -748,15 +902,20 @@ export function createDrawTool(api) {
     if (ev.key === 'Escape' && cancel()) return true
     if (ev.key === 'Escape' && chip) { closeChip(); return true }
     if (ev.key === 'Escape') chain = null     // (the next stroke starts a new line; Esc goes on to deselect)
+    const plain = !ev.metaKey && !ev.ctrlKey && !ev.altKey
+    if (ink() && plain && ev.key.toLowerCase() === 'e' && !stroke) { setErase(true); api.say('Erasing: rub over lines to remove them. D draws again.'); return true }
+    if (ink() && plain && ev.key.toLowerCase() === 'd' && eraseOn) { setErase(false); api.say('Drawing.'); return true }
     if (ev.key === 'Alt' && sizing?.hover) return true
     return false
   }
   function keyup(ev) { if (ev.key === 'Alt' && sizing?.hover) sizeEnd(false) }
 
   return {
-    options: opt, renderOptions, keydown, keyup, switchForm, linesToForm,
-    get drawing() { return !!stroke },
+    options: opt, renderOptions, keydown, keyup, switchForm, linesToForm, setKind, setErase,
+    get drawing() { return !!stroke || !!rub },
+    get erasing() { return eraseOn },
+    get sheet() { return lastPlane && { o: lastPlane.o.toArray(), n: lastPlane.n.toArray() } },   // (the sheet Shift keeps)
     get chain() { return chain && { mode: chain.mode, ids: chain.ids.slice(), points: chain.w.length } },
-    stop() { cancel(); closeChip(); chain = null; if (sizing) sizeEnd(true) },
+    stop() { cancel(); closeChip(); chain = null; eraseOn = false; showRing(null); if (sizing) sizeEnd(true) },
   }
 }
