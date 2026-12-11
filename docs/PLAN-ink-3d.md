@@ -19,7 +19,7 @@ The line always lands exactly under the pen from where you drew it; only its dep
 ## What was built
 
 - Draw (D) has two kinds: **Ink** (new, the default) and **Forms** (as before). One click switches; it's remembered.
-- Ink lines: flat, unlit, your colour, Width 0.6 cm to start, thinner with light pen pressure. Built as very thin tubes, so they export (GLB, OBJ, STL, USDZ), mirror, select, undo and Cleanse like any piece.
+- Ink lines (as first built; since 1.1.10 they're lit, shaded 3D lines with a finish, 1 cm to start): flat, unlit, your colour, Width 0.6 cm to start, thinner with light pen pressure. Built as very thin tubes, so they export (GLB, OBJ, STL, USDZ), mirror, select, undo and Cleanse like any piece.
 - **E** erases by rubbing (one undo brings it back), **D** draws again. Symmetry X · Y · Z, off to start.
 - New lines aren't selected (so the sheet and mirrors don't jump to the last line). Edit mode stays out of ink lines; **Line → form** turns selected ink lines into a form when wanted.
 

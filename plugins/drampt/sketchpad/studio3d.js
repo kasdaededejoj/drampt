@@ -443,12 +443,6 @@ export function mount(ctx) {
         parts = dressFormParts(desc.params, material)
         parts[0].geometry = shaped(desc, parts[0].geometry)
         if (showsRelief(desc)) { parts[0].material = material.clone(); relief.apply(parts[0], desc) }
-      } else if (desc.type === 'ink') {
-        // Ink: a line in space, flat like ink (unlit, its exact colour) and as wide from every side
-        // (a very thin tube); no shadows, so it reads as drawn.
-        const mesh = new THREE.Mesh(tubeGeometry(desc.tube, 8), new THREE.MeshBasicMaterial({ color: desc.material.color, toneMapped: false }))
-        mesh.userData.ink = true
-        parts = [mesh]
       } else {
         let geo
         if (desc.type === 'extrude') geo = extrudeGeometry(desc.source)
@@ -456,7 +450,7 @@ export function mount(ctx) {
         else if (desc.type === 'revolve') geo = revolveGeometry(desc.source)
         else if (desc.type === 'loft') geo = loftGeometry(desc.sections, desc.scaleCm, desc.gap)
         else if (desc.type === 'imported' || desc.type === 'panel') geo = storedMesh(desc.mesh)
-        else if (desc.type === 'tube') geo = tubeGeometry(desc.tube)
+        else if (desc.type === 'tube' || desc.type === 'ink') geo = tubeGeometry(desc.tube)   // (Ink: a real 3D line, lit and shaded, with a finish)
         else geo = primitiveGeometry(desc.type)
         geo = shaped(desc, geo)
         if (['plane', 'extrude', 'inflate', 'imported', 'panel'].includes(desc.type) || desc.shape?.cage) material.side = THREE.DoubleSide
@@ -712,7 +706,7 @@ export function mount(ctx) {
     if (replace?.length) dropPieces(replace)
     for (const desc of list) {
       if (!desc.id) Object.assign(desc, { id: uid(), name: nameFor(DRAWN[desc.type]), mirror: false, hidden: false, locked: false,
-        material: desc.type === 'tube' ? { ...neutral(), color: ctx.getColor(), finish: 'satin' } : ['panel', 'ink'].includes(desc.type) ? { ...neutral(), color: ctx.getColor() } : neutral() })
+        material: ['tube', 'ink'].includes(desc.type) ? { ...neutral(), color: ctx.getColor(), finish: 'satin' } : desc.type === 'panel' ? { ...neutral(), color: ctx.getColor() } : neutral() })
       descs.push(desc)
       const o = build(desc); world.add(o); objects.set(desc.id, o)
     }
@@ -1708,7 +1702,7 @@ export function mount(ctx) {
       }
       return
     }
-    if (d.type !== 'ink') choice('Finish', 'prop-finish', d.material.finish, Object.entries(FINISHES).map(([k, f]) => [k, f.name]),
+    choice('Finish', 'prop-finish', d.material.finish, Object.entries(FINISHES).map(([k, f]) => [k, f.name]),
       v => { d.material.finish = v; if (METALS[v]) d.material.color = METALS[v].color; rebuildOne(d.id); commit() })
     if (d.relief) row('<p class="note">Has relief: open ✎ Edit shape → Relief to paint more, change the patina or the relief layers.</p>')
     if (d.material.texture) {

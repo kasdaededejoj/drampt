@@ -5,6 +5,12 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-11
 
 ### Improved
+- [Claude] drampt 1.1.10, **Ink lines are real 3D objects**. Adam: "it should be drawing with the same specs you would associate with a 3D object."
+  - **Lit and shaded:** each line is now a round line that takes the light, casts and catches shadows, and has a finish (satin to start; any finish in Properties), in your colour. Before, lines were flat and unlit.
+  - **3D as you draw:** the line grows as a shaded tube under the pen, with its mirror images, as Forms already did. The ring still shows where it will join a line.
+  - **Width** starts at 1 cm (it was 0.6) so the shape reads. Your saved width is kept.
+  - Exports carry ink lines lit, like any piece.
+  - `ink-3d.js` checks lit lines, shadows, the finish and the 1 cm start (33 checks).
 - [Claude] drampt 1.1.9, **Ink and 1.1.8 together**. Two sessions each built a 1.1.8 from 1.1.7: Ink (the entry below, from another session, on `claude/admiring-euler-enwa42`) and "Draw is 3D as you draw" with the Sculpt tool removed. Adam approved combining them, so now:
   - Draw opens on **Ink**.
   - **Forms** grows its stroke as a 3D tube while you draw.

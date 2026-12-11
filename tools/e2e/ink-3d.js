@@ -53,9 +53,9 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
   const sq = L[0]
   const zs = sq.pts.map(q => q[2])
   check('It lies flat on the sheet (one depth, facing you)', Math.max(...zs) - Math.min(...zs) < 0.05, `z ${Math.min(...zs).toFixed(2)}…${Math.max(...zs).toFixed(2)}`)
-  check('As wide as Width (0.6 cm)', Math.abs(Math.max(...sq.r) * 2 - 0.6) < 0.02, `${Math.max(...sq.r) * 2}`)
+  check('As wide as Width (1 cm to start)', Math.abs(Math.max(...sq.r) * 2 - 1) < 0.02, `${Math.max(...sq.r) * 2}`)
   check('New lines are not selected (the sheet and mirrors stay put)', (await p.evaluate(() => drampt3d.selected().length)) === 0)
-  check('Ink is flat and unlit, with no shadows', await p.evaluate(id => { const m = drampt3d.objects.get(id).children[0]; return m.material.isMeshBasicMaterial && !m.castShadow && m.userData.ink }, sq.id))
+  check('Ink is a real 3D line: lit and shaded, with shadows and a finish (satin)', await p.evaluate(id => { const m = drampt3d.objects.get(id).children[0], d = drampt3d.descs().find(x => x.id === id); return !m.material.isMeshBasicMaterial && m.castShadow && d.material.finish === 'satin' }, sq.id))
   check('It takes the current colour', /^#[0-9a-f]{6}$/i.test(sq.color), sq.color)
 
   // ---- 3. hover: a ring shows where a stroke would join
@@ -139,14 +139,14 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
   await stroke(line([fc[0] - hw, fc[1] - hw * 0.5], [fc[0] + hw, fc[1] + hw * 0.4]))
   L = await inks()
   const onBox = L.at(-1)
-  check('A line started on a piece lies on its surface', onBox && onBox.pts.every(q => Math.abs(q[2] - boxSize.max[2] - 0.35) < 0.1), onBox && `z ${onBox.pts[0][2].toFixed(2)} vs face ${boxSize.max[2]}`)
+  check('A line started on a piece lies on its surface', onBox && onBox.pts.every(q => Math.abs(q[2] - boxSize.max[2] - 0.55) < 0.1), onBox && `z ${onBox.pts[0][2].toFixed(2)} vs face ${boxSize.max[2]}`)
 
-  // ---- 11. Properties: Width, no Finish; Line → form; Edit mode stays out
+  // ---- 11. Properties: Width and Finish; Line → form; Edit mode stays out
   await p.keyboard.press('v'); await p.waitForTimeout(150)
   const pt = await toPage(onBox.pts[Math.floor(onBox.pts.length / 2)])     // (after the switch: the options bar's height moves the view)
   await p.mouse.click(pt[0], pt[1]); await p.waitForTimeout(250)
   check('Clicking an ink line selects it', await p.evaluate(id => drampt3d.selected()[0] === id, onBox.id))
-  check('Properties: Width cm, no Finish', !!(await p.$('#prop-tube-width')) && !(await p.$('#prop-finish')))
+  check('Properties: Width cm and Finish, as any piece', !!(await p.$('#prop-tube-width')) && !!(await p.$('#prop-finish')))
   await p.mouse.dblclick(pt[0], pt[1]); await p.waitForTimeout(250)
   check('Double-click doesn\'t open Edit mode on ink', await p.evaluate(() => !drampt3d.edit().active))
   await p.evaluate(id => drampt3d.select([id]), onBox.id); await p.waitForTimeout(150)
@@ -167,9 +167,9 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
   const exp = await p.evaluate(async () => {
     const glb = await drampt3d.toGlb(), stl = await drampt3d.exportFile('stl')
     const text = new TextDecoder().decode(new Uint8Array(glb).slice(0, 4000))
-    return { glb: glb.byteLength, unlit: text.includes('KHR_materials_unlit'), stl: stl.blob.size }
+    return { glb: glb.byteLength, stl: stl.blob.size }
   })
-  check('GLB and STL carry ink lines (GLB as unlit)', exp.glb > 1000 && exp.unlit && exp.stl > 1000, JSON.stringify(exp))
+  check('GLB and STL carry ink lines (lit, as any piece)', exp.glb > 1000 && exp.stl > 1000, JSON.stringify(exp))
 
   // ---- 14. Forms still makes forms; Ink comes back
   await p.click('#draw3d-kind-forms'); await p.waitForTimeout(150)

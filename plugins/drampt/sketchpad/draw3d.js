@@ -1,8 +1,8 @@
 // drampt 3D: the Draw tool (D). Two kinds, chosen at the start of its options bar:
 //
-// INK (the default, 1.1.8): lines stay lines, like a pen in space. Each stroke is a thin line,
-// flat and unlit like ink, as wide from every side (a very thin tube, so it exports, mirrors and
-// selects like any piece). It lands where a 2D stroke would: under the pen, on
+// INK (the default): lines stay lines, like a pen in space. Each stroke is a real 3D line: a tube,
+// lit and shaded like any piece, with a finish and shadows (1.1.10; it was flat and unlit before),
+// 3D as you draw. It lands where a 2D stroke would: under the pen, on
 //   - a line it starts or ends on ("Join lines"): it takes that line's depth there. A stroke from
 //     one line to another lies between them, so lines join into a drawing that holds in 3D;
 //   - else the piece under the pen (drawn on its surface);
@@ -35,7 +35,7 @@ import * as THREE from 'three'
 import { simplify, flipsOf, symToggles } from './shape3d.js'
 
 export const DRAW_DEFAULTS = { kind: 'ink', form: 'inflate', size: 1.2, thickness: 0.6, smoothing: 50, pressure: true, sym: { x: true, y: false, z: false }, peek: true,
-  ink: 0.6, inkSym: { x: false, y: false, z: false }, snap: true }
+  ink: 1, inkSym: { x: false, y: false, z: false }, snap: true }
 const KEY = 'drampt.draw3d.v1'
 const CLOSE_PX = 24           // a stroke ending this near its start is an outline (or 12% of its size, if more)
 const JOIN_PX = 24            // a stroke starting this near the open end of the last line carries it on (touch: 34)
@@ -200,7 +200,8 @@ export function createDrawTool(api) {
   const liveGroup = new THREE.Group(); liveGroup.renderOrder = 4
   api.scene.add(liveGroup)
   let liveMat = null, liveRaf = 0, liveInfo = { points: 0, mirrors: 0 }
-  const liveRadius = p => (opt.size / 2) * (opt.pressure && stroke?.pen ? 0.35 + 0.65 * Math.min(1, p.pressure) : 1)
+  const liveRadius = p => stroke?.ink ? (opt.ink / 2) * (opt.pressure && stroke.pen ? 0.3 + 0.7 * Math.min(1, p.pressure) : 1)
+    : (opt.size / 2) * (opt.pressure && stroke?.pen ? 0.35 + 0.65 * Math.min(1, p.pressure) : 1)
   function clearLive() {
     cancelAnimationFrame(liveRaf); liveRaf = 0
     for (const m of [...liveGroup.children]) { liveGroup.remove(m) }
@@ -436,13 +437,13 @@ export function createDrawTool(api) {
   }
 
   function preview() {
-    if (!stroke.ink && stroke.pts.filter(p => p.w).length >= 2) { liveRaf ||= requestAnimationFrame(buildLive); return }     // Forms: 3D from here on
     fitSvg()
-    const s = steady(stroke.pts, opt.smoothing)
     if (stroke.ink && opt.snap && !stroke.keep && stroke.pts.length > 3) {      // where it would end on a line
       const q = stroke.pts.at(-1), h = api.lineAt(q.x, q.y, { near: snapPx(stroke.pen) })
       showRing(h && toScreen(h.w), 7, 'join')
     }
+    if (stroke.pts.filter(p => p.w).length >= 2) { liveRaf ||= requestAnimationFrame(buildLive); return }     // 3D from here on (Ink and Forms)
+    const s = steady(stroke.pts, opt.smoothing)
     lineMain.setAttribute('points', s.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '))
     lineMain.style.strokeWidth = stroke.pts.length ? 2 : 0
     const ws = stroke.pts.filter(p => p.w).map(p => p.w), spec = ws.length ? mirrorFor(stroke, ws) : null

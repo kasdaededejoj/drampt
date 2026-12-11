@@ -145,14 +145,14 @@ Switch to **3D** in the top bar (or Ctrl/Cmd+Alt+3) for a design and lighting st
 
 The Draw tool has two kinds, the first thing in its options bar: **Ink** (the default) and **Forms**.
 
-**Ink: drawing in 3D, like drawing in 2D** (1.1.9). Every stroke stays a line, like a pen in space: flat and unlit like ink, the same width from every side, in your colour. Nothing puffs or presses.
+**Ink: drawing in 3D, like drawing in 2D** (1.1.9). Every stroke stays a line, like a pen in space, and it's a real 3D object: a round line that's lit and shaded, casts shadows and has a finish (satin to start; change it in Properties), in your colour. It's 3D from the first point you draw. Nothing puffs or presses.
 - **Where a line lands** is under the pen, always; only its depth is chosen for you:
   - **Start or end a stroke on a line** and it joins that line, at its depth there. A ring shows where it will join as the pen hovers or nears the end. **From one line to another,** the stroke lies between them, both ends joined exactly. That is how a drawing becomes 3D: draw the front, turn the view (right-drag), draw the sides out from its corners, then the back from the sides' ends.
   - **On a piece** (the dress form, a model): the line follows its surface.
   - **Otherwise on the sheet,** an upright plane facing you through the selected piece or the middle of the view (in Front, Side and Top, that view's plane); a light grid shows it while you draw. **Shift** as you start keeps the last sheet (the last line's), with no joining.
-- **Width** (0.6 cm to start; Alt + right-drag on the view, up and down), **Smoothing**, **Pressure** (thinner where the pen presses lightly), **Join lines** (on), **Erase**, and **Symmetry X · Y · Z** (off for Ink: live mirror images, as below).
+- **Width** (1 cm to start; Alt + right-drag on the view, up and down), **Smoothing**, **Pressure** (thinner where the pen presses lightly), **Join lines** (on), **Erase**, and **Symmetry X · Y · Z** (off for Ink: live mirror images, as below).
 - **E erases:** rub over lines and they go, in one step (Ctrl/Cmd+Z brings them back); **D** draws again. Click a line to select it (Delete removes it); Properties gives its **Width cm** and colour.
-- **A closed outline stays a line.** To make it solid, select its lines and choose **Line → form** (Inflate, Extrude or Revolve) in the chip or Properties. Lines export as thin tubes (GLB marks them unlit).
+- **A closed outline stays a line.** To make it solid, select its lines and choose **Line → form** (Inflate, Extrude or Revolve) in the chip or Properties. Lines export like any piece.
 
 **Forms:** make pieces by drawing on the 3D view, with the same Smoothing and pen pressure as 2D brushes. **The line is 3D as you draw:** a shaded tube grows under the pen, on the drawing plane or the piece, with its mirror images, and takes its final shape when you lift the pen. After a form or panel is made the view turns a little and back (**Show depth**, a toggle in the options) so you see it's 3D:
 
