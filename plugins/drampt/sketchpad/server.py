@@ -41,6 +41,7 @@ FILES = {
     "/fx.js": ("fx.js", "text/javascript; charset=utf-8"),
     "/fxpanel.js": ("fxpanel.js", "text/javascript; charset=utf-8"),
     "/wheel.js": ("wheel.js", "text/javascript; charset=utf-8"),
+    "/extend.js": ("extend.js", "text/javascript; charset=utf-8"),
     "/turn.js": ("turn.js", "text/javascript; charset=utf-8"),
     "/vendor/three-0.186.1/addons/exporters/OBJExporter.js": ("vendor/three-0.186.1/addons/exporters/OBJExporter.js", "text/javascript; charset=utf-8"),
     "/vendor/three-0.186.1/addons/exporters/STLExporter.js": ("vendor/three-0.186.1/addons/exporters/STLExporter.js", "text/javascript; charset=utf-8"),

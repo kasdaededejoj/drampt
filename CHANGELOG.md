@@ -5,6 +5,12 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-11
 
 ### Added
+- [Claude] drampt 1.1.11, batch 1 of 9: **Alt+Q panels** (`sketchpad/extend.js`, new). Point at something and press **Alt+Q** for its deeper options, each with a plain line on what it does and its key.
+  - **Other ways to open one:** right-click a button, a menu row or an Outliner row, or right-click a 3D piece without dragging (a right-drag still turns the view). On iPad, long-press a button. On the 2D canvas, right-click and hold is still the brush wheel, and Alt+Q there opens the current tool's panel.
+  - **Where it goes:** beside what you pointed at, never over it, inside the window. Under the top bars, and as a sheet across the bottom on a phone.
+  - **Using it:** drag it by its title. The pin keeps it open, and where you put it, after a reload. Alt+Q again, Esc or a click outside closes it; one unpinned panel at a time.
+  - For now every button shows what it does, its key and **Use it**; the 3D piece has Frame, Duplicate, Delete. The richer panels (3D piece, Draw, Brush, then the rest) come in batches 2 to 8.
+  - New test `tools/e2e/extend.js` (35 checks): every way of opening, moving, pinning across a reload, closing; the brush wheel, Q, the History dial and the 3D right-drag still work; iPad long-press; the phone sheet. Brush wheel 20, History and select 23, 3D select 21, Lite 30, tablet and phone 56, 2D polish 45, Draw in 3D 47 still pass.
 - [Claude] **The final plan for 1.1.11** (`docs/PLAN-extension-and-keys.md`, rewritten). Adam: "good, recalibrate / maintain our final plan for our next execution (plan for opus extra)". All four recommended decisions are taken.
   - **Alt+Q panels:** right-click opens them too, except on the 2D canvas, where right-click stays the brush wheel. Long-press opens them on iPad. Each row has a plain line on what it does; 3D choices preview on hover; panels can be pinned.
   - **Line cross-sections:** round, flat or square, for Ink lines and tubes.

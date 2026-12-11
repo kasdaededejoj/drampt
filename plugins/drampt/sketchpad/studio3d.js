@@ -972,6 +972,16 @@ export function mount(ctx) {
     }
     return lineNear(ev, first) || id      // (a line just in front of a piece is what was meant)
   }
+  // A right-click (no drag) on a piece opens its Alt+Q panel; a right-drag still turns the view.
+  let rightAt = null
+  canvas.addEventListener('pointerdown', ev => {
+    rightAt = ev.button === 2 && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey ? { x: ev.clientX, y: ev.clientY } : null
+  })
+  canvas.addEventListener('pointerup', ev => {
+    const r = rightAt; rightAt = null
+    if (!r || ev.button !== 2 || edit?.active || Math.hypot(ev.clientX - r.x, ev.clientY - r.y) > 4) return
+    if (pickAt(ev)) ctx.openPanelAt?.(ev.clientX, ev.clientY, 'right')
+  })
   canvas.addEventListener('pointerup', ev => {
     if (edit?.active || !downAt || !['select', 'move', 'rotate', 'scale'].includes(tool) || spaceHeld) return
     if (Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 4) return
@@ -1442,6 +1452,7 @@ export function mount(ctx) {
     if (tool === 'draw') { draw.renderOptions(add); add('<span class="sep"></span>') }
     add(`<span class="hint">${t.hint}</span>`)
     if (menuOpen) renderMenu()
+    ctx.panelsChanged?.()
   }
 
   function toggleMenu(force) {
@@ -1493,6 +1504,7 @@ export function mount(ctx) {
   function refreshPanels() {
     if (!visible) return
     renderOutliner(); renderProperties(); refreshStatus()
+    ctx.panelsChanged?.()
   }
 
   // Folders hold objects: drag an object onto a folder to put it in, onto anything else to take it out.
@@ -1508,6 +1520,7 @@ export function mount(ctx) {
     }
     for (const [d, depth] of rows) {
       const li = document.createElement('li')
+      li.dataset.id = d.id
       li.className = [selected.includes(d.id) ? 'active' : '', d.type === 'folder' ? 'folder' : '', depth ? 'inside' : ''].join(' ').trim()
       li.draggable = !d.locked
       li.innerHTML = (d.type === 'folder' ? `<button class="twisty" aria-label="Open or close folder">${d.collapsed ? '▸' : '▾'}</button>` : '') +
@@ -2097,6 +2110,43 @@ export function mount(ctx) {
   const kept = referencedKeys(current)
   if (kept.size) restorePersisted(kept).then(() => { rebuildAll(); refreshPanels() })
 
+  // ---- Alt+Q panels (extend.js asks through app.js)
+  // What is under the pointer: a piece (it becomes the selection), else the current tool; a tool
+  // button, or an Outliner row.
+  function panelTarget(x, y, via, spot) {
+    const piece = id => ({ key: 'piece', before: () => { if (!selected.includes(id) || selected.length > 1) select([id]) } })
+    if (spot) {
+      const m = spot.id?.match(/^tool3d-(\w+)$/)
+      if (m) return { key: `3d:tool:${m[1]}`, anchor: spot }
+      const li = spot.closest('#outliner li[data-id]')
+      if (li && !descs.find(d => d.id === li.dataset.id)?.locked) return { ...piece(li.dataset.id), anchor: li }
+      return null
+    }
+    if (edit.active || cameraTools.looking) return null
+    const id = pickAt({ clientX: x, clientY: y, pointerType: 'mouse' })
+    return id ? piece(id) : { key: toolPanelKey(), canvas: true }
+  }
+  const toolPanelKey = () => `3d:tool:${tool}`
+  function panelSpec(key) {
+    if (key === 'piece') {
+      const d = selected.length === 1 && descs.find(x => x.id === selected[0])
+      return d ? piecePanel(d) : { title: 'Piece', rows: [{ type: 'info', text: 'Click a piece and its options show here. Right-click a piece, or point at it and press Alt+Q, to open this.' }] }
+    }
+    const m = key.match(/^3d:tool:(\w+)$/)
+    const t = m && TOOLS.find(x => x.id === m[1])
+    if (!t) return null
+    return { title: t.name, rows: [
+      { type: 'info', text: t.hint, keyText: t.key ? t.key.toUpperCase() : 'Space' },
+      { type: 'actions', actions: [{ label: tool === t.id ? 'In use' : 'Use it', disabled: tool === t.id, run: () => setTool(t.id) }] }] }
+  }
+  function piecePanel(d) {
+    return { title: d.name, rows: [
+      { type: 'actions', label: 'Piece', actions: [
+        { label: 'Frame it', help: 'Turn the view to show this piece (F).', run: frame },
+        { label: 'Duplicate', help: 'A copy beside it (Ctrl/Cmd+D).', run: duplicate },
+        { label: 'Delete', help: 'Remove it (Delete). Undo brings it back.', run: deleteSelected }] }] }
+  }
+
   // For automated checks.
   window.drampt3d = { descs: () => descs, settings: () => settings, objects, select, selected: () => selected.slice(), setTool, setView, addPrimitive, addDressForm,
     addFromDrawing, addLight, draw: () => draw, tool: () => tool, THREE, addLoft, undo, redo, frame, toGlb, renderer, scene, camera: () => camera, gizmo,
@@ -2105,7 +2155,7 @@ export function mount(ctx) {
     symPlanesShown: () => { refreshSymPlanes(); return ['x', 'y', 'z'].filter(a => planeParts[a].holder.visible) }, piecesIn, cut, paste, copySelection, clip: () => clip, peeking: () => !!peeking, addCamera, addModel, exportFile, importFile, relief, groupSelected, rebuildAll, commit, isolate: id => isolate(descs.find(d => d.id === id)), moveToFolder }
 
   return { show, hide, resize, renderTools, renderOptions, keydown, keyup, setColor, pasteImage, toPngBlob, toSvg, toGlb, hasContent, placeFrame,
-    cleanse, bringBackCleansed, hasCleansed, get cleansing() { return cleansing }, undo, redo,
+    cleanse, bringBackCleansed, hasCleansed, get cleansing() { return cleansing }, undo, redo, panelTarget, panelSpec, toolPanelKey,
     exportFile, importPicker, copySelection, paste, pasteCancel, selectAll,
     history: () => ({ undo: undoStack.length, redo: redoStack.length }) }
 }

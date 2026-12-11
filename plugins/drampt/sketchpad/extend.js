@@ -1,0 +1,368 @@
+// Alt+Q panels (1.1.11). Point at anything and press Alt+Q for its deeper options, each with one
+// plain line on what it does. Right-click opens one too (a button, a menu row, an Outliner row, a
+// 3D piece; on the 2D canvas right-click stays the brush wheel), and so does a long-press on a
+// touch screen. The panel opens beside what you pointed at and never covers it. Drag it by its
+// title; the pin keeps it open, and where you put it, after a reload. Alt+Q again, Esc or a click
+// outside closes it (a pinned one stays). One unpinned panel at a time.
+//
+// app.js says what a panel holds. resolve(el, x, y, via) names the panel for what is under the
+// pointer, { key, anchor, canvas }, and build(key) returns { title, rows } (null when it can't
+// show now: a 3D panel while in 2D). Rows are plain descriptions:
+//   { type: 'seg' | 'cards' | 'swatches', label, help, options: [{ value, label, help, img, title }],
+//     value(), set(v), preview?(v), previewEnd?() }      (hovering a choice previews it)
+//   { type: 'range', label, help, min, max, step, unit, value(), set(v) }
+//   { type: 'toggle', label, help, value(), set(on) }
+//   { type: 'actions', label, help, actions: [{ label, help, run, disabled, id, pressed }] }
+//   { type: 'info', text, keyText }      { type: 'heading', text }
+// Any row may name its keys: keys: ['size-down', 'size-up'] (keyLabel turns each into a key cap),
+// or keyText: 'B'.
+
+const STORE = 'drampt.panels.v1'
+const HOLD = 350            // ms: Alt+Q held this long over the empty canvas shows the key map
+const PRESS = 500           // ms: a long-press on a touch screen
+const GAP = 8
+const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+const PIN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 1.8l4.2 4.2-1.5.5-2.4 2.4.2 3.2-1.3 1.3-2.7-2.7-3.9 3.9H2v-.6l3.9-3.9-2.7-2.7 1.3-1.3 3.2.2 2.4-2.4z" fill="currentColor"/></svg>'
+
+export function createExtend({ resolve, build, say = () => {}, keyLabel = () => '', keyMap = null, onOpen = () => {} }) {
+  const panels = new Map()          // key -> { key, el, body, pinned, anchor, spec, sig, ctl, preview }
+  let saved = load()                // pinned panels: key -> { x, y }
+  let pointer = { x: innerWidth / 2, y: innerHeight / 2, el: null }
+  let altQ = null                   // Alt+Q held over the empty canvas: { t, timer, map }
+  let pressed = 0                   // when a long-press last opened a panel
+  let z = 40
+
+  function load() { try { return JSON.parse(localStorage.getItem(STORE)) || {} } catch (_) { return {} } }
+  function store() { try { localStorage.setItem(STORE, JSON.stringify(saved)) } catch (_) { /* storage blocked */ } }
+
+  const unpinned = () => [...panels.values()].find(p => !p.pinned)
+  const pointRect = (x, y) => ({ left: x - 14, right: x + 14, top: y - 14, bottom: y + 14 })
+  const rectOf = a => a?.getBoundingClientRect ? a.getBoundingClientRect() : a
+
+  // ---- what is under the pointer
+  function targetAt(x, y, via, el = document.elementFromPoint(x, y)) {
+    const inside = el?.closest?.('.xpanel')
+    if (inside) return { inPanel: inside.dataset.key }
+    const t = el && resolve(el, x, y, via)
+    if (!t) return null
+    return { ...t, anchor: t.anchor || pointRect(x, y) }
+  }
+
+  // ---- opening and closing
+  function open(key, anchor, { pinned = false, at = null, via = 'key' } = {}) {
+    let p = panels.get(key)
+    if (p) { front(p); if (!p.pinned && anchor) { p.anchor = anchor; place(p) } return p }
+    for (const q of [...panels.values()]) if (!q.pinned) close(q.key)
+    const el = document.createElement('div')
+    el.className = 'xpanel'; el.dataset.key = key; el.setAttribute('role', 'dialog')
+    el.innerHTML = `<div class="xhead"><span class="xtitle"></span>` +
+      `<button class="xpin" aria-pressed="false" title="Pin: keep this panel open, here, after a reload too">${PIN}</button>` +
+      '<button class="xclose" title="Close (Esc or Alt+Q)" aria-label="Close">×</button></div><div class="xbody"></div>'
+    p = { key, el, body: el.querySelector('.xbody'), pinned, anchor, via, spec: null, sig: '', ctl: [], preview: null }
+    panels.set(key, p)
+    document.body.appendChild(el)
+    el.querySelector('.xclose').addEventListener('click', () => close(key, true))
+    el.querySelector('.xpin').addEventListener('click', () => pin(p, !p.pinned))
+    dragBy(p, el.querySelector('.xhead'))
+    el.addEventListener('pointerdown', () => front(p))
+    if (!render(p)) {
+      if (!pinned) { el.remove(); panels.delete(key); return null }
+    }
+    if (at) moveTo(p, at.x, at.y); else place(p)
+    pinMark(p)
+    front(p)
+    onOpen(key, via)
+    return p
+  }
+  function close(key, unpin = false) {
+    const p = panels.get(key); if (!p) return
+    endPreview(p)
+    p.el.remove(); panels.delete(key)
+    if (unpin && saved[key]) { delete saved[key]; store() }
+  }
+  function front(p) { p.el.style.zIndex = String(++z) }
+  function pin(p, on) {
+    p.pinned = on
+    if (on) { saved[p.key] = { x: Math.round(p.el.offsetLeft), y: Math.round(p.el.offsetTop) } } else delete saved[p.key]
+    store(); pinMark(p)
+    say(on ? `${p.spec?.title || 'Panel'} pinned: it stays open, here, after a reload too.` : `${p.spec?.title || 'Panel'} unpinned.`)
+  }
+  function pinMark(p) {
+    p.el.classList.toggle('pinned', p.pinned)
+    const b = p.el.querySelector('.xpin')
+    b.setAttribute('aria-pressed', String(p.pinned))
+    b.hidden = p.spec?.pinnable === false
+  }
+  function openTarget(t, via) {
+    const anchor = rectOf(t.anchor)       // (before t.before(), which may redraw what it points at)
+    t.before?.()
+    const p = open(t.key, anchor, { via })
+    if (!p) say('Nothing more to show for that.')
+    return p
+  }
+
+  // ---- where it goes: beside the anchor, inside the window. Under a bar along the top (the top
+  // bar, the options bar), above one along the bottom (Lite's options), else right or left.
+  function place(p) {
+    if (document.body.classList.contains('phone')) { p.el.classList.add('sheet'); return }
+    const r = rectOf(p.anchor) || pointRect(pointer.x, pointer.y)
+    const w = p.el.offsetWidth, h = p.el.offsetHeight, W = innerWidth, H = innerHeight
+    const spots = {
+      right: () => r.right + GAP + w <= W - GAP && [r.right + GAP, Math.min(r.top, H - GAP - h)],
+      left: () => r.left - GAP - w >= GAP && [r.left - GAP - w, Math.min(r.top, H - GAP - h)],
+      below: () => r.bottom + GAP + h <= H - GAP && [r.left, r.bottom + GAP],
+      above: () => r.top - GAP - h >= GAP && [r.left, r.top - GAP - h],
+    }
+    const order = r.bottom < H * 0.2 ? ['below', 'right', 'left', 'above'] : r.top > H * 0.8 ? ['above', 'right', 'left', 'below'] : ['right', 'left', 'below', 'above']
+    const [x, y] = order.map(k => spots[k]()).find(Boolean) || [r.right + GAP, GAP]
+    moveTo(p, x, y)
+  }
+  function moveTo(p, x, y) {
+    const w = p.el.offsetWidth, h = p.el.offsetHeight
+    p.el.style.left = `${Math.round(Math.max(GAP, Math.min(innerWidth - w - GAP, x)))}px`
+    p.el.style.top = `${Math.round(Math.max(GAP, Math.min(innerHeight - Math.min(h, 60) - GAP, y)))}px`
+  }
+  function dragBy(p, head) {
+    head.addEventListener('pointerdown', ev => {
+      if (ev.target.closest('button') || ev.button !== 0) return
+      ev.preventDefault()
+      p.el.classList.remove('sheet')
+      const ox = ev.clientX - p.el.offsetLeft, oy = ev.clientY - p.el.offsetTop
+      head.setPointerCapture(ev.pointerId)
+      const move = e => moveTo(p, e.clientX - ox, e.clientY - oy)
+      const up = () => {
+        head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', up); head.removeEventListener('pointercancel', up)
+        if (p.pinned) { saved[p.key] = { x: p.el.offsetLeft, y: p.el.offsetTop }; store() }
+      }
+      head.addEventListener('pointermove', move); head.addEventListener('pointerup', up); head.addEventListener('pointercancel', up)
+    })
+  }
+
+  // ---- what it shows
+  const signature = rows => rows.map(r => `${r.type}:${r.label || r.text || ''}:${(r.options || r.actions || []).length}`).join('|')
+  function render(p) {
+    const spec = build(p.key)
+    if (!spec) { p.el.hidden = true; p.spec = null; return false }
+    p.el.hidden = false
+    p.el.querySelector('.xtitle').textContent = spec.title
+    p.el.setAttribute('aria-label', `${spec.title} options`)
+    p.el.classList.toggle('wide', !!spec.wide)
+    const sig = signature(spec.rows)
+    if (p.spec && sig === p.sig) {           // the same rows: refresh their values in place
+      spec.rows.forEach((row, i) => p.ctl[i].update(row))
+    } else {
+      endPreview(p)
+      p.body.innerHTML = ''
+      p.ctl = spec.rows.map(row => { const c = rowFor(p, row); p.body.appendChild(c.el); return c })
+    }
+    p.spec = spec; p.sig = sig
+    return true
+  }
+  let pending = 0
+  function refresh() {                       // values changed somewhere: show them (once a frame)
+    if (pending) return
+    pending = requestAnimationFrame(() => {
+      pending = 0
+      for (const p of [...panels.values()]) {
+        const shown = render(p)
+        if (!shown && !p.pinned) close(p.key)
+        else if (shown) pinMark(p)
+      }
+      restore()
+    })
+  }
+  function restore() {                       // pinned panels that can show now (after a reload, or back in 2D or 3D)
+    for (const [key, at] of Object.entries(saved)) if (!panels.has(key)) open(key, null, { pinned: true, at, via: 'pin' })
+  }
+
+  function keysHtml(row) {
+    const caps = (row.keys || []).map(id => keyLabel(id)).filter(Boolean)
+    if (row.keyText) caps.push(row.keyText)
+    return caps.length ? `<span class="xkeys">${caps.map(k => `<kbd>${esc(k)}</kbd>`).join('')}</span>` : ''
+  }
+  function rowFor(p, row) {
+    const el = document.createElement('div')
+    el.className = `xrow x-${row.type}`
+    const cur = { row }
+    const help = text => { const h = el.querySelector('.xhelp'); if (h) h.textContent = text ?? cur.row.help ?? '' }
+    const head = row.label ? `<div class="xline"><span class="xlabel">${esc(row.label)}</span>${keysHtml(row)}</div>` : ''
+    const helpLine = row.help !== undefined || row.options?.some(o => o.help) || row.actions?.some(a => a.help) ? `<div class="xhelp">${esc(row.help || '')}</div>` : ''
+    let update = () => {}
+    if (row.type === 'heading') {
+      el.innerHTML = `<span class="xheading">${esc(row.text)}</span>`
+      update = r => { cur.row = r; el.firstChild.textContent = r.text }
+    } else if (row.type === 'info') {
+      el.innerHTML = `<div class="xline"><span class="xinfo">${esc(row.text)}</span>${keysHtml(row)}</div>`
+      update = r => { cur.row = r; el.querySelector('.xinfo').textContent = r.text }
+    } else if (row.type === 'seg' || row.type === 'cards' || row.type === 'swatches') {
+      el.innerHTML = `${head}<div class="xchoices" role="group" aria-label="${esc(row.label || '')}"></div>${helpLine}`
+      const box = el.querySelector('.xchoices')
+      const buttons = row.options.map(o => {
+        const b = document.createElement('button')
+        b.type = 'button'; b.dataset.value = String(o.value)
+        if (row.type === 'swatches') { b.className = 'xswatch'; b.style.background = o.value; b.title = o.title || o.label || o.value; b.setAttribute('aria-label', o.label || o.value) }
+        else if (row.type === 'cards') { b.className = 'xcard'; b.innerHTML = `<span class="ximg">${o.img || ''}</span><span>${esc(o.label)}</span>` }
+        else b.textContent = o.label
+        if (o.title && row.type !== 'swatches') b.title = o.title
+        b.addEventListener('pointerenter', ev => {
+          help(o.help)
+          if (ev.pointerType !== 'touch' && cur.row.preview) startPreview(p, cur, o.value)
+        })
+        b.addEventListener('click', () => {
+          endPreview(p)
+          cur.row.set(o.value)
+          refresh()
+        })
+        box.appendChild(b)
+        return b
+      })
+      box.addEventListener('pointerleave', () => { help(); endPreview(p) })
+      update = r => {
+        cur.row = r
+        const v = r.value?.()
+        buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(String(r.options[i].value) === String(v))))
+      }
+    } else if (row.type === 'range') {
+      el.innerHTML = `${head}<div class="xctl"><input type="range" min="${row.min}" max="${row.max}" step="${row.step || 1}" aria-label="${esc(row.label)}"><span class="xval"></span></div>${helpLine}`
+      const input = el.querySelector('input'), val = el.querySelector('.xval')
+      const show = v => { val.textContent = `${v}${cur.row.unit ?? ''}` }
+      input.addEventListener('input', () => { const v = Number(input.value); cur.row.set(v); show(cur.row.value()) })
+      input.addEventListener('change', () => refresh())
+      update = r => {
+        cur.row = r
+        if (document.activeElement !== input || !input.matches(':active')) input.value = r.value()
+        show(r.value())
+      }
+    } else if (row.type === 'toggle') {
+      el.innerHTML = `<div class="xline"><span class="xlabel">${esc(row.label)}</span>${keysHtml(row)}<button type="button" class="xswitch" role="switch" aria-label="${esc(row.label)}"><span></span></button></div>${helpLine}`
+      const b = el.querySelector('.xswitch')
+      b.addEventListener('click', () => { cur.row.set(!cur.row.value()); refresh() })
+      update = r => { cur.row = r; b.setAttribute('aria-checked', String(!!r.value())) }
+    } else if (row.type === 'actions') {
+      el.innerHTML = `${head}<div class="xactions"></div>${helpLine}`
+      const box = el.querySelector('.xactions')
+      const buttons = row.actions.map(a => {
+        const b = document.createElement('button')
+        b.type = 'button'; b.className = 'text'; b.textContent = a.label
+        if (a.id) b.id = a.id
+        if (a.title) b.title = a.title
+        b.addEventListener('pointerenter', () => help(a.help))
+        b.addEventListener('click', () => { const i = buttons.indexOf(b); cur.row.actions[i].run(); refresh() })
+        box.appendChild(b)
+        return b
+      })
+      box.addEventListener('pointerleave', () => help())
+      update = r => {
+        cur.row = r
+        buttons.forEach((b, i) => {
+          const a = r.actions[i]
+          b.disabled = !!a.disabled
+          if (a.pressed !== undefined) b.setAttribute('aria-pressed', String(!!a.pressed)); else b.removeAttribute('aria-pressed')
+        })
+      }
+    }
+    update(row)
+    return { el, update }
+  }
+
+  // ---- hovering a choice previews it; leaving, Esc or closing puts it back
+  function startPreview(p, cur, v) {
+    if (p.preview && p.preview.cur !== cur) endPreview(p)
+    p.preview = { cur }
+    cur.row.preview(v)
+  }
+  function endPreview(p) {
+    const pv = p.preview; if (!pv) return
+    p.preview = null
+    pv.cur.row.previewEnd?.()
+  }
+
+  // ---- input
+  addEventListener('pointermove', ev => { pointer = { x: ev.clientX, y: ev.clientY } }, true)
+  addEventListener('pointerdown', ev => {
+    pointer = { x: ev.clientX, y: ev.clientY }
+    if (!ev.target.closest?.('.xpanel')) { const p = unpinned(); if (p) close(p.key) }
+    pressStart(ev)
+  }, true)
+
+  const typingText = () => {
+    const el = document.activeElement
+    return !!el && (el.tagName === 'TEXTAREA' || el.isContentEditable || (el.tagName === 'INPUT' && /^(text|search|number|)$/.test(el.getAttribute('type') || '')))
+  }
+  const isAltQ = ev => ev.code === 'KeyQ' && ev.altKey && !ev.ctrlKey && !ev.metaKey
+  addEventListener('keydown', ev => {
+    if (isAltQ(ev)) {
+      if (typingText()) return
+      ev.preventDefault(); ev.stopImmediatePropagation()
+      if (ev.repeat || altQ) return
+      const t = targetAt(pointer.x, pointer.y, 'key')
+      const open = unpinned()
+      if (t?.inPanel || (open && t && open.key === t.key)) { if (open) close(open.key); return }
+      if (!t) { if (open) close(open.key); else say('Point at a button, a menu row or a piece, then press Alt+Q.'); return }
+      if (t.canvas && keyMap) {                // over the empty canvas: a tap opens the tool's panel, a hold the key map
+        altQ = { t, map: false, timer: setTimeout(() => { if (altQ) { altQ.map = true; keyMap(true) } }, HOLD) }
+        return
+      }
+      openTarget(t, 'key')
+      return
+    }
+    if (ev.key === 'Escape') {
+      const p = unpinned() || [...panels.values()].find(q => q.preview)
+      if (!p) return
+      ev.preventDefault(); ev.stopImmediatePropagation()
+      if (p.pinned) endPreview(p); else close(p.key)
+    }
+  }, true)
+  addEventListener('keyup', ev => {
+    if (!altQ || !(ev.code === 'KeyQ' || ev.key === 'Alt')) return
+    const a = altQ; altQ = null
+    clearTimeout(a.timer)
+    if (a.map) keyMap(false); else openTarget(a.t, 'key')
+  }, true)
+  addEventListener('blur', () => { if (altQ) { const a = altQ; altQ = null; clearTimeout(a.timer); if (a.map) keyMap(false) } })
+
+  // Right-click on a button, a menu row or an Outliner row (canvases decide for themselves: 3D
+  // calls openAt on a right-click without a drag).
+  addEventListener('contextmenu', ev => {
+    if (ev.target.closest?.('.xpanel')) { ev.preventDefault(); return }
+    if (performance.now() - pressed < 900) { ev.preventDefault(); return }     // (the long-press already opened it)
+    if (ev.target.closest?.('canvas, textarea, input:not([type=range]):not([type=checkbox]):not([type=color])')) return
+    const t = targetAt(ev.clientX, ev.clientY, 'right', ev.target)
+    if (!t || t.canvas || t.inPanel) return
+    ev.preventDefault()
+    openTarget(t, 'right')
+  }, true)
+
+  // A long-press (touch or pencil) on a button, menu row or Outliner row.
+  let press = null
+  function pressStart(ev) {
+    clearTimeout(press?.timer); press = null
+    if (ev.pointerType === 'mouse' || ev.button !== 0 || ev.target.closest?.('.xpanel, canvas, [data-own-hold]')) return
+    const t = targetAt(ev.clientX, ev.clientY, 'press', ev.target)
+    if (!t || t.canvas || t.inPanel) return
+    press = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, timer: setTimeout(() => {
+      press = null; pressed = performance.now()
+      openTarget(t, 'press')
+      const swallow = e => { e.preventDefault(); e.stopPropagation() }
+      addEventListener('click', swallow, { capture: true, once: true })
+      setTimeout(() => removeEventListener('click', swallow, { capture: true }), 900)
+    }, PRESS) }
+  }
+  addEventListener('pointermove', ev => { if (press && ev.pointerId === press.id && Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > 8) { clearTimeout(press.timer); press = null } }, true)
+  const pressEnd = ev => { if (press && ev.pointerId === press.id) { clearTimeout(press.timer); press = null } }
+  addEventListener('pointerup', pressEnd, true); addEventListener('pointercancel', pressEnd, true)
+  addEventListener('resize', () => { for (const p of panels.values()) moveTo(p, p.el.offsetLeft, p.el.offsetTop) })
+
+  return {
+    open: (key, anchor, opts) => open(key, anchor, opts),
+    // A canvas asks for the panel at a point (3D: a right-click on a piece, a long-press).
+    openAt(x, y, via = 'right') { const t = targetAt(x, y, via); if (t && !t.inPanel) return openTarget(t, via); return null },
+    close: key => close(key ?? unpinned()?.key),
+    closeAll() { for (const p of [...panels.values()]) if (!p.pinned) close(p.key) },
+    refresh, restore,
+    isOpen: key => panels.has(key) && !panels.get(key).el.hidden,
+    get keys() { return [...panels.keys()].filter(k => !panels.get(k).el.hidden) },
+    get pinned() { return Object.keys(saved) },
+    get previewing() { return [...panels.values()].some(p => p.preview) },
+  }
+}

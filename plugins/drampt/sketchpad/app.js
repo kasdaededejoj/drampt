@@ -18,6 +18,7 @@ import { createTurn } from './turn.js'
 import { sheetToPdf } from './pdf.js'
 import { createVideoWriter, recordLive } from './mp4.js'
 import { setupLayout, placeMenu } from './layout.js'
+import { createExtend } from './extend.js'
 
 const paper = window.paper
 const $ = id => document.getElementById(id)
@@ -32,6 +33,8 @@ const ACCENT = '#3b8cf6'
 const SWATCHES = ['#000000', '#262626', '#4d4d4d', '#808080', '#b3b3b3', '#d9d9d9', '#ffffff',
   '#7a1f1f', '#c0392b', '#e67e22', '#f1c40f', '#27ae60', '#16a085', '#2c6fbb', '#1f2f6b',
   '#6c3483', '#c2185b', '#8d6e63', '#d7c4a3', '#f3e9dc']
+
+let extend = null                           // Alt+Q panels (extend.js), made before start()
 
 const state = {
   tool: 'brush',
@@ -2553,6 +2556,7 @@ function renderTools() {
 let wheelFromButton = false
 function holdForWheel(b) {
   let timer = 0
+  b.dataset.ownHold = '1'            // (its long-press is the wheel, not an Alt+Q panel)
   b.addEventListener('pointerdown', ev => {
     if (ev.pointerType === 'mouse') return
     clearTimeout(timer)
@@ -2609,7 +2613,8 @@ function brushButtons(add, name) {
   }
 }
 
-function renderOptions() {
+function renderOptions() { renderOptionsBar(); extend?.refresh() }
+function renderOptionsBar() {
   if (is3d) return studio.renderOptions()
   const bar = $('options')
   bar.innerHTML = ''
@@ -3429,6 +3434,8 @@ function joinedPointsOf(items) {
 
 const studio3dContext = () => ({
   $, say,
+  openPanelAt: (x, y, via) => extend?.openAt(x, y, via),
+  panelsChanged: () => extend?.refresh(),
   getColor: () => state.color,
   fingersDraw: () => !fingersNavigate(),
   steady, joinLines,
@@ -3513,6 +3520,7 @@ async function set3D(on) {
     renderTools(); renderOptions(); refresh(); refreshCursor()
   }
   layout?.sync()
+  extend?.refresh()
 }
 
 $('mode2d').addEventListener('click', () => set3D(false))
@@ -3600,6 +3608,47 @@ fxPanel = setupFxPanel($('fxPanel'), fxContext)
 for (const id of ['options', 'fxPanel']) for (const type of ['input', 'change', 'click']) $(id).addEventListener(type, saveBrushes)
 $('railFx')?.addEventListener('click', () => fxPanel.show())
 
+// ---- Alt+Q panels (extend.js) ------------------------------------------------------------------------
+// Point at something and press Alt+Q (or right-click a button or row, or long-press on a touch
+// screen) for its deeper options. The 2D canvas opens the current tool's panel (right-click there
+// stays the brush wheel); 3D says what its canvas, tool buttons and Outliner rows open.
+const PANEL_SPOTS = 'button, [role=menuitem], #outliner li, #layerList li, select, input[type=range], label'
+function panelTarget(el, x, y, via) {
+  if (el.closest('#brushWheel, #historyDial, .ask, .sendsheet, #brushHud')) return null
+  if (el.closest('#stage') || el === $('stageWrap')) return is3d ? null : { key: `tool:${state.tool}`, canvas: true }
+  if (el.closest('#stage3d, #frame3d')) return is3d ? studio.panelTarget(x, y, via) : null
+  if (el.closest('#options')) return { key: is3d ? studio.toolPanelKey() : `tool:${state.tool}`, anchor: el.closest('label, button, select, .seg') || el }
+  const spot = el.closest(PANEL_SPOTS)
+  if (!spot) return null
+  const m = spot.id?.match(/^tool-(\w+)$/)
+  if (m) return { key: `tool:${m[1]}`, anchor: spot }
+  if (is3d) { const t = studio.panelTarget(x, y, via, spot); if (t) return t }
+  if (spot.id) return { key: `btn:${spot.id}`, anchor: spot }
+  return null
+}
+const shownEl = el => !!el && el.getClientRects().length > 0
+function panelSpec(key) {
+  if (key.startsWith('tool:')) { if (is3d) return null; const t = TOOL_LIST.find(x => x.id === key.slice(5)); return t ? toolPanel(t) : null }
+  if (key.startsWith('btn:')) { const el = $(key.slice(4)); return shownEl(el) ? buttonPanel(el) : null }
+  return is3d ? studio.panelSpec(key) : null
+}
+// Any button: what it does, its key, and the button itself.
+function buttonPanel(el) {
+  const tip = el.title || ''
+  const name = el.getAttribute('aria-label') || el.textContent.trim().replace(/\s*▾$/, '') || tip
+  const keyIn = tip.match(/\(([^()]{1,14})\)\s*$/)
+  return { title: name, rows: [
+    { type: 'info', text: (keyIn ? tip.slice(0, keyIn.index).trim() : tip) || name, keyText: keyIn?.[1] || '' },
+    { type: 'actions', actions: [{ label: 'Use it', run: () => el.click(), disabled: el.disabled }] }] }
+}
+// A 2D tool: what it does and its key (the richer panels come with their own rows).
+function toolPanel(t) {
+  return { title: t.name, rows: [
+    { type: 'info', text: t.hint, keyText: t.key.toUpperCase() },
+    { type: 'actions', actions: [{ label: state.tool === t.id ? 'In use' : 'Use it', disabled: state.tool === t.id, run: () => setTool(t.id) }] }] }
+}
+extend = createExtend({ resolve: panelTarget, build: panelSpec, say })
+
 // ---- start ------------------------------------------------------------------------------------------
 function start() {
   let restored = false
@@ -3618,12 +3667,13 @@ function start() {
   let last = '2d'
   try { last = localStorage.getItem('drampt.mode') || '2d' } catch (_) { /* fine */ }
   if (last === '3d') set3D(true)
+  extend.restore()
 }
 
 let stampCount = 0
 
 // For the test page and for automated checks.
-window.drampt = { exportAs, sheetToPdf: () => toPdf(), toSvg, fx, turn: () => turn, toPngBlob, hasContent, setTool, state, doc, project, say, commit, undo, redo, exportArea,
+window.drampt = { extend: () => extend, exportAs, sheetToPdf: () => toPdf(), toSvg, fx, turn: () => turn, toPngBlob, hasContent, setTool, state, doc, project, say, commit, undo, redo, exportArea,
   layer: () => activeLayer, set3D, is3d: () => is3d, select: items => select(items),
   spineInfo: () => spineEdit && { points: spineEdit.proxy.segments.length, anchors: spineEdit.proxy.segments.map(sg => [sg.point.x, sg.point.y]) },
   pointsOfSelected: () => directPath ? pathPoints(topItem(directPath)) : 0,

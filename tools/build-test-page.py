@@ -55,6 +55,12 @@ wh_names = [n.strip() for n in wh_import.group(1).split(",")]
 app = app.replace(wh_import.group(0), "")
 wh = re.sub(r"^export (const|function|async function) ", r"\1 ", read("wheel.js"), flags=re.M)
 pf_code += f"const {{ {', '.join(wh_names)} }} = (() => {{\n{wh}\nreturn {{ {', '.join(wh_names)} }};\n}})();\n"
+# extend.js (the Alt+Q panels) the same way.
+ex_import = re.search(r"^import \{([^}]*)\} from './extend.js'\n", app, flags=re.M)
+ex_names = [n.strip() for n in ex_import.group(1).split(",")]
+app = app.replace(ex_import.group(0), "")
+ex = re.sub(r"^export (const|function|async function) ", r"\1 ", read("extend.js"), flags=re.M)
+pf_code += f"const {{ {', '.join(ex_names)} }} = (() => {{\n{ex}\nreturn {{ {', '.join(ex_names)} }};\n}})();\n"
 # turn.js (The Turn) the same way.
 tu_import = re.search(r"^import \{([^}]*)\} from './turn.js'\n", app, flags=re.M)
 tu_names = [n.strip() for n in tu_import.group(1).split(",")]
