@@ -557,3 +557,4 @@ body.touch .xswitch[aria-checked="true"] span { left: 18px; }
 .xactions .xaxis.x[aria-pressed="true"] { background: rgba(229,72,77,.2); border-color: #e5484d; }
 .xactions .xaxis.y[aria-pressed="true"] { background: rgba(63,185,80,.2); border-color: #3fb950; }
 .xactions .xaxis.z[aria-pressed="true"] { background: rgba(59,140,246,.24); border-color: #4f9bff; }
+.x-cards .xcard .ximg img { object-fit: contain; }

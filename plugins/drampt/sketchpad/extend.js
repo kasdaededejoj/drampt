@@ -24,7 +24,7 @@ const GAP = 8
 const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 const PIN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 1.8l4.2 4.2-1.5.5-2.4 2.4.2 3.2-1.3 1.3-2.7-2.7-3.9 3.9H2v-.6l3.9-3.9-2.7-2.7 1.3-1.3 3.2.2 2.4-2.4z" fill="currentColor"/></svg>'
 
-export function createExtend({ resolve, build, say = () => {}, keyLabel = () => '', keyMap = null, onOpen = () => {} }) {
+export function createExtend({ resolve, build, say = () => {}, keyLabel = () => '', keyMap = null, onOpen = () => {}, safeTop = () => GAP }) {
   const panels = new Map()          // key -> { key, el, body, pinned, anchor, spec, sig, ctl, preview }
   let saved = load()                // pinned panels: key -> { x, y }
   let pointer = { x: innerWidth / 2, y: innerHeight / 2, el: null }
@@ -106,10 +106,15 @@ export function createExtend({ resolve, build, say = () => {}, keyLabel = () => 
   function place(p) {
     if (document.body.classList.contains('phone')) { p.el.classList.add('sheet'); return }
     const r = rectOf(p.anchor) || pointRect(pointer.x, pointer.y)
-    const w = p.el.offsetWidth, h = p.el.offsetHeight, W = innerWidth, H = innerHeight
+    const W = innerWidth, H = innerHeight, top = Math.max(GAP, Math.min(safeTop(), r.top))
+    // Beside its target, a tall panel keeps below the bars along the top and scrolls inside.
+    p.el.style.maxHeight = ''
+    if (p.el.offsetHeight > H - top - GAP && r.bottom > H * 0.2 && r.top < H * 0.8) p.el.style.maxHeight = `${H - top - GAP}px`
+    const w = p.el.offsetWidth, h = p.el.offsetHeight
+    const side = Math.max(top, Math.min(r.top, H - GAP - h))
     const spots = {
-      right: () => r.right + GAP + w <= W - GAP && [r.right + GAP, Math.min(r.top, H - GAP - h)],
-      left: () => r.left - GAP - w >= GAP && [r.left - GAP - w, Math.min(r.top, H - GAP - h)],
+      right: () => r.right + GAP + w <= W - GAP && [r.right + GAP, side],
+      left: () => r.left - GAP - w >= GAP && [r.left - GAP - w, side],
       below: () => r.bottom + GAP + h <= H - GAP && [r.left, r.bottom + GAP],
       above: () => r.top - GAP - h >= GAP && [r.left, r.top - GAP - h],
     }

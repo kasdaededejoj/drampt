@@ -3629,6 +3629,7 @@ function panelTarget(el, x, y, via) {
 }
 const shownEl = el => !!el && el.getClientRects().length > 0
 function panelSpec(key) {
+  if (key === 'tool:brush') return is3d ? null : brushPanel()
   if (key.startsWith('tool:')) { if (is3d) return null; const t = TOOL_LIST.find(x => x.id === key.slice(5)); return t ? toolPanel(t) : null }
   if (key.startsWith('btn:')) { const el = $(key.slice(4)); return shownEl(el) ? buttonPanel(el) : null }
   return is3d ? studio.panelSpec(key) : null
@@ -3648,7 +3649,75 @@ function toolPanel(t) {
     { type: 'info', text: t.hint, keyText: t.key.toUpperCase() },
     { type: 'actions', actions: [{ label: state.tool === t.id ? 'In use' : 'Use it', disabled: state.tool === t.id, run: () => setTool(t.id) }] }] }
 }
-extend = createExtend({ resolve: panelTarget, build: panelSpec, say })
+// The Brush panel: every brush as a sample stroke it drew itself, colours, the brush's settings,
+// pressure and its feel, its effects, Save and Reset. Each with a plain line.
+const BRUSH_SAY = {
+  round: 'an even line, any size, soft or hard with Opacity.',
+  fineliner: 'a fine pen line in real nib sizes, for flats and details.',
+  pencil: 'a grainy pencil line; Shade widens it into tone.',
+  marker: 'a flat, angled tip, for bold strokes and fills.',
+  stitch: 'stitch lines for seams: single, double needle or zigzag.',
+  glowpen: 'a fine line with a soft glow round it.',
+  neon: 'a bright line with a white core and a wide glow.',
+  shadowmarker: 'a marker with a drop shadow, like a cut-out.',
+  grainpencil: 'pencil with a printed grain over it.',
+  spray: 'a soft, speckled spray.',
+  echobrush: 'each stroke repeats behind itself, fading.',
+}
+function brushPanel() {
+  const name = state.brush.preset, ps = state.presets[name], base = baseOf(name), def = PRESETS[name]
+  const keep = () => { saveBrushes(); renderOptions(); refreshRing() }
+  const brushIds = [...Object.keys(PRESETS).filter(id => !PRESETS[id].mine && !PRESETS[id].effectBrush), ...Object.keys(PRESETS).filter(id => PRESETS[id].effectBrush), ...Object.keys(PRESETS).filter(id => PRESETS[id].mine)]
+  const rows = [{ type: 'cards', label: 'Brush', help: 'Each drawn by the brush itself, in your colour. Q (or right-click and hold) is the quick wheel.',
+    options: brushIds.map(id => { const url = wheelPreview(id); return { value: id, label: PRESETS[id].name, img: url ? `<img src="${url}" alt="">` : '',
+      help: `${PRESETS[id].name}: ${BRUSH_SAY[id] || 'your own brush, with its settings and effects.'}` } }),
+    value: () => state.brush.preset,
+    set: id => { state.brush.preset = id; if (state.tool !== 'brush' && state.tool !== 'hover') setTool('brush'); fxPanel?.render(); keep(); say(`${PRESETS[id].name}.`) } }]
+  const colours = [...new Set([...state.recent, ...SWATCHES])].slice(0, 30)
+  rows.push({ type: 'swatches', label: 'Colour', help: 'Click a colour to draw with it (it recolours what is selected too). D is black, X swaps black and white.',
+    options: colours.map(c => ({ value: c, label: c })), value: () => state.color, set: c => setColor(c) })
+  rows.push({ type: 'actions', actions: [
+    { label: 'Eyedropper', help: 'Take a colour from the drawing (I).', run: () => setTool('eyedropper') },
+    { label: 'Any colour…', help: 'The colour picker, for any colour or a hex code.', run: () => $('colorInput')?.click() }] })
+  const range = (label, key, min, max, unit, help, keys, step = 1) => rows.push({ type: 'range', label, min, max, step, unit, help, keys,
+    value: () => ps[key], set: v => { ps[key] = v; refreshRing() }, commit: keep })
+  if (base === 'fineliner') {
+    rows.push({ type: 'seg', label: 'Nib', help: 'The pen\'s size, as on a real fineliner.', keys: ['size-down', 'size-up'],
+      options: NIBS.map(([mm]) => ({ value: mm, label: String(mm) })), value: () => ps.nib, set: v => { ps.nib = Number(v); keep() } })
+  } else if (base === 'stitch') {
+    rows.push({ type: 'seg', label: 'Type', help: 'Single, double needle (two rows) or zigzag.', options: [['single', 'Single'], ['double', 'Double'], ['zigzag', 'Zigzag']].map(([value, label]) => ({ value, label })),
+      value: () => ps.type, set: v => { ps.type = v; keep() } })
+    range('Stitch', 'stitch', 2, 16, ' px', 'How long each stitch is.')
+    range('Gap', 'gap', 1, 10, ' px', 'The space between stitches.')
+    range('Needle gap', 'needle', 2, 20, ' px', 'How far apart the two rows are (double), or how wide the zigzag.')
+    range('Weight', 'weight', 0.5, 4, ' px', 'How thick the thread is.', ['size-down', 'size-up'], 0.1)
+  } else {
+    const [lo, hi] = SIZE_LIMITS[base] || [1, 300]
+    range('Size', 'size', lo, hi, ' px', 'How wide the line is. [ and ] too, or Alt + right-drag on the canvas.', ['size-down', 'size-up'])
+    if (base === 'marker') range('Angle', 'angle', 0, 180, '°', 'Which way the chisel tip points.')
+    if (base === 'pencil') range('Shade', 'shade', 0, 100, ' %', 'Widens the line into soft tone, as the side of a pencil.')
+    if ('opacity' in ps) range('Opacity', 'opacity', base === 'marker' ? 10 : 5, 100, ' %', 'How see-through the ink is. Shift + 1…0 sets 10…100 %.', ['opacity'])
+  }
+  if ('smoothing' in ps) range('Smoothing', 'smoothing', 0, 100, ' %', 'Evens out the wobble of your hand. 0 keeps every wiggle.', ['smooth-down', 'smooth-up'])
+  const pr = state.tool === 'hover' ? state.touchpad : state.brush
+  if (['round', 'marker'].includes(base)) {
+    rows.push({ type: 'toggle', label: 'Pressure', keys: ['pressure'], help: 'Width follows how hard the pen presses (with a mouse, how fast you move).', value: () => pr.pressure, set: v => { pr.pressure = v; keep() } })
+  }
+  if (['round', 'marker', 'pencil'].includes(base)) {
+    rows.push({ type: 'seg', label: 'Pressure feel', help: 'Soft: a full line from a light touch. Firm: press harder for width.',
+      options: [['soft', 'Soft'], ['normal', 'Normal'], ['firm', 'Firm']].map(([value, label]) => ({ value, label })), value: () => ps.feel || 'normal', set: v => { ps.feel = v; keep() } })
+    range('Thinnest', 'thin', 5, 100, ' %', 'How thin the line is at the lightest touch.')
+    rows.at(-1).value = () => ps.thin ?? 5
+  }
+  const on = fx.activeFx(ps.fx)
+  rows.push({ type: 'actions', label: 'Effects', help: on.length ? `This brush draws with ${[...new Set(on.map(e => fx.EFFECTS[e.type].label))].join(', ')}. Shift + [ and ] change the first one.` : 'Glow, shadow, outline, echo or grain on every stroke.',
+    actions: [{ label: on.length ? 'Change effects…' : 'Add effects…', help: 'Opens the Effects panel for this brush.', run: () => openFx('brush') }] })
+  rows.push({ type: 'actions', label: 'This brush', actions: [
+    { label: 'Save brush…', help: 'Keep these settings and effects under a name of your own (in the options bar).', run: () => { savingBrush = true; renderOptions(); setTimeout(() => $('opt-brush-name')?.focus(), 0) } },
+    { label: '↺ Reset', help: `Put ${def.name} back to how ${def.mine ? 'you saved it' : 'it ships'}.`, run: () => { resetBrush(name); fxPanel?.render(); keep(); say(`${def.name} reset.`) } }] })
+  return { title: `Brush · ${def.name}`, wide: true, rows }
+}
+extend = createExtend({ resolve: panelTarget, build: panelSpec, say, safeTop: () => (layout?.lite ? 8 : $('stageWrap').getBoundingClientRect().top) })
 
 // ---- start ------------------------------------------------------------------------------------------
 function start() {

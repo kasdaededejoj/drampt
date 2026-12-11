@@ -5,6 +5,13 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-11
 
 ### Added
+- [Claude] drampt 1.1.11, batch 4 of 9: **the 2D Brush panel** (Alt+Q on the Brush button, or on the canvas while drawing).
+  - **Every brush as a sample stroke** it drew itself, in your colour, effect brushes and your own too. Pointing at one says what it's for ("Chisel Marker: a flat, angled tip, for bold strokes and fills"); a click picks it.
+  - **Colour:** recent colours and swatches, the Eyedropper, and any colour.
+  - **The brush's own settings,** each with a plain line: Size, Opacity, Smoothing; Nib for the Fineliner; Shade for the pencil; Angle for the marker; Type, Stitch, Gap, Needle gap and Weight for Topstitch.
+  - **Pressure** and **Pressure feel** (Soft, Normal, Firm, and the thinnest line), the brush's **effects** (it names them, and opens the Effects panel), **Save brush** and **Reset**.
+  - The options bar follows whatever changes in the panel. A tall panel now stays below the top bars and scrolls inside.
+  - `extend.js` now 79 checks: the panel, samples for every brush, picking a brush and colour and drawing with them, Size, effects, Reset. Brushes 37, Effects 45, brush wheel 20, Lite 30 still pass.
 - [Claude] drampt 1.1.11, batch 3 of 9: **the Draw panel and line cross-sections**. Adam asked for lines "with the specs you would associate with a 3D object".
   - **Cross-section** for Ink lines and tubes: **Round** (a cord), **Flat** (a strap, a tape, a binding) or **Square** (piping). Each is shown as a little lit line in the panel.
   - A flat line lies flat on what you drew it on: the sheet, or the surface of a piece, point by point.
