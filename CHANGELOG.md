@@ -5,6 +5,7 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-11
 
 ### Added
+- [Claude] Plan update: the extension key is now **Alt+Q**, not Alt+E. Adam: Alt+E is a Chrome shortcut. No browser uses Alt+Q, and it sits next to Q, the brush wheel (`docs/PLAN-extension-and-keys.md`).
 - [Claude] **The plan for the extension key and left-hand keys** (`docs/PLAN-extension-and-keys.md`, 1.1.11, three decisions for Adam). Asked for by Adam: "alt + e on a specific menu item shows new options that enhance it… especially 3D", and "control enhancements with keys, the left side of my keyboard".
   - It starts with a recalibration against the master files (completeness `SKILLS.md`, `PREFERENCES.md`): teach one fundamental at a time (a plain line on every option), previews you can try before keeping, sketches first, and numbered batches with a "done when".
   - **Alt+E** (also right-click and long-press) opens a floating panel of deeper options for whatever you point at: a 3D piece, Draw and Brush first, then the rest.

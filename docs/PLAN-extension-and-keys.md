@@ -1,4 +1,4 @@
-# Plan: the extension key (Alt+E) and left-hand keys (1.1.11)
+# Plan: the extension key (Alt+Q) and left-hand keys (1.1.11)
 
 Status: **proposed: waiting for Adam's three answers at the end** (2026-12-11). Nothing in this plan is built. Asked for by Adam:
 
@@ -32,7 +32,9 @@ The UI review (20 changes) is parked; only its three bug fixes were made.
 
 ## 2. The extension key
 
-**What you do.** Point at something and press **Alt+E**. That something can be a tool button, a top-bar button, a menu item, or a piece in 3D (on the canvas or in the Outliner). A floating panel opens beside it with that thing's deeper options.
+**The key (changed 2026-12-11):** Alt+E is one of Chrome's own shortcuts (it opens Chrome's menu on Windows), so Adam asked for another. Proposed: **Alt+Q**. No browser uses it. It sits on the left hand, and it pairs with **Q**, which already opens the brush wheel. ("Alt+E" elsewhere in this plan means this key.)
+
+**What you do.** Point at something and press **Alt+Q**. That something can be a tool button, a top-bar button, a menu item, or a piece in 3D (on the canvas or in the Outliner). A floating panel opens beside it with that thing's deeper options.
 - Press Alt+E again, or Esc, to close it.
 - Drag it by its title to move it, and pin it to keep it open.
 - One panel at a time. Opening another closes the first, unless the first is pinned.
@@ -95,7 +97,7 @@ Order: 1 → 2 → 3 (what you asked for first, and 3D first), then 4 and 5 (the
 
 | # | Decision | Recommended |
 | --- | --- | --- |
-| 1 | Ways to open a panel | **Alt+E, plus right-click and long-press** (right-click covers Windows, where Chrome may take Alt+E) |
+| 1 | Ways to open a panel | **Alt+Q** (not a browser shortcut; next to Q, the brush wheel), **plus right-click and long-press** |
 | 2 | The left-hand keys | **As in section 3**; change any later in the panels |
 | 3 | "The same specs as a 3D object" for drawn lines (1.1.10 made them round, lit, shaded lines with a finish) | **Keep round, and add the line's cross-section to the Draw panel:** round (cord), flat (strap, tape), square (piping) |
 
