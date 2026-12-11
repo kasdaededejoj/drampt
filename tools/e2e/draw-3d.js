@@ -193,6 +193,9 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
   const alt = async dx => { await p.evaluate(() => { drampt3d.draw().options.size = 3 }); await p.mouse.move(C[0], C[1]); await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' }); await p.mouse.move(C[0] + dx, C[1], { steps: 6 }); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt'); return p.evaluate(() => drampt3d.draw().options.size) }
   const [w1, w2] = [await alt(100), await alt(-100)]
   check('…→ and ← change the width by the same amount (symmetrical, as Photoshop)', Math.abs((w1 - 3) - (3 - w2)) < 0.02 && w1 > 3, `3 → ${w1} / ${w2} cm`)
+  await p.evaluate(() => { drampt3d.draw().options.size = 1 }); await p.mouse.move(C[0], C[1]); await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' }); await p.mouse.move(C[0] + 300, C[1], { steps: 8 }); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt')
+  const wf = await p.evaluate(() => drampt3d.draw().options.size)
+  check('…and one long drag goes a long way (1 → about 10 cm in 300 px)', wf >= 9, `1 → ${wf} cm`)
   await p.evaluate(() => { drampt3d.draw().options.size = 1.2; drampt3d.draw().options.smoothing = 50 })
 
   // ---- 10. Esc while drawing cancels; Shift keeps the plane

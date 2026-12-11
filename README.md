@@ -85,7 +85,7 @@ With another 3D tool, Alt + 1 / 2 / 3 mirror the selected piece. Existing keys k
 | Echo brush | Round + Echo | Motion trails, after-images |
 
 **Pen arrows: brush settings on the canvas**, as in Photoshop: hold **Alt and right-drag** (on a Wacom pen, Alt and the lower side button, touching or just hovering over the tablet; on a Mac, Ctrl+Option and drag; on a trackpad, Alt+Shift and drag). Arrows appear round the pen tip at once, each named with its value:
-- **→ ←** width: the brush's size (the Fineliner's nib, Topstitch's weight), evenly both ways, as in Photoshop: going back left takes off what going right added.
+- **→ ←** width: the brush's size (the Fineliner's nib, Topstitch's weight), the same both ways, as in Photoshop: going back left takes off what going right added. It speeds up the further you go: a small move is a fine change, and one longer drag (about 150 px) reaches the largest size.
 - **↑ ↓** Smoothing (in 3D Sculpt, Strength; in Relief, Depth).
 - **↗ ↙** opacity (2D brushes).
 

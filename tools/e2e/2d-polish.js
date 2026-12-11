@@ -103,6 +103,12 @@ const check = (name, ok, detail = '') => { checks.push([ok, name, detail]); cons
   await p.evaluate(() => { drampt.state.presets.round.size = 100 })
   const thinner = (await drag(-30, 0)).size
   check('→ and ← change the width by the same amount (symmetrical, as Photoshop)', wider > 100 && Math.abs((wider - 100) - (100 - thinner)) <= 1, `100 → ${wider} / ${thinner}`)
+  await p.evaluate(() => { drampt.state.presets.round.size = 8 })
+  const far = (await drag(200, 0)).size
+  check('…and speeds up the further you go: one 200 px drag takes 8 px to the largest, 300', far === 300, `8 → ${far}`)
+  await p.evaluate(() => { drampt.state.presets.round.size = 100 })
+  const fine = (await drag(14, 0)).size
+  check('…while a small move is a fine change', fine > 100 && fine < 140, `100 → ${fine}`)
   await p.evaluate(m => { drampt.state.presets.round.size = m }, mid)
   // a pen with its side button set to right-click (buttons 2), Alt held, moving right
   const penSize = await p.evaluate(() => {

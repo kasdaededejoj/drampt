@@ -2070,7 +2070,7 @@ export function mount(ctx) {
 
   // ---- Edit mode (double-click an object)
   const edit = createEditMode({
-    canvas, scene, objects, invalidate, say: ctx.say, ask, arrows: ctx.arrows, arrowsNews: ctx.arrowsNews,
+    canvas, scene, objects, invalidate, say: ctx.say, ask, arrows: ctx.arrows, arrowsNews: ctx.arrowsNews, reach: ctx.reach,
     camera: () => camera,
     descs: () => descs,
     rebuildOne, syncMirror, commit,
@@ -2122,7 +2122,7 @@ export function mount(ctx) {
   }
   const draw = createDrawTool({
     canvas, wrap, scene, invalidate, say: ctx.say, steady: ctx.steady, joinLines: ctx.joinLines,
-    arrows: ctx.arrows, arrowAxis: ctx.arrowAxis, arrowsNews: ctx.arrowsNews, sampleWave: ctx.sampleWave,
+    arrows: ctx.arrows, arrowAxis: ctx.arrowAxis, arrowsNews: ctx.arrowsNews, sampleWave: ctx.sampleWave, reach: ctx.reach,
     camera: () => camera, viewName: () => viewName, target: () => controls.target.clone(),
     active: () => visible && tool === 'draw' && !edit.active && !spaceHeld && !zoomHold && !cameraTools.looking,
     fingersDraw: () => ctx.fingersDraw?.() ?? false,

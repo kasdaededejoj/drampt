@@ -18,7 +18,7 @@ import { createTurn } from './turn.js'
 import { sheetToPdf } from './pdf.js'
 import { createVideoWriter, recordLive } from './mp4.js'
 import { setupLayout, placeMenu } from './layout.js'
-import { createExtend, createArrows, arrowAxis, arrowsNews, sampleWave } from './extend.js'
+import { createExtend, createArrows, arrowAxis, arrowsNews, sampleWave, reach } from './extend.js'
 
 const paper = window.paper
 const $ = id => document.getElementById(id)
@@ -1609,12 +1609,13 @@ function sizeKnob() {
       s.nib = NIBS[clamp(i + Math.round(dx / 40), 0, NIBS.length - 1)][0]
     } }
   } else if (base === 'stitch') {
-    knobs.h = { label: () => `Weight ${s.weight} px`, set(dx) { s.weight = clamp(Math.round((start.weight + dx / 60) * 10) / 10, 0.5, 4) } }
+    knobs.h = { label: () => `Weight ${s.weight} px`, set(dx) { s.weight = clamp(Math.round((start.weight + reach(dx) / 80) * 10) / 10, 0.5, 4) } }
   } else {
-    // As in Photoshop: the width follows the pen evenly, so going back left takes off exactly what
-    // going right added (each screen pixel of movement is a pixel of width on screen).
+    // As in Photoshop, the same both ways: going back left takes off exactly what going right
+    // added. It speeds up the further you go (reach), so a small move is a fine change and one
+    // longer drag reaches the largest size.
     const [lo, hi] = SIZE_LIMITS[base] || [1, 300]
-    knobs.h = { label: () => `${eraser ? 'Eraser' : 'Size'} ${s.size} px`, set(dx) { s.size = clamp(Math.round(start.size + dx / view.zoom), lo, hi) } }
+    knobs.h = { label: () => `${eraser ? 'Eraser' : 'Size'} ${s.size} px`, set(dx) { s.size = clamp(Math.round(start.size + reach(dx) / view.zoom), lo, hi) } }
     if (!eraser && 'opacity' in s) knobs.d = { label: () => `Opacity ${s.opacity} %`, set(dx, dy) { s.opacity = clamp(Math.round(start.opacity + (dx + dy) / Math.SQRT2 / 2), base === 'marker' ? 10 : 5, 100) } }
   }
   if (!eraser && 'smoothing' in s) knobs.v = { label: () => `Smoothing ${s.smoothing} %`, set(dx, dy) { s.smoothing = clamp(Math.round(start.smoothing + dy / 2), 0, 100) } }
@@ -3493,7 +3494,7 @@ const studio3dContext = () => ({
   $, say,
   openPanelAt: (x, y, via) => extend?.openAt(x, y, via),
   keysRow: () => keysRow(),
-  arrows, arrowAxis, arrowsNews, sampleWave,
+  arrows, arrowAxis, arrowsNews, sampleWave, reach,
   swatches: () => SWATCHES, recent: () => state.recent, pickColor: c => setColor(c),
   panelsChanged: () => extend?.refresh(),
   getColor: () => state.color,

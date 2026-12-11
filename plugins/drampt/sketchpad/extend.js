@@ -101,6 +101,9 @@ export function createArrows() {
   function hide() { el?.remove(); el = null }
   return { show, update, hide, get shown() { return !!el } }
 }
+// How far a drag along an arrow goes: the same both ways (left takes off what right adds), and
+// faster the further you move: 20 px gives 23, 100 px 167, 150 px 300, 200 px 467.
+export const reach = d => Math.sign(d) * (Math.abs(d) + d * d / 150)
 // Which way a drag went, for the arrows: 'h' (left or right), 'v' (up or down) or 'd' (the
 // diagonal), from its angle; a direction the tool has nothing for goes to the nearest it has.
 export function arrowAxis(dx, dy, has) {

@@ -5,6 +5,11 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-11
 
 ### Improved
+- [Claude] drampt 1.1.11: **Alt + right-drag sizing speeds up the further you go**. Adam: "make sure the size increase is more scalable; it takes a couple of turns to reach max size".
+  - A small move is still a fine change (20 px of movement changes the width by about 23). Further out it goes faster: 100 px gives 167, 150 px gives 300. So one drag takes a brush from 8 px to 300 px, and a 3D line or tube from 1 cm to about 10 cm in 300 px.
+  - It stays the same both ways: going back left takes off exactly what going right added.
+  - Applies to the 2D brush and eraser, Topstitch's weight, 3D Draw (lines and tubes), and Sculpt and Relief brushes.
+  - New checks in `2d-polish.js` (one drag reaches 300 px, a small move stays fine) and `draw-3d.js` (one long drag goes from 1 to about 10 cm).
 - [Claude] **drampt 1.1.11 released on the branch** (batch 9 of 9): version 1.1.11; README ("Alt+Q panels, left-hand keys and pen arrows", with the key table; Draw's cross-sections and arrows), ROADMAP (built), CLAUDE.md (the `extend.js` test; next is the release), tools README, the plan marked built, pull request #1's title and description, and the test page.
   - **Full regression, every suite in CLAUDE.md:** panels and keys 133, brushes 37, 2D polish 48, 3D studio 28, shape 35, relief 30, sets and camera 32, Lite 30, effects 45, cleanse 14, brush wheel 20, Touchpad 25, The Turn 25, Draw in 3D 49, export and Copy 25, 3D select 21, history and select 23, 3D symmetry 23, 2D symmetry 20, Ink 33, tablet and phone 56; studio, scope and narrow layout with no errors.
   - Three older tests moved to the arrows' directions (→ for width), as the plan said: `brushes.js` (hovering pen), `brush-wheel.js`, `ink-3d.js`.
