@@ -204,7 +204,9 @@ studio3d_bundle = "window.drampt3dModule = (() => {\nconst __m = {};\n" + "".joi
 # A literal </script> inside the code would end the inline script early.
 studio3d_bundle = studio3d_bundle.replace("</script", "<\\/script")
 
-page = f"""<title>drampt sketchpad</title>
+page = f"""<!DOCTYPE html>
+<title>drampt sketchpad</title>
+<meta name="claude:search" content="A drawing studio in the browser, in the style of Photoshop and Illustrator, with a 3D studio beside it. Draw with pressure brushes, layers and symmetry in 2D; in 3D, draw ink lines that stay lines in space and join into a drawing you can turn, or make forms, sculpt and light them. Dark interface around a white sheet or a pale 3D room.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 {css}{extra_css}

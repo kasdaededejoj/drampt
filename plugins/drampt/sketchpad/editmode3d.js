@@ -98,6 +98,7 @@ export function createEditMode(api) {
   function enter(id, tab = null) {
     const d = api.descs().find(x => x.id === id)
     if (!d || ['light', 'folder', 'camera'].includes(d.type) || d.locked) return
+    if (d.type === 'ink') { api.say('An ink line stays a line: move it, recolour it or change its width in Properties. To shape it, make it a form (Properties → Line → form).'); return }
     if (ed.active) leave(true)
     const first = tab && tabsFor(d.type).includes(tab) ? tab : d.relief ? 'relief' : tabsFor(d.type)[0]
     Object.assign(ed, { active: true, id, tab: first, sel: new Set(), session: null, curveSel: null, working: null })
@@ -147,7 +148,14 @@ export function createEditMode(api) {
     // Points, Curves and Sculpt work on the plain surface; the relief comes back with its tab.
     if (desc()?.relief && (was === 'relief') !== (tab === 'relief')) api.rebuildOne(ed.id, true)
     if (tab === 'sculpt' && !ed.session) startSculpt()   // (the rebuild may have started it)
+    else if (tab !== 'sculpt' && TAB_SAY[tab]) api.say(TAB_SAY[tab])   // (so the status line isn't left on the last tab's message)
     drawOverlay(); api.refresh()
+  }
+  const TAB_SAY = {
+    points: 'Points: drag points, edges or faces. Esc or ✓ Done to finish.',
+    curves: 'Curves: drag the outline\'s points; double-click a point for a sharp corner.',
+    deform: 'Deform: add a Taper, Flare, Bend, Twist or Pinch; each bends the whole form.',
+    relief: 'Relief: paint ornament on the surface; choose the motif and finish in Properties.',
   }
 
   // ---- the overlay: points, edges, faces, curves

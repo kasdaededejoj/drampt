@@ -67,7 +67,7 @@ const TOOLS = [
   { id: 'move', key: 'w', name: 'Move', hint: 'Drag the arrows or planes to move. Hold Ctrl to snap to 1 cm.' },
   { id: 'rotate', key: 'e', name: 'Rotate', hint: 'Drag a ring to rotate. Hold Ctrl to snap to 15°.' },
   { id: 'scale', key: 'r', name: 'Scale', hint: 'Drag a handle to scale; the centre cube scales evenly. Hold Ctrl to snap to 10 %.' },
-  { id: 'draw', key: 'd', name: 'Draw', hint: 'Draw on the view. A closed outline (one stroke, or strokes end to end) becomes a form; on a piece, a panel; an open line, a tube. Click selects (Shift adds); Shift-draw keeps the plane; Alt + right-drag sizes.' },
+  { id: 'draw', key: 'd', name: 'Draw', hint: 'Ink: lines stay lines in space. Start or end a stroke on a line to join it at its depth; turn the view and keep drawing. E erases, Shift keeps the sheet. Forms: a closed outline becomes a form, an open line a tube. Alt + right-drag sizes.' },
   { id: 'orbit', key: 'o', name: 'Orbit', hint: 'Drag to orbit around the scene (good on a touchpad).' },
   { id: 'pan', key: null, name: 'Pan', hint: 'Drag to pan. Hold Space with any tool to pan.' },
   { id: 'walk', key: '`', name: 'Walk', hint: 'W/A/S/D to move at eye height (Shift faster); the mouse looks around, or drag. Esc stops. With a camera selected, ＋ Shot keeps the view.' },
@@ -443,6 +443,12 @@ export function mount(ctx) {
         parts = dressFormParts(desc.params, material)
         parts[0].geometry = shaped(desc, parts[0].geometry)
         if (showsRelief(desc)) { parts[0].material = material.clone(); relief.apply(parts[0], desc) }
+      } else if (desc.type === 'ink') {
+        // Ink: a line in space, flat like ink (unlit, its exact colour) and as wide from every side
+        // (a very thin tube); no shadows, so it reads as drawn.
+        const mesh = new THREE.Mesh(tubeGeometry(desc.tube, 8), new THREE.MeshBasicMaterial({ color: desc.material.color, toneMapped: false }))
+        mesh.userData.ink = true
+        parts = [mesh]
       } else {
         let geo
         if (desc.type === 'extrude') geo = extrudeGeometry(desc.source)
@@ -700,18 +706,19 @@ export function mount(ctx) {
   // piece (or, from before 1.1.6, a piece and its mirrored copy); `liveMirror` is the first one's
   // mirror ({ x, y, z, at, frame }, see mirrorSpec). `replace`: pieces these take the place of, in the same step (the
   // lines an outline was drawn as). A piece that already has an id (lines brought back) keeps it.
-  const DRAWN = { inflate: 'Inflate', extrude: 'Extrude', revolve: 'Revolve', panel: 'Panel', tube: 'Tube' }
-  function addDrawn(list, liveMirror, replace = []) {
+  // `opts.select: false` (Ink): the new line isn't selected, so the sheet and the mirrors stay put.
+  const DRAWN = { inflate: 'Inflate', extrude: 'Extrude', revolve: 'Revolve', panel: 'Panel', tube: 'Tube', ink: 'Ink' }
+  function addDrawn(list, liveMirror, replace = [], opts = {}) {
     if (replace?.length) dropPieces(replace)
     for (const desc of list) {
       if (!desc.id) Object.assign(desc, { id: uid(), name: nameFor(DRAWN[desc.type]), mirror: false, hidden: false, locked: false,
-        material: desc.type === 'tube' ? { ...neutral(), color: ctx.getColor(), finish: 'satin' } : desc.type === 'panel' ? { ...neutral(), color: ctx.getColor() } : neutral() })
+        material: desc.type === 'tube' ? { ...neutral(), color: ctx.getColor(), finish: 'satin' } : ['panel', 'ink'].includes(desc.type) ? { ...neutral(), color: ctx.getColor() } : neutral() })
       descs.push(desc)
       const o = build(desc); world.add(o); objects.set(desc.id, o)
     }
     if (liveMirror) list[0].mirror = liveMirror === true ? true : JSON.parse(JSON.stringify(liveMirror))
     for (const d of list) if (d.mirror) rebuildOne(d.id)
-    select(list.map(d => d.id))
+    if (opts.select === false) refreshPanels(); else select(list.map(d => d.id))
     commit()
     return list
   }
@@ -963,26 +970,28 @@ export function mount(ctx) {
   function pickAt(ev) {
     const r = canvas.getBoundingClientRect()
     raycaster.setFromCamera(new THREE.Vector2((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1), camera)
+    let id = null, first = Infinity
     for (const h of raycaster.intersectObjects([...objects.values()], true)) {
       let o = h.object; while (o && !o.userData.id) o = o.parent
       const d = o && descs.find(x => x.id === o.userData.id)
-      if (d && !d.locked && o.visible && d.type !== 'light') return d.id
+      if (d && !d.locked && o.visible && d.type !== 'light') { id = d.id; first = h.distance; break }
     }
-    return null
+    return lineNear(ev, first) || id      // (a line just in front of a piece is what was meant)
   }
   canvas.addEventListener('pointerup', ev => {
     if (edit?.active || !downAt || !['select', 'move', 'rotate', 'scale'].includes(tool) || spaceHeld) return
     if (Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 4) return
     clickSelect(ev)
   })
-  // A drawn line (tube) is a thin target: a click this near one (6 px; a pen or finger 14) picks
-  // it, unless something solid is in front of it there.
+  // A drawn line (tube or ink) is a thin target: a click this near one (6 px; a pen or finger 14)
+  // picks it, unless something solid is in front of it there.
+  const isLine = d => d.type === 'tube' || d.type === 'ink'
   function lineNear(ev, first) {
     const r = canvas.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top
     const ray = raycaster.ray, w = new THREE.Vector3(), v = new THREE.Vector3()
     let best = null, bd = ev.pointerType === 'mouse' ? 6 : 14
     for (const d of descs) {
-      if (d.type !== 'tube' || d.locked || !shown(d)) continue
+      if (!isLine(d) || d.locked || !shown(d)) continue
       const o = objects.get(d.id); if (!o?.visible) continue
       o.updateMatrixWorld()
       let prev = null
@@ -1011,6 +1020,60 @@ export function mount(ctx) {
       if (d && !d.locked && o.visible) { id = d.id; first = h.distance; break }
     }
     return lineNear(ev, first) || id
+  }
+
+  // For Ink: the drawn line nearest a point on the canvas (x, y in canvas pixels), within `near`
+  // px and not behind something solid there: { id, w }, w the point on the line in the scene. A
+  // line's mirror images count (w is then on the image). `ink`: ink lines only (the eraser).
+  function lineAt(x, y, { near = 12, ink = false } = {}) {
+    const r = canvas.getBoundingClientRect(), v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3()
+    raycaster.setFromCamera(new THREE.Vector2(x / r.width * 2 - 1, -y / r.height * 2 + 1), camera)
+    const ray = raycaster.ray.clone()
+    updateMirrors()
+    let best = null, bd = near
+    for (const d of descs) {
+      if (!(ink ? d.type === 'ink' : isLine(d)) || !shown(d)) continue
+      const o = objects.get(d.id); if (!o?.visible) continue
+      o.updateMatrixWorld()
+      const mats = [o.matrixWorld, ...(mirrors.get(d.id)?.copies || []).map(c => { c.updateMatrixWorld(true); return c.matrixWorld })]
+      for (const M of mats) {
+        let prev = null, mine = null, md = near       // this line's (or image's) nearest point on screen
+        for (const q of d.tube.pts) {
+          b.set(...q).applyMatrix4(M); v.copy(b).project(camera)
+          const cur = { x: (v.x + 1) / 2 * r.width, y: (1 - v.y) / 2 * r.height, w: b.clone(), front: v.z < 1 }
+          if (prev && prev.front && cur.front) {
+            const dx = cur.x - prev.x, dy = cur.y - prev.y, t = Math.max(0, Math.min(1, ((x - prev.x) * dx + (y - prev.y) * dy) / (dx * dx + dy * dy || 1)))
+            const dist = Math.hypot(prev.x + dx * t - x, prev.y + dy * t - y)
+            if (dist < md) { md = dist; mine = { id: d.id, w: a.copy(prev.w).lerp(cur.w, t).clone(), r: Math.max(...d.tube.r) } }
+          } else if (!prev && cur.front && d.tube.pts.length === 1) {
+            const dist = Math.hypot(cur.x - x, cur.y - y); if (dist < md) { md = dist; mine = { id: d.id, w: cur.w, r: d.tube.r[0] } }
+          }
+          prev = cur
+        }
+        if (!mine) continue
+        mine.depth = mine.w.clone().sub(ray.origin).dot(ray.direction)
+        // the nearest line on screen; where two lines all but overlap (within 4 px), the one in front
+        if (!best || md < bd - 4 || (md < bd + 4 && mine.depth < best.depth - 1)) { bd = md; best = mine }
+      }
+    }
+    if (!best) return null
+    // hidden behind a piece? (the first solid surface under the point, lines aside)
+    const depth = best.depth
+    for (const h of raycaster.intersectObjects([...objects.values()].filter(o => o.visible), true)) {
+      let o = h.object; while (o && !o.userData.id) o = o.parent
+      const d = o && descs.find(x => x.id === o.userData.id)
+      if (!d || isLine(d) || !h.object.visible) continue
+      if (h.distance < depth - best.r - 1) return null
+      break
+    }
+    return { id: best.id, w: best.w }
+  }
+  // Pieces taken out in one step (Ink's eraser).
+  function removePieces(ids) {
+    if (!ids.length) return
+    dropPieces(ids)
+    refreshSelection(); refreshPanels(); invalidate()
+    commit()
   }
 
   // ---- mirror planes: a faint square in each axis's colour (X red, Y green, Z blue) wherever
@@ -1042,7 +1105,7 @@ export function mount(ctx) {
     if (tool === 'draw') {
       const f = drawFrame(), one = selected.length === 1 && objects.get(selected[0])
       const size = one ? new THREE.Box3().setFromObject(one).getSize(new THREE.Vector3()).multiplyScalar(1.3).max(new THREE.Vector3(30, 30, 30)) : new THREE.Vector3(140, 140, 140)
-      return { sym: draw.options.sym, frame: new THREE.Matrix4().compose(f.at, f.q, new THREE.Vector3(1, 1, 1)), size }
+      return { sym: draw.options.kind === 'ink' ? draw.options.inkSym : draw.options.sym, frame: new THREE.Matrix4().compose(f.at, f.q, new THREE.Vector3(1, 1, 1)), size }
     }
     if (selected.length === 1) {
       const d = descs.find(x => x.id === selected[0]), spec = d && mirrorSpec(d), o = objects.get(selected[0])
@@ -1645,7 +1708,7 @@ export function mount(ctx) {
       }
       return
     }
-    choice('Finish', 'prop-finish', d.material.finish, Object.entries(FINISHES).map(([k, f]) => [k, f.name]),
+    if (d.type !== 'ink') choice('Finish', 'prop-finish', d.material.finish, Object.entries(FINISHES).map(([k, f]) => [k, f.name]),
       v => { d.material.finish = v; if (METALS[v]) d.material.color = METALS[v].color; rebuildOne(d.id); commit() })
     if (d.relief) row('<p class="note">Has relief: open ✎ Edit shape → Relief to paint more, change the patina or the relief layers.</p>')
     if (d.material.texture) {
@@ -1673,7 +1736,7 @@ export function mount(ctx) {
     if (d.drawn) {
       choice('Form', 'prop-form', d.type, [['inflate', 'Inflate'], ['extrude', 'Extrude'], ['revolve', 'Revolve']], v => draw.switchForm(d.id, v))
     }
-    if (d.type === 'tube' && selected.every(id => descs.find(x => x.id === id)?.type === 'tube')) {
+    if (isLine(d) && selected.every(id => { const x = descs.find(y => y.id === id); return x && isLine(x) })) {
       const n = selected.length
       const el = row(`<div class="prop stack"><span>${n === 1 ? 'Line' : `${n} lines`} → form</span><div class="seg" role="group" aria-label="Make a form from the selected lines"></div></div>`)
       for (const [mode, label] of [['inflate', 'Inflate'], ['extrude', 'Extrude'], ['revolve', 'Revolve']]) {
@@ -1682,7 +1745,7 @@ export function mount(ctx) {
         b.addEventListener('click', () => draw.linesToForm([...selected], mode)); el.querySelector('.seg').appendChild(b)
       }
     }
-    if (d.type === 'tube') {
+    if (isLine(d)) {
       const w = Math.round(Math.max(...d.tube.r) * 20) / 10
       num('Width cm', 'prop-tube-width', w, 0.1, v => { const k = Math.max(0.05, v) / (w || 1); d.tube.r = d.tube.r.map(r => Math.round(r * k * 100) / 100); rebuildOne(d.id); commit() })
     }
@@ -2018,7 +2081,8 @@ export function mount(ctx) {
     camera: () => camera, viewName: () => viewName, target: () => controls.target.clone(),
     active: () => visible && tool === 'draw' && !edit.active && !spaceHeld && !zoomHold && !cameraTools.looking,
     fingersDraw: () => ctx.fingersDraw?.() ?? false,
-    surfaces: () => descs.filter(d => solid(d) && shown(d)).map(d => objects.get(d.id)).filter(o => o?.visible),
+    surfaces: () => descs.filter(d => solid(d) && shown(d) && d.type !== 'ink').map(d => objects.get(d.id)).filter(o => o?.visible),
+    lineAt, removePieces,
     centre: () => {
       const one = selected.length === 1 && objects.get(selected[0])
       return one ? new THREE.Box3().setFromObject(one).getCenter(new THREE.Vector3()) : controls.target.clone()
@@ -2042,7 +2106,7 @@ export function mount(ctx) {
   // For automated checks.
   window.drampt3d = { descs: () => descs, settings: () => settings, objects, select, selected: () => selected.slice(), setTool, setView, addPrimitive, addDressForm,
     addFromDrawing, addLight, draw: () => draw, tool: () => tool, THREE, addLoft, undo, redo, frame, toGlb, renderer, scene, camera: () => camera, gizmo,
-    edit: () => edit, cameraTools: () => cameraTools, highlight: () => highlight,
+    edit: () => edit, cameraTools: () => cameraTools, highlight: () => highlight, pieceAt, lineAt, controls,
     mirrorCentres: id => { updateMirrors(); return (mirrors.get(id)?.copies || []).map(c => { c.updateMatrixWorld(true); return new THREE.Box3().setFromObject(c).getCenter(new THREE.Vector3()).toArray().map(round1) }) },
     symPlanesShown: () => { refreshSymPlanes(); return ['x', 'y', 'z'].filter(a => planeParts[a].holder.visible) }, piecesIn, cut, paste, copySelection, clip: () => clip, peeking: () => !!peeking, addCamera, addModel, exportFile, importFile, relief, groupSelected, rebuildAll, commit, isolate: id => isolate(descs.find(d => d.id === id)), moveToFolder }
 

@@ -5,6 +5,17 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-11
 
 ### Improved
+- [Claude] drampt 1.1.9, **Ink and 1.1.8 together**. Two sessions each built a 1.1.8 from 1.1.7: Ink (the entry below, from another session, on `claude/admiring-euler-enwa42`) and "Draw is 3D as you draw" with the Sculpt tool removed. Adam approved combining them, so now:
+  - Draw opens on **Ink**.
+  - **Forms** grows its stroke as a 3D tube while you draw.
+  - There is **no Sculpt tool**; Edit mode's Sculpt tab stays.
+  - Three small fixes from the UI review (Adam keeps the layout as it is: "it looks spacious"):
+    - The Full layout's Brush bar no longer says "Brush" twice. Lite, which has no tool name, keeps the label.
+    - 3D Properties labels and pickers are no longer cut off: "Position cm" wraps, and "Matte cotton" and "None (floor)" read in full.
+    - Switching Edit mode tabs updates the status line, which used to keep saying "Sculpt: … points" on Deform and Relief.
+  - Tests: Ink 33, Draw in 3D 47, 3D select 21, 3D symmetry 23, studio 28, shape 35, export and Copy 25, Lite 30, tablet and phone 56, all passing.
+
+### Improved
 - [Claude] drampt 1.1.8, **Draw is 3D as you draw** (asked for by Adam: "I just wanna draw in 3D instantly… with Draw"). The stroke used to be a flat blue line until the pen lifted. Now, from its second point, it's a shaded 3D tube growing under the pen, on the drawing plane or on the piece, in your colour and Tube width, thinner where the pen presses lightly. Its mirror images (symmetry) grow with it. When the pen lifts it becomes the tube, form or panel as before. `draw-3d.js` checks the line is 3D while drawing.
 
 ### Removed
@@ -13,6 +24,15 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-10
 
 ### Added
+- [Claude] drampt 1.1.8, **Ink: drawing in 3D, like drawing in 2D** (asked for by Adam after trying Sculpt: "I want something where I'm drawing in 3D literally… something like a 2D drawing but in 3D"). Plan and reasoning: `docs/PLAN-ink-3d.md`.
+  - The Draw tool (D) gets two kinds at the start of its options bar: **Ink** (new, the default) and **Forms** (everything Draw did before).
+  - **Ink keeps every stroke as a line in space:** flat and unlit like ink, the same width from every side (a very thin tube, so it exports, mirrors, selects and undoes like any piece), in the current colour. A closed outline stays a line; nothing puffs.
+  - **Joining gives lines depth:** a stroke that starts or ends on a line joins it at its depth; from one line to another it lies between them, both ends exact. A ring shows where it will join. Otherwise a line lands on the piece under the pen (on its surface) or on the sheet facing you; **Shift** keeps the last sheet. Where two lines overlap on screen, the one in front is joined.
+  - **E erases** (rub over lines; one undo brings them back), **D** draws again. Width (Alt + right-drag too), Smoothing, Pressure, Join lines, Erase and Symmetry X · Y · Z (off to start) in the options bar.
+  - Ink lines: Properties shows Width cm and no Finish; **Line → form** makes a form from selected ink lines; double-click doesn't open Edit mode on them (it says why); (Sculpt (B) was removed when this was merged as 1.1.9.) New lines aren't selected, so the sheet and the mirrors stay where they were.
+  - Fixed while building: a double-click on a line lying on a piece opened Edit mode on the piece behind it.
+  - The try-it page (drampt sketchpad, https://claude.ai/artifact/2r8u2raxs7GoyBbMHnn2Bh) is republished with 1.1.8; `tools/build-test-page.py` now starts it with a doctype and a short description.
+  - Test `tools/e2e/ink-3d.js` (33 checks). `draw-3d.js`, `3d-select.js` and `sym-3d.js` now start in Forms. Every 3D and layout test still passes (draw-3d 47, sym-3d 23, 3d-select 26, 3d-print 25, history-select 23, 3d 28, 3d-shape 35, 3d-relief 29, sets-camera 32, lite 30, tablet-phone 56).
 - [Claude] drampt 1.1.7, **2D symmetry: Follow, Around and Angled** (asked for by Adam: "a 'following' symmetry… draw symmetry of objects in all angles"; all three readings, after the visualiser):
   - Symmetry gets four modes in the options bar: **Centre line** (as before: linked pairs across the upright centre line), **Follow**, **Around** and **Angled**.
   - **Follow** mirrors across a line you pick, at any angle, following its curve: Pick line then click a stroke or pen path, or Alt-click one any time. Draw a trunk, pick it, draw branches; Alt-click a branch and its leaves mirror across it. A purple dashed line shows the mirror.

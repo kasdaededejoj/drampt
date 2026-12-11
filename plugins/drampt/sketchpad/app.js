@@ -2665,7 +2665,7 @@ function renderOptions() {
     const pressureToggle = () => toggle('opt-pressure', 'Pressure', pr.pressure, 'Width follows stylus pressure, or mouse speed', () => { pr.pressure = !pr.pressure })
     const opts = f => Object.entries(PRESETS).filter(([, v]) => f(v)).map(([k, v]) => `<option value="${k}">${escapeHtml(v.name)}</option>`).join('')
     const mine = opts(v => v.mine)
-    const menu = add(`<label for="opt-preset">Brush <select id="opt-preset">
+    const menu = add(`<label for="opt-preset"><span class="plabel">Brush</span> <select id="opt-preset">
       ${opts(v => !v.effectBrush && !v.mine)}
       <optgroup label="Effect brushes">${opts(v => v.effectBrush)}</optgroup>
       ${mine ? `<optgroup label="Yours">${mine}</optgroup>` : ''}
