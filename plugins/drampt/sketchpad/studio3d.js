@@ -1978,6 +1978,22 @@ export function mount(ctx) {
     reader.readAsDataURL(file)
   }
 
+  // ---- left-hand keys (1.1.11): app.js asks here first while 3D is on. Edit mode and Draw have their
+  // own uses; with another tool, Alt+1/2/3 mirror the selected piece. Returns the readout's text,
+  // or false for a key left to its usual job.
+  function adjust(action, value) {
+    if (edit.active) return edit.adjust(action, value)
+    if (action === 'draw-kind' && settings.keymap === 'blender') return false     // (G stays Blender's move)
+    if (tool === 'draw') return draw.adjust(action, value) ?? (action === 'opacity' ? 'Opacity is for 2D brushes' : false)
+    if (action.startsWith('sym-') && selected.length === 1) {
+      const d = descs.find(x => x.id === selected[0])
+      if (!d || ['light', 'camera', 'folder'].includes(d.type)) return false
+      const a = action.slice(4); toggleMirror(d, a)
+      return `Mirror ${a.toUpperCase()} ${(d.mirror && d.mirror[a]) ? 'on' : 'off'}`
+    }
+    return false
+  }
+
   // ---- keyboard (app.js passes keys here while 3D is on)
   function keydown(ev) {
     endPeek()
@@ -2230,7 +2246,7 @@ export function mount(ctx) {
         actions: FORM_LIST.map(([m, l]) => ({ label: l, help: FORM_SAY[m], run: () => draw.linesToForm(selected.filter(id => isLine(descs.find(x => x.id === id) || {})), m) })) })
     }
     const mir = () => (d.mirror === true ? { x: true } : d.mirror || {})
-    rows.push({ type: 'actions', label: 'Mirror', help: 'A live mirror image across that plane: shape one side, see both.',
+    rows.push({ type: 'actions', label: 'Mirror', keys: ['sym-x', 'sym-y', 'sym-z'], help: 'A live mirror image across that plane: shape one side, see both.',
       actions: ['x', 'y', 'z'].map(a => ({ label: a.toUpperCase(), cls: `xaxis ${a}`, pressed: !!mir()[a], help: `Mirror ${SYM_TITLES[a]}.`, run: () => toggleMirror(d, a) })) })
     if (d.type !== 'ink') {
       rows.push({ type: 'actions', label: 'Edit shape', help: 'Opens Edit mode on that tab. Esc or ✓ Done comes back.',
@@ -2350,7 +2366,7 @@ export function mount(ctx) {
     symPlanesShown: () => { refreshSymPlanes(); return ['x', 'y', 'z'].filter(a => planeParts[a].holder.visible) }, piecesIn, cut, paste, copySelection, clip: () => clip, peeking: () => !!peeking, addCamera, addModel, exportFile, importFile, relief, groupSelected, rebuildAll, commit, history: () => ({ undo: undoStack.length, redo: redoStack.length }), isolate: id => isolate(descs.find(d => d.id === id)), moveToFolder }
 
   return { show, hide, resize, renderTools, renderOptions, keydown, keyup, setColor, pasteImage, toPngBlob, toSvg, toGlb, hasContent, placeFrame,
-    cleanse, bringBackCleansed, hasCleansed, get cleansing() { return cleansing }, undo, redo, panelTarget, panelSpec, toolPanelKey,
+    cleanse, bringBackCleansed, hasCleansed, get cleansing() { return cleansing }, undo, redo, panelTarget, panelSpec, toolPanelKey, adjust,
     exportFile, importPicker, copySelection, paste, pasteCancel, selectAll,
     history: () => ({ undo: undoStack.length, redo: redoStack.length }) }
 }

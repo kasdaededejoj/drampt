@@ -1861,6 +1861,8 @@ document.addEventListener('keydown', ev => {
   }
   if (copy3dKey(ev)) return
   if (key === 'c' && ev.shiftKey && !mod && !ev.altKey) { ev.preventDefault(); cleanse(); return }     // Shift+C: Cleanse, as Ctrl/Cmd+E
+  const lh = !mod && !sizeDrag.on && !dial && extend.keys.actionFor(ev)
+  if (lh && leftHandKey(lh)) { ev.preventDefault(); return }
   if (dial && ev.key === 'Escape') { ev.preventDefault(); dialEnd(true); return }
   if (is3d) {
     if (mod && key === 'c') { ev.preventDefault(); if (ev.shiftKey) copySvg(); else { studio.copySelection(); openCopy3d() } return }
@@ -1949,6 +1951,59 @@ document.addEventListener('keyup', ev => {
   if (ev.key.toLowerCase() === 'd' && state.tool === 'hover') tools.hover.drop()
   if (ev.key.toLowerCase() === 'z') zoomHoldEnd()
 })
+
+// ---- left-hand keys (1.1.11, extend.js): 1/2 size, 3/4 Smoothing, 5 Pressure, Shift+1…0 opacity,
+// Alt+1 Symmetry on or off, Alt+2 the next symmetry mode; in 3D the studio decides (Draw, Sculpt,
+// Relief, a selected piece's mirror). Holding a key repeats it. The readout shows the value.
+// Returns false for a key that does nothing here, so it goes on to its usual job (if any).
+const SYM_MODES = [['centre', 'Centre line'], ['follow', 'Follow'], ['around', 'Around'], ['angled', 'Angled']]
+function leftHandKey({ action, value }) {
+  if (is3d) {
+    const out = studio.adjust(action, value)
+    if (out === false) return false
+    if (out) extend.readout(out)
+    return true
+  }
+  if (action === 'draw-kind') return false
+  if (action.startsWith('sym-')) {
+    if (!['brush', 'hover', 'eraser', 'pen', 'direct'].includes(state.tool)) { extend.readout('Symmetry is for the Brush, Eraser, Pen and Direct Selection'); return true }
+    const S = state.sym
+    if (action === 'sym-x') { state.symmetry = !state.symmetry; pickingLine = false }
+    else if (action === 'sym-y') {
+      const i = SYM_MODES.findIndex(([m]) => m === S.mode)
+      if (state.symmetry) S.mode = SYM_MODES[(i + 1) % SYM_MODES.length][0]
+      state.symmetry = true
+      pickingLine = S.mode === 'follow' && !findByUid(S.line)
+      if (pickingLine) say('Follow: click the line to mirror across. Alt-click switches it later.')
+    } else { extend.readout('Alt+3 is 3D\'s Z symmetry'); return true }
+    saveBrushes(); refreshSymGuide(); refreshCursor(); renderOptions()
+    extend.readout(state.symmetry ? `Symmetry: ${SYM_MODES.find(([m]) => m === S.mode)[1]}` : 'Symmetry off')
+    return true
+  }
+  const erasing = erasingNow()
+  if (!['brush', 'hover', 'eraser'].includes(state.tool)) { extend.readout('1–5 and Shift+1…0 are for the Brush and Eraser'); return true }
+  const ps = erasing ? state.eraser : state.presets[state.brush.preset], base = erasing ? 'eraser' : baseOf(state.brush.preset)
+  let text
+  if (action === 'size-down' || action === 'size-up') {
+    resize(action === 'size-up' ? 1 : -1)
+    text = base === 'fineliner' ? `Nib ${ps.nib} mm` : base === 'stitch' ? `Weight ${ps.weight} px` : `${erasing ? 'Eraser' : 'Size'} ${ps.size} px`
+  } else if (action === 'smooth-down' || action === 'smooth-up') {
+    if (!('smoothing' in ps)) { extend.readout(erasing ? 'The eraser has no Smoothing' : 'This brush has no Smoothing'); return true }
+    ps.smoothing = clamp(ps.smoothing + (action === 'smooth-up' ? 5 : -5), 0, 100)
+    text = `Smoothing ${ps.smoothing} %`
+  } else if (action === 'pressure') {
+    const pr = erasing ? state.eraser : state.tool === 'hover' ? state.touchpad : state.brush
+    pr.pressure = !pr.pressure
+    text = `Pressure ${pr.pressure ? 'on' : 'off'}`
+  } else if (action === 'opacity') {
+    if (erasing || !('opacity' in ps)) { extend.readout(erasing ? 'The eraser has no opacity' : 'This brush has no opacity'); return true }
+    ps.opacity = clamp(value, base === 'marker' ? 10 : 5, 100)
+    text = `Opacity ${ps.opacity} %`
+  } else return false
+  saveBrushes(); renderOptions(); refreshRing()
+  extend.readout(text)
+  return true
+}
 
 // [ and ]: the current tool's size, or the fineliner's next nib.
 function resize(dir) {

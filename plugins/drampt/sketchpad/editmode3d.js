@@ -51,7 +51,7 @@ export function createEditMode(api) {
     selMode: 'points', sel: new Set(), proportional: false, propRadius: 20, working: null,
     sym: { x: true, y: false, z: false },     // Points, Sculpt and Relief share it; in the piece's own directions
     // Sculpt
-    brush: 'grab', radius: 60, strength: 50, falloff: 'smooth', showMesh: false, session: null,
+    brush: 'grab', radius: 60, strength: 50, falloff: 'smooth', showMesh: false, session: null, pressureOn: true,
     // Curves
     curveSel: null,
     // Relief
@@ -507,7 +507,7 @@ export function createEditMode(api) {
     const hit = surfaceHit(ev); if (!hit) return
     const m = mesh(), inv = m.matrixWorld.clone().invert()
     const scaleAvg = (m.matrixWorld.getMaxScaleOnAxis() + 1e-9)
-    drag = { kind: 'sculpt', inv, rLocal: ed.radius * pxSize(hit.point) / scaleAvg, pressure: ev.pointerType === 'pen' ? Math.max(0.1, ev.pressure) : 1,
+    drag = { kind: 'sculpt', inv, rLocal: ed.radius * pxSize(hit.point) / scaleAvg, pressure: ev.pointerType === 'pen' && ed.pressureOn ? Math.max(0.1, ev.pressure) : 1,
       alt: ev.altKey, smoothTemp: ev.shiftKey, last: hit.point.clone(), centre: hit.point.clone(), grab: null, moved: false }
     if (ed.brush === 'grab' && !drag.smoothTemp) {
       const c = hit.point.clone().applyMatrix4(inv)
@@ -652,7 +652,7 @@ export function createEditMode(api) {
     const { p, n } = localHit(hit, inv)
     const stroke = { kind: 'relief', inv, st: api.relief.beginStroke(desc()), moved: false, alt: ev.altKey,
       rLocal: ed.rsize[ed.rbrush] * pxSize(hit.point) / (m.matrixWorld.getMaxScaleOnAxis() + 1e-9),
-      pressure: ev.pointerType === 'pen' ? Math.max(0.1, ev.pressure) : 1, last: p, pending: null }
+      pressure: ev.pointerType === 'pen' && ed.pressureOn ? Math.max(0.1, ev.pressure) : 1, last: p, pending: null }
     drag = stroke
     // Stamps that follow the stroke wait for its direction; a click alone stamps upright.
     if ((ed.rbrush === 'stamp' || ed.rbrush === 'border') && ed.rfollow) stroke.pending = { p, n }
@@ -850,6 +850,31 @@ export function createEditMode(api) {
     const d = desc()
     d.shape.deform = [...(d.shape.deform || []), { type, axis: 1, amount: DEFAULT_AMOUNT[type], start: 0, end: 100, on: true }]
     api.rebuildOne(d.id, true); api.commit(); api.refresh()
+  }
+
+  // ---- left-hand keys (1.1.11): in Sculpt 1/2 brush size, 3/4 Strength; in Relief 1/2 size, 3/4
+  // Depth; 5 Pressure; Alt+1/2/3 symmetry X/Y/Z (Points, Sculpt, Relief share it). Points keeps
+  // 1, 2, 3 for points, edges, faces. Returns the readout's text; false for a key it leaves alone.
+  function adjust(action) {
+    if (!ed.active) return false
+    const done = text => { api.refresh(); return text }
+    if (action.startsWith('sym-') && ['points', 'sculpt', 'relief'].includes(ed.tab)) {
+      const a = action.slice(4); ed.sym[a] = !ed.sym[a]
+      return done(`Symmetry ${a.toUpperCase()} ${ed.sym[a] ? 'on' : 'off'}`)
+    }
+    if (ed.tab === 'points' || ed.tab === 'curves' || ed.tab === 'deform') return false
+    const relief = ed.tab === 'relief', up = action.endsWith('-up')
+    if (action === 'size-down' || action === 'size-up') {
+      const k = up ? 1.1 : 1 / 1.1
+      if (relief) { ed.rsize[ed.rbrush] = Math.max(1, Math.min(400, Math.round(ed.rsize[ed.rbrush] * k) + (up ? 1 : -1))); return done(`Brush ${ed.rsize[ed.rbrush]} px`) }
+      ed.radius = Math.max(4, Math.min(400, Math.round(ed.radius * k) + (up ? 1 : -1))); return done(`Brush ${ed.radius} px`)
+    }
+    if (action === 'smooth-down' || action === 'smooth-up') {
+      if (relief) { ed.rdepth = Math.max(1, Math.min(100, ed.rdepth + (up ? 5 : -5))); return done(`Depth ${ed.rdepth} %`) }
+      ed.strength = Math.max(1, Math.min(100, ed.strength + (up ? 5 : -5))); return done(`Strength ${ed.strength} %`)
+    }
+    if (action === 'pressure') { ed.pressureOn = !ed.pressureOn; return done(`Pressure ${ed.pressureOn ? 'on' : 'off'}`) }
+    return false
   }
 
   // ---- keys (return true when used)
@@ -1132,6 +1157,6 @@ export function createEditMode(api) {
 
   return {
     get active() { return ed.active }, get id() { return ed.id }, get tab() { return ed.tab }, state: ed,
-    enter, leave, enterTab, dblclick, keydown, renderOptions, renderProperties, beforeRender, afterRebuild, ops, wrapPattern,
+    enter, leave, enterTab, dblclick, keydown, adjust, renderOptions, renderProperties, beforeRender, afterRebuild, ops, wrapPattern,
   }
 }

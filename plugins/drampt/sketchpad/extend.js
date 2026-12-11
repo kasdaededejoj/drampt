@@ -24,7 +24,53 @@ const GAP = 8
 const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 const PIN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 1.8l4.2 4.2-1.5.5-2.4 2.4.2 3.2-1.3 1.3-2.7-2.7-3.9 3.9H2v-.6l3.9-3.9-2.7-2.7 1.3-1.3 3.2.2 2.4-2.4z" fill="currentColor"/></svg>'
 
-export function createExtend({ resolve, build, say = () => {}, keyLabel = () => '', keyMap = null, onOpen = () => {}, safeTop = () => GAP }) {
+// ---- left-hand keys (1.1.11): the settings you change most, under the left hand while the pen
+// draws. Read by position (KeyboardEvent.code), so a Mac's Option characters don't get in the way.
+// Shift + 1…0 is opacity 10…100 % (as Photoshop) and stays as it is; the rest can be changed.
+const KEY_STORE = 'drampt.keys.v1'
+export const KEY_DEFAULTS = {
+  'size-down': 'Digit1', 'size-up': 'Digit2', 'smooth-down': 'Digit3', 'smooth-up': 'Digit4', pressure: 'Digit5',
+  'sym-x': 'Alt+Digit1', 'sym-y': 'Alt+Digit2', 'sym-z': 'Alt+Digit3', 'draw-kind': 'KeyG',
+}
+export const KEY_NAMES = {
+  'size-down': 'Smaller (thinner)', 'size-up': 'Bigger (thicker)', 'smooth-down': 'Less Smoothing (Strength, Depth)', 'smooth-up': 'More Smoothing (Strength, Depth)',
+  pressure: 'Pressure on or off', 'sym-x': 'Symmetry on or off (3D: X)', 'sym-y': 'Next symmetry (3D: Y)', 'sym-z': '3D symmetry Z', 'draw-kind': '3D Draw: Ink or Forms', opacity: 'Opacity 10…100 %',
+}
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+export function comboOf(ev) {
+  if (ev.ctrlKey || ev.metaKey || /^(Alt|Shift|Control|Meta)(Left|Right)?$/.test(ev.code)) return null
+  return `${ev.altKey ? 'Alt+' : ''}${ev.shiftKey ? 'Shift+' : ''}${ev.code}`
+}
+export function comboLabel(combo) {
+  if (!combo) return ''
+  return combo.replace(/^Alt\+/, MAC ? '⌥' : 'Alt ').replace(/Shift\+/, '⇧').replace(/Digit(\d)/, '$1').replace(/Key([A-Z])/, '$1')
+    .replace(/^Bracket(Left|Right)$/, m => (m === 'BracketLeft' ? '[' : ']')).replace(/^(Minus|Equal|Backquote|Semicolon|Quote|Comma|Period|Slash|Backslash)$/, m => ({ Minus: '-', Equal: '=', Backquote: '`', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\' })[m])
+}
+function createKeys() {
+  let mine = {}
+  try { mine = JSON.parse(localStorage.getItem(KEY_STORE)) || {} } catch (_) { /* none saved */ }
+  const binding = action => mine[action] ?? KEY_DEFAULTS[action]
+  const store = () => { try { localStorage.setItem(KEY_STORE, JSON.stringify(mine)) } catch (_) { /* storage blocked */ } }
+  return {
+    binding,
+    // What a key press does: { action, value } (Shift + a digit: opacity), or null.
+    actionFor(ev) {
+      const combo = comboOf(ev); if (!combo) return null
+      const d = /^Shift\+Digit(\d)$/.exec(combo)
+      if (d) return { action: 'opacity', value: d[1] === '0' ? 100 : Number(d[1]) * 10 }
+      const action = Object.keys(KEY_DEFAULTS).find(a => binding(a) === combo)
+      return action ? { action } : null
+    },
+    label: action => action === 'opacity' ? '⇧1…0' : comboLabel(binding(action)),
+    set(action, combo) { if (combo === KEY_DEFAULTS[action]) delete mine[action]; else mine[action] = combo; store() },
+    reset() { mine = {}; store() },
+    get changed() { return Object.keys(mine) },
+  }
+}
+
+export function createExtend({ resolve, build, say = () => {}, keyLabel = null, keyMap = null, onOpen = () => {}, safeTop = () => GAP }) {
+  const keys = createKeys()
+  keyLabel ??= keys.label
   const panels = new Map()          // key -> { key, el, body, pinned, anchor, spec, sig, ctl, preview }
   let saved = load()                // pinned panels: key -> { x, y }
   let pointer = { x: innerWidth / 2, y: innerHeight / 2, el: null }
@@ -361,7 +407,18 @@ export function createExtend({ resolve, build, say = () => {}, keyLabel = () => 
   addEventListener('pointerup', pressEnd, true); addEventListener('pointercancel', pressEnd, true)
   addEventListener('resize', () => { for (const p of panels.values()) moveTo(p, p.el.offsetLeft, p.el.offsetTop) })
 
+  // ---- the readout: a small label beside the pen with the value a key just set ("Size 12 px")
+  let readoutEl = null, readoutTimer = 0
+  function readout(text, ms = 1100) {
+    if (!readoutEl) { readoutEl = document.createElement('div'); readoutEl.id = 'keyReadout'; readoutEl.setAttribute('role', 'status'); document.body.appendChild(readoutEl) }
+    readoutEl.textContent = text
+    readoutEl.style.left = `${Math.min(innerWidth - 180, pointer.x + 18)}px`; readoutEl.style.top = `${Math.max(8, pointer.y - 34)}px`
+    readoutEl.classList.add('on')
+    clearTimeout(readoutTimer); readoutTimer = setTimeout(() => readoutEl.classList.remove('on'), ms)
+  }
+
   return {
+    keys, readout,
     open: (key, anchor, opts) => open(key, anchor, opts),
     // A canvas asks for the panel at a point (3D: a right-click on a piece, a long-press).
     openAt(x, y, via = 'right') { const t = targetAt(x, y, via); if (t && !t.inPanel) return openTarget(t, via); return null },
@@ -369,7 +426,7 @@ export function createExtend({ resolve, build, say = () => {}, keyLabel = () => 
     closeAll() { for (const p of [...panels.values()]) if (!p.pinned) close(p.key) },
     refresh, restore,
     isOpen: key => panels.has(key) && !panels.get(key).el.hidden,
-    get keys() { return [...panels.keys()].filter(k => !panels.get(k).el.hidden) },
+    get openKeys() { return [...panels.keys()].filter(k => !panels.get(k).el.hidden) },
     get pinned() { return Object.keys(saved) },
     get previewing() { return [...panels.values()].some(p => p.preview) },
   }

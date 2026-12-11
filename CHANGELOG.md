@@ -5,6 +5,16 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-11
 
 ### Added
+- [Claude] drampt 1.1.11, batch 5 of 9: **left-hand keys**. Adam: "control certain enhancements with keys, the left side of my keyboard".
+  - **1 / 2** smaller / bigger (2D brush and eraser; 3D Draw line or tube; Sculpt and Relief brush).
+  - **3 / 4** less / more Smoothing (Strength in Sculpt, Depth in Relief).
+  - **5** Pressure on or off.
+  - **Shift + 1…0** opacity 10 % to 100 %, as in Photoshop (2D).
+  - **Alt + 1 / 2 / 3:** in 2D, Symmetry on or off and the next symmetry mode; in 3D, symmetry X, Y, Z for Draw, Sculpt, Relief and Points, and the selected piece's mirror otherwise.
+  - **G** switches 3D Draw between Ink and Forms (with the Blender keymap, G stays Blender's move).
+  - Hold a key and it keeps changing. A small readout beside the pen shows the value ("Size 12 px"). Keys are read by position, so a Mac's Option characters don't get in the way. The panels now show each row's keys.
+  - Existing keys keep their jobs: Ctrl/Cmd+1 actual size, Ctrl/Cmd+0 fit, Ctrl/Cmd+Alt+3 2D/3D, Edit mode's Points 1/2/3, the 3D Copy list's 1–6.
+  - `extend.js` now 100 checks. 2D polish 45, 2D symmetry 20, The Turn 25, Touchpad 25, shape 35, export 25, history 23, brushes 37 still pass.
 - [Claude] drampt 1.1.11, batch 4 of 9: **the 2D Brush panel** (Alt+Q on the Brush button, or on the canvas while drawing).
   - **Every brush as a sample stroke** it drew itself, in your colour, effect brushes and your own too. Pointing at one says what it's for ("Chisel Marker: a flat, angled tip, for bold strokes and fills"); a click picks it.
   - **Colour:** recent colours and swatches, the Eyedropper, and any colour.

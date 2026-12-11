@@ -558,3 +558,7 @@ body.touch .xswitch[aria-checked="true"] span { left: 18px; }
 .xactions .xaxis.y[aria-pressed="true"] { background: rgba(63,185,80,.2); border-color: #3fb950; }
 .xactions .xaxis.z[aria-pressed="true"] { background: rgba(59,140,246,.24); border-color: #4f9bff; }
 .x-cards .xcard .ximg img { object-fit: contain; }
+/* left-hand keys: the value a key just set, beside the pen */
+#keyReadout { position: fixed; z-index: 55; pointer-events: none; padding: 4px 9px; border-radius: 6px; background: rgba(20, 20, 20, .9); color: #fff;
+  font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; transition: opacity .25s; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+#keyReadout.on { opacity: 1; transition: opacity .05s; }

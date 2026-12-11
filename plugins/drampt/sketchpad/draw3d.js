@@ -1063,6 +1063,26 @@ export function createDrawTool(api) {
     return rows
   }
 
+  // Left-hand keys (1.1.11): 1/2 width, 3/4 Smoothing, 5 Pressure, Alt+1/2/3 symmetry X/Y/Z, G Ink or
+  // Forms. Returns the readout's text, or null for a key Draw has no use for.
+  function adjust(action) {
+    const changed = text => { remember(); api.refreshOptions(); return text }
+    const key = ink() ? 'ink' : 'size', max = ink() ? 5 : 10
+    if (action === 'size-down' || action === 'size-up') {
+      opt[key] = Math.round(Math.max(0.1, Math.min(max, opt[key] * (action === 'size-up' ? 1.1 : 1 / 1.1) + (action === 'size-up' ? 0.05 : -0.05))) * 10) / 10
+      return changed(`${ink() ? 'Width' : 'Tube'} ${opt[key]} cm`)
+    }
+    if (action === 'smooth-down' || action === 'smooth-up') { opt.smoothing = Math.max(0, Math.min(100, opt.smoothing + (action === 'smooth-up' ? 5 : -5))); return changed(`Smoothing ${opt.smoothing} %`) }
+    if (action === 'pressure') { opt.pressure = !opt.pressure; return changed(`Pressure ${opt.pressure ? 'on' : 'off'}`) }
+    if (action.startsWith('sym-')) {
+      const a = action.slice(4), sym = ink() ? opt.inkSym : opt.sym
+      sym[a] = !sym[a]
+      return changed(`Symmetry ${a.toUpperCase()} ${sym[a] ? 'on' : 'off'}`)
+    }
+    if (action === 'draw-kind') { setKind(ink() ? 'forms' : 'ink'); return `Draw: ${ink() ? 'Ink' : 'Forms'}` }
+    return null
+  }
+
   function keydown(ev) {
     if (ev.key === 'Escape' && sizing) { sizeEnd(true); return true }
     if (ev.key === 'Escape' && cancel()) return true
@@ -1077,7 +1097,7 @@ export function createDrawTool(api) {
   function keyup(ev) { if (ev.key === 'Alt' && sizing?.hover) sizeEnd(false) }
 
   return {
-    options: opt, renderOptions, keydown, keyup, switchForm, linesToForm, setKind, setErase, panelRows,
+    options: opt, renderOptions, keydown, keyup, switchForm, linesToForm, setKind, setErase, panelRows, adjust,
     get drawing() { return !!stroke || !!rub },
     get erasing() { return eraseOn },
     get sheet() { return lastPlane && { o: lastPlane.o.toArray(), n: lastPlane.n.toArray() } },   // (the sheet Shift keeps)
