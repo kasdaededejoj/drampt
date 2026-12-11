@@ -5,6 +5,12 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-11
 
 ### Added
+- [Claude] **The final plan for 1.1.11** (`docs/PLAN-extension-and-keys.md`, rewritten). Adam: "good, recalibrate / maintain our final plan for our next execution (plan for opus extra)". All four recommended decisions are taken.
+  - **Alt+Q panels:** right-click opens them too, except on the 2D canvas, where right-click stays the brush wheel. Long-press opens them on iPad. Each row has a plain line on what it does; 3D choices preview on hover; panels can be pinned.
+  - **Line cross-sections:** round, flat or square, for Ink lines and tubes.
+  - **Left-hand keys** and **pen arrows:** → width, ↑ smoothing, ↗ opacity, with a sample stroke.
+  - **A key map** while you hold Alt+Q over empty canvas, and keys you can change.
+  - **Nine batches,** each with files, "done when" and stop-and-ask, and a list of what only a real Wacom or iPad can confirm.
 - [Claude] Plan update (not built): **arrows for Alt + right-click** (`docs/PLAN-extension-and-keys.md` section 3b). Adam: "when I press alt right click, arrow should appear; hover to right adjust width; hover to up is smoothing". Labelled arrows appear around the pen tip as soon as you press. Right and left change width, up and down change Smoothing (Strength or Depth in Sculpt and Relief), and opacity goes on the diagonal (decision 4). This works in 2D and 3D, hovering or touching. It is batch 6b.
 - [Claude] Plan update: the extension key is now **Alt+Q**, not Alt+E. Adam: Alt+E is a Chrome shortcut. No browser uses Alt+Q, and it sits next to Q, the brush wheel (`docs/PLAN-extension-and-keys.md`).
 - [Claude] **The plan for the extension key and left-hand keys** (`docs/PLAN-extension-and-keys.md`, 1.1.11, three decisions for Adam). Asked for by Adam: "alt + e on a specific menu item shows new options that enhance it… especially 3D", and "control enhancements with keys, the left side of my keyboard".
