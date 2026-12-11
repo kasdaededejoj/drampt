@@ -2055,7 +2055,7 @@ export function mount(ctx) {
     cameraTools.keyup(ev)
     draw.keyup(ev)
     if (ev.key.toLowerCase() === 'z') zoomHoldEnd()
-    if (ev.key === 'Control' || ev.key === 'Meta') { gizmo.setTranslationSnap(null); gizmo.setRotationSnap(null); gizmo.setScaleSnap(null) }
+    if (ev.key === 'Control' || ev.key === 'Meta') applySnap()
     if (ev.key === ' ') { spaceHeld = false; refreshNavigation() }
   }
 
@@ -2142,7 +2142,7 @@ export function mount(ctx) {
     const saved = localStorage.getItem(STORE_KEY)
     if (saved) { const data = JSON.parse(saved); descs = data.descs || []; settings = { ...settings, ...(data.settings || {}) } }
   } catch (_) { /* nothing saved, or storage blocked */ }
-  rebuildAll()
+  rebuildAll(); applySnap()
   current = snapshot()
   // Relief maps are kept in IndexedDB; draw again once they're back.
   const kept = referencedKeys(current)
@@ -2156,6 +2156,8 @@ export function mount(ctx) {
     if (spot) {
       const m = spot.id?.match(/^tool3d-(\w+)$/)
       if (m) return { key: `3d:tool:${m[1]}`, anchor: spot }
+      if (spot.closest('#add3d, #menu3d')) return { key: '3d:add', anchor: $('add3d') || spot }
+      if (spot.closest('[id^="view-"], #frame3dBtn')) return { key: '3d:views', anchor: spot.closest('.seg') || spot }
       const li = spot.closest('#outliner li[data-id]')
       if (li && !descs.find(d => d.id === li.dataset.id)?.locked) return { ...piece(li.dataset.id), anchor: li }
       return null
@@ -2191,6 +2193,9 @@ export function mount(ctx) {
       const d = selected.length === 1 && descs.find(x => x.id === selected[0])
       return d ? piecePanel(d) : { title: 'Piece', rows: [{ type: 'info', text: 'Click a piece and its options show here. Right-click a piece, or point at it and press Alt+Q, to open this.' }] }
     }
+    if (key === '3d:add') return addPanel()
+    if (key === '3d:views') return viewsPanel()
+    if (['3d:tool:move', '3d:tool:rotate', '3d:tool:scale'].includes(key)) return transformPanel(key.slice(8))
     if (key === '3d:tool:draw') return { title: 'Draw', wide: true, rows: [...draw.panelRows({ sectionThumbs: () => sectionThumbs(ctx.getColor()) }), ...(ctx.keysRow ? [ctx.keysRow()] : [])] }
     const m = key.match(/^3d:tool:(\w+)$/)
     const t = m && TOOLS.find(x => x.id === m[1])
@@ -2275,6 +2280,69 @@ export function mount(ctx) {
     return { title: d.name, wide: true, rows }
   }
   function setSection(d, v) { if (v === 'round') delete d.tube.profile; else d.tube.profile = v }
+  // Move, Rotate, Scale: the selected piece's exact numbers, snapping, Sit on the floor.
+  function transformPanel(id) {
+    const t = TOOLS.find(x => x.id === id), d = selected.length === 1 && descs.find(x => x.id === selected[0])
+    const rows = [{ type: 'info', text: t.hint, keyText: t.key.toUpperCase() }]
+    if (d && d.type !== 'folder') {
+      const back = () => { const o = objects.get(d.id); o.position.fromArray(d.position); o.rotation.set(...d.rotation.map(r => r * DEG)); o.scale.fromArray(d.scale); commit() }
+      const xyz = (label, get, put, step, unit, help) => rows.push({ type: 'fields', label, step, unit, help, fields: ['X', 'Y', 'Z'].map((a, i) => ({ label: a, value: () => get(i), set: v => { put(i, v); back() } })) })
+      xyz('Position', i => round1(d.position[i]), (i, v) => { d.position[i] = v }, 1, 'cm', 'Where it is, from the middle of the floor: X across, Y up, Z towards you.')
+      if (d.type !== 'light') xyz('Rotation', i => round1(d.rotation[i]), (i, v) => { d.rotation[i] = v }, 5, '°', 'How far it is turned round each axis.')
+      if (!['light', 'camera'].includes(d.type)) xyz('Scale', i => Math.round(d.scale[i] * 1000) / 10, (i, v) => { d.scale[i] = v / 100 }, 5, '%', '100 % is its own size; type 200 to double it along that axis.')
+    } else rows.push({ type: 'info', text: 'Select a piece to type its exact numbers.' })
+    rows.push({ type: 'toggle', label: 'Snap', help: 'Moves in 1 cm steps, turns in 15°, scales in 10 % (or hold Ctrl while you drag).', value: () => !!settings.snap, set: v => { settings.snap = v; applySnap(); commit() } })
+    if (d && solid(d)) rows.push({ type: 'actions', actions: [{ label: 'Sit on the floor', help: 'Raise or lower it so it rests on the floor.', run: () => sitOnFloor(d) }, { label: 'Frame it', help: 'Turn the view to show it (F).', run: frame }] })
+    return { title: t.name, rows }
+  }
+  function applySnap() {
+    gizmo.setTranslationSnap(settings.snap ? 1 : null); gizmo.setRotationSnap(settings.snap ? 15 * DEG : null); gizmo.setScaleSnap(settings.snap ? 0.1 : null)
+  }
+  // ＋ Add: each shape as a little picture; bodies, forms from your drawing, a file, lights, a camera.
+  const ADD_SAY = { box: 'a block: a heel, a bag, a box', sphere: 'a ball: a bead, a button, a bobble', cylinder: 'a tube: a sleeve, a heel, a strap end',
+    cone: 'a point: a stud, a spike, a heel', torus: 'a ring: an eyelet, a hoop, a collar', plane: 'a flat sheet: fabric to drape, a label', capsule: 'a rounded rod: a toggle, a zip pull' }
+  const addThumbs = new Map()
+  function addThumb(k) {
+    if (!kit()) return ''
+    if (!addThumbs.has(k)) {
+      const g = primitiveGeometry(k); g.computeBoundingSphere(); g.scale(1 / g.boundingSphere.radius, 1 / g.boundingSphere.radius, 1 / g.boundingSphere.radius)
+      if (k === 'plane') g.rotateX(-Math.PI / 2.6)
+      addThumbs.set(k, kitShot(g, { color: '#cfc9c0', finish: 'cotton' }, [1.4, 1.1, 3.2])); g.dispose()
+    }
+    return addThumbs.get(k)
+  }
+  function addPanel() {
+    const act = (label, help, run) => ({ label, help, run })
+    return { title: '＋ Add', wide: true, rows: [
+      { type: 'cards', label: 'Shapes', help: 'Click one to add it in the middle of the floor.', options: Object.entries(PRIMITIVES).map(([k, l]) => ({ value: k, label: l, help: `${l}: ${ADD_SAY[k]}.`, img: addThumb(k) ? `<img src="${addThumb(k)}" alt="">` : '' })),
+        value: () => null, set: k => addPrimitive(k) },
+      { type: 'actions', label: 'Body', actions: [act('Dress form', 'A dress form you can set to your measurements.', addDressForm), act('Model', 'A full body at your measurements.', addModel)] },
+      { type: 'actions', label: 'From your drawing', help: 'Select a shape in 2D first.', actions: [
+        act('Extrude', 'A flat panel with thickness, like a patch.', () => addFromDrawing('extrude')), act('Inflate', 'Puffed up like a padded panel.', () => addFromDrawing('inflate')),
+        act('Revolve', 'Spun round its middle, like a bead or a heel.', () => addFromDrawing('revolve')), act('Loft', 'A skin over 2–5 selected shapes, stacked.', addLoft)] },
+      { type: 'actions', label: 'From a file', actions: [act('Import OBJ, GLB or STL…', 'A model from another app, at its real size.', () => importPicker())] },
+      { type: 'actions', label: 'Lights and camera', actions: [act('Sun', 'Light from far away, with crisp shadows.', () => addLight('sun')), act('Spot', 'A cone of light, as on a runway.', () => addLight('spot')),
+        act('Point', 'A bulb: light in every direction.', () => addLight('point')), act('Camera', 'A camera where you look from now, for shots and video.', addCamera)] },
+    ] }
+  }
+  // Views and lighting: the six views, lighting, the set, the cameras.
+  function viewsPanel() {
+    const set = settings.set || setDefaults('none'), cams = descs.filter(d => d.type === 'camera')
+    const VIEW_SAY = { persp: 'Perspective: as your eye sees it; turn it with a right-drag.', front: 'Front: flat, straight on, as a technical drawing.', back: 'Back: flat, from behind.',
+      left: 'Left: flat, from the left side.', right: 'Right: flat, from the right side.', top: 'Top: flat, from above.' }
+    const LIGHT_SAY = { set: 'From the set: the set\'s own lights.', studio: 'Studio: soft, even light from all round.', sun: 'Sun: one strong light with sharp shadows.',
+      runway: 'Runway: a bright spot from above, a dark room.', flat: 'Flat: no shadows, to see colour plainly.' }
+    return { title: 'Views and lighting', wide: true, rows: [
+      { type: 'seg', label: 'View', help: 'Where you look from.', options: Object.entries(VIEWS).map(([value, label]) => ({ value, label: label.replace('Perspective', 'Persp.'), help: VIEW_SAY[value] })), value: () => viewName, set: v => setView(v) },
+      { type: 'seg', label: 'Lighting', help: 'How the scene is lit.', options: Object.entries(LIGHTING).filter(([k]) => k !== 'set' || set.name !== 'none').map(([value, label]) => ({ value, label, help: LIGHT_SAY[value] })),
+        value: () => settings.lighting, set: v => { settings.lighting = v; applyLighting(); commit() } },
+      { type: 'seg', label: 'Set', help: 'A room for the pieces: its own floor, walls, lights and reflections.', options: Object.entries(SETS).map(([value, label]) => ({ value, label: label.replace(' (floor and grid)', '').replace('Studio cove', 'Cove').replace('White cube', 'Cube'), help: label })),
+        value: () => set.name, set: v => { settings.set = setDefaults(v); settings.lighting = v === 'none' ? (settings.lighting === 'set' ? 'studio' : settings.lighting) : 'set'; applyLighting(); commit(); frame() } },
+      { type: 'actions', label: 'Cameras', help: cams.length ? 'Look through one to frame a shot; Esc comes back.' : 'Add a camera to frame shots and record video.', actions: [
+        ...cams.map(c => ({ label: `Look through ${c.name}`, help: `See what ${c.name} sees.`, run: () => cameraTools.look(c.id) })),
+        { label: '＋ Camera', help: 'A camera where you look from now.', run: addCamera }, { label: 'Frame', help: 'Turn the view to show the selection, or everything (F).', run: frame }] },
+    ] }
+  }
   function finishOf(d, v) { d.material.finish = v; if (METALS[v]) d.material.color = METALS[v].color }
   function toggleMirror(d, a) {
     const was = d.mirror === true ? { x: true } : d.mirror || {}, on = { x: !!was.x, y: !!was.y, z: !!was.z }

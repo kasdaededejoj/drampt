@@ -12,6 +12,10 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
   - 2D polish 48 (both checks), Draw in 3D 49, Relief 30, Touchpad 25, panels 110 pass.
 
 ### Added
+- [Claude] drampt 1.1.11, batch 8 of 9: **the other panels**. Each opens with Alt+Q or a right-click and does what its menu or bar does, with a plain line per option.
+  - **2D:** Eraser (Area, Path, Object, each explained; size; pressure), Touchpad mode (draws or erases, Steady, when ink starts, Trim, then the brush's own panel), Pen (stroke, fill, symmetry), Move and Direct Selection (Free Transform, The Turn, Bring forward, Send back, Delete, Select all), **Scope** (A3, A4, square, 4:5, 9:16, 16:9, centred; Fit view; Clear scope), **Colour** (the chip), **Symmetry** (right-click ⟷ Symmetry: on, the four modes explained, Copies, Kaleidoscope, Angle, Pick line), **Copy and Export** (every format with its use), **Cleanse** (with Bring back).
+  - **3D:** **Move, Rotate, Scale** with the piece's exact numbers (position cm, rotation °, scale %) and **Snap** that stays on (1 cm, 15°, 10 %), Sit on the floor; **＋ Add** with each shape as a little picture, bodies, forms from your drawing, a file, lights and a camera; **Views and lighting** (the six views, lighting, the set, look through a camera).
+  - `extend.js` now 133 checks: each panel opens and does one thing. Studio 28, Cleanse 14, sets and camera 32, Scope and studio (no errors) still pass.
 - [Claude] drampt 1.1.11, batch 7 of 9: **changing keys, the key map, Reset keys**.
   - **Change a key:** in a panel, click a row's key cap, then press the new key. drampt keeps it in this browser.
   - A key drampt already uses is refused, and the status line names its job ("Q is already the brush wheel"). So is another left-hand key ("3 is already Less Smoothing"). Esc keeps the old one. Shift + 1…0 (opacity) stays as in Photoshop.

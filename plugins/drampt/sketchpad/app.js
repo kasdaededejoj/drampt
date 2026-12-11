@@ -3678,6 +3678,13 @@ function panelTarget(el, x, y, via) {
   if (el.closest('#brushWheel, #historyDial, .ask, .sendsheet, #brushHud, #penArrows')) return null
   if (el.closest('#stage') || el === $('stageWrap')) return is3d ? null : { key: `tool:${state.tool}`, canvas: true }
   if (el.closest('#stage3d, #frame3d')) return is3d ? studio.panelTarget(x, y, via) : null
+  const near = sel => el.closest(sel)
+  if (near('#tools .chip')) return { key: 'colour', anchor: near('.chip') }
+  if (!is3d && near('#opt-symmetry, [id^="opt-sym-"]')) return { key: 'symmetry', anchor: near('button, label, .seg') || el }
+  if (near('#exportBtn, #copyPng, #copySvg, #copyMenuBtn, #more-export, #more-copy-png, #more-copy-svg')) return { key: 'export', anchor: near('button') || el }
+  if (near('#cleanseBtn, #more-cleanse, #more-bring-back')) return { key: 'cleanse', anchor: near('button') || el }
+  const s3 = is3d && near('#add3d, #menu3d, [id^="view-"], #frame3dBtn')
+  if (s3) return studio.panelTarget(x, y, via, s3)
   if (el.closest('#options')) return { key: is3d ? studio.toolPanelKey() : `tool:${state.tool}`, anchor: el.closest('label, button, select, .seg') || el }
   const spot = el.closest(PANEL_SPOTS)
   if (!spot) return null
@@ -3690,6 +3697,10 @@ function panelTarget(el, x, y, via) {
 const shownEl = el => !!el && el.getClientRects().length > 0
 function panelSpec(key) {
   if (key === 'tool:brush') return is3d ? null : brushPanel()
+  if (key === 'colour') return colourPanel()
+  if (key === 'export') return exportPanel()
+  if (key === 'cleanse') return cleansePanel()
+  if (!is3d && PANELS_2D[key]) return PANELS_2D[key]()
   if (key.startsWith('tool:')) { if (is3d) return null; const t = TOOL_LIST.find(x => x.id === key.slice(5)); return t ? toolPanel(t) : null }
   if (key.startsWith('btn:')) { const el = $(key.slice(4)); return shownEl(el) ? buttonPanel(el) : null }
   return is3d ? studio.panelSpec(key) : null
@@ -3709,6 +3720,154 @@ function toolPanel(t) {
     { type: 'info', text: t.hint, keyText: t.key.toUpperCase() },
     { type: 'actions', actions: [{ label: state.tool === t.id ? 'In use' : 'Use it', disabled: state.tool === t.id, run: () => setTool(t.id) }] }] }
 }
+// ---- the other 2D panels (batch 8): Eraser, Touchpad mode, Pen, Move and Direct, Scope, Colour,
+// Symmetry, Copy and Export, Cleanse. Each does what its menu or bar does, with a plain line each.
+const PANELS_2D = {
+  'tool:eraser': () => eraserPanel(),
+  'tool:hover': () => touchpadPanel(),
+  'tool:pen': () => penPanel(),
+  'tool:move': () => arrangePanel('move'),
+  'tool:direct': () => arrangePanel('direct'),
+  'tool:scope': () => scopePanel(),
+  symmetry: () => symmetryPanel(),
+}
+function eraserRows() {
+  const e = state.eraser, keep = () => { saveBrushes(); renderOptions(); refreshRing() }
+  return [
+    { type: 'seg', label: 'Erases', help: 'What a stroke of the eraser takes away.', options: [
+      ['area', 'Area', 'Area: cuts through strokes and shapes under it, like a real eraser.'],
+      ['path', 'Path', 'Path: only the line you start on, so the lines beside it are safe.'],
+      ['object', 'Object', 'Object: whatever it touches goes, whole.']].map(([value, label, help]) => ({ value, label, help })),
+      value: () => e.mode, set: v => { e.mode = v; keep() } },
+    { type: 'range', label: 'Size', min: 1, max: 300, unit: ' px', keys: ['size-down', 'size-up'], help: 'How wide it rubs. Alt + right-drag → ← too.',
+      value: () => e.size, set: v => { e.size = v; refreshRing() }, commit: keep },
+    { type: 'toggle', label: 'Pressure', keys: ['pressure'], help: 'Size follows how hard the pen presses (with a mouse, how fast you move).', value: () => e.pressure, set: v => { e.pressure = v; keep() } },
+  ]
+}
+function eraserPanel() { return { title: 'Eraser', rows: [...eraserRows(), keysRow()] } }
+function touchpadPanel() {
+  const tp = state.touchpad, keep = () => { saveBrushes(); renderOptions(); refreshRing() }
+  const rows = [
+    { type: 'info', text: 'Your brush draws wherever the cursor goes, no button held. Enter or a click freezes and resumes; Esc freezes; hold D to lift.', keyText: 'N' },
+    { type: 'seg', label: 'Touchpad mode', help: 'Draw or erase as the cursor moves (B, E).', options: [{ value: 'draw', label: 'Draws' }, { value: 'erase', label: 'Erases' }],
+      value: () => (tp.erase ? 'erase' : 'draw'), set: v => { tools.hover.split(); tp.erase = v === 'erase'; keep() } },
+    { type: 'range', label: 'Steady', min: 0, max: 40, unit: ' px', help: 'Holds the ink back until the cursor settles: steadier lines from a touchpad.', value: () => tp.steady, set: v => { tp.steady = v }, commit: keep },
+    { type: 'seg', label: 'Ink starts', help: 'When a new line begins.', options: [{ value: 'settle', label: 'When it settles', help: 'When the cursor settles: no stray marks as you move into place.' }, { value: 'instant', label: 'Instantly', help: 'Instantly: the line starts the moment the cursor moves.' }],
+      value: () => tp.start, set: v => { tp.start = v; keep() } },
+    { type: 'toggle', label: 'Trim', help: 'Drops the quick dash at the end of a line that runs off the canvas.', value: () => tp.trim, set: v => { tp.trim = v; keep() } },
+  ]
+  return { title: 'Touchpad mode', wide: true, rows: [...rows, ...(tp.erase ? eraserRows() : brushPanel().rows)] }
+}
+function penPanel() {
+  const keep = () => { saveBrushes(); renderOptions() }
+  return { title: 'Pen', rows: [
+    { type: 'info', text: 'Click for corners, drag for curves (Alt for a one-sided handle). Click the first point to close; Backspace takes back a point; Enter or Esc finishes.', keyText: 'P' },
+    { type: 'range', label: 'Stroke', min: 0.5, max: 40, step: 0.5, unit: ' px', help: 'How thick the path\'s line is.', value: () => state.pen.width, set: v => { state.pen.width = v }, commit: keep },
+    { type: 'toggle', label: 'Fill', help: 'Fills closed shapes with the colour.', value: () => state.pen.fill, set: v => { state.pen.fill = v; keep() } },
+    { type: 'toggle', label: 'Symmetry', keys: ['sym-x'], help: 'Each point is mirrored across the centre line as you place it.', value: () => state.symmetry, set: v => { state.symmetry = v; pickingLine = false; refreshCursor(); renderOptions() } },
+  ] }
+}
+const picked = () => selection.length ? selection : directPath ? [topItem(directPath)] : []
+function arrange(dir) {
+  const items = picked(); if (!items.length) { say('Pick something first (Move tool).'); return }
+  for (const it of dir > 0 ? [...items].reverse() : items) {
+    const next = dir > 0 ? it.nextSibling : it.previousSibling
+    if (next) { if (dir > 0) it.insertAbove(next); else it.insertBelow(next) }
+  }
+  commit(); refresh(); say(dir > 0 ? 'Brought forward.' : 'Sent back.')
+}
+function arrangePanel(id) {
+  const t = TOOL_LIST.find(x => x.id === id), none = !picked().length
+  return { title: t.name, rows: [
+    { type: 'info', text: t.hint, keyText: t.key.toUpperCase() },
+    { type: 'actions', label: 'With what is picked', help: none ? 'Pick something first: click it, or drag round it.' : undefined, actions: [
+      { label: 'Free Transform', help: 'Move, scale and turn it with handles (T). Alt-drag a handle sizes from the centre.', run: () => ftStart(), disabled: none },
+      { label: 'The Turn', help: 'Turned, layered copies round a pivot (Shift+T).', run: () => turn.start() },
+      { label: 'Bring forward', help: 'One step nearer the front of its layer.', run: () => arrange(1), disabled: none },
+      { label: 'Send back', help: 'One step further back in its layer.', run: () => arrange(-1), disabled: none },
+      { label: 'Delete', help: 'Remove it (Delete). Undo brings it back.', run: () => removePicked(), disabled: none }] },
+    { type: 'actions', label: 'Everything', actions: [{ label: 'Select all', help: 'Pick every line and shape on the sheet (Ctrl/Cmd+A).', run: () => { if (state.tool !== 'move') setTool('move'); selectAll() } }] },
+  ] }
+}
+// Scope shapes: each fits the sheet (or the view), centred, A4 at half A3's area.
+const SCOPE_SHAPES = [['a3', 'A3', 1 / Math.SQRT2, 1, 'A3 portrait: the whole sheet\'s height.'], ['a4', 'A4', 1 / Math.SQRT2, Math.SQRT1_2, 'A4 portrait: half of A3.'],
+  ['square', 'Square', 1, 1, 'Square: a post or a swatch.'], ['45', '4:5', 0.8, 1, '4:5: an Instagram portrait.'],
+  ['916', '9:16', 9 / 16, 1, '9:16: a story, a reel, a phone screen.'], ['169', '16:9', 16 / 9, 1, '16:9: a video or a slide.']]
+function setScopeShape(id) {
+  const [, label, aspect, scale] = SCOPE_SHAPES.find(s => s[0] === id)
+  const R = doc.mode === 'sheet' ? new paper.Rectangle(0, 0, SHEET.w, SHEET.h) : view.bounds
+  const c = doc.scope ? new paper.Point(doc.scope.x + doc.scope.w / 2, doc.scope.y + doc.scope.h / 2) : R.center
+  const w = Math.min(R.width * 0.94, R.height * 0.94 * aspect) * scale, h = w / aspect
+  doc.scope = { ...roundRect(new paper.Rectangle(c.x - w / 2, c.y - h / 2, w, h)), shape: id }
+  refreshCanvas(); commit(); renderOptions(); fitView()
+  say(`Scope: ${label}, ${doc.scope.w} × ${doc.scope.h} px. Copy and Send take only this.`)
+}
+function scopePanel() {
+  return { title: 'Scope', rows: [
+    { type: 'info', text: 'Frame an area: Copy, Copy SVG and Send take only what is inside. Drag on the sheet for any size.', keyText: 'S' },
+    { type: 'seg', label: 'Shape', help: 'A frame of that shape, centred on the sheet (or where the scope is).', options: SCOPE_SHAPES.map(([value, label, , , help]) => ({ value, label, help })),
+      value: () => doc.scope?.shape, set: setScopeShape },
+    { type: 'actions', actions: [{ label: 'Fit view', help: 'Fit the scope (or the sheet) to the window (Ctrl/Cmd+0).', run: fitView },
+      { label: 'Clear scope', help: 'Back to the whole sheet (X, or Shift+X from any tool).', disabled: !doc.scope, run: () => { clearScope(); renderOptions() } }] },
+  ] }
+}
+function colourPanel() {
+  const colours = [...new Set([...state.recent, ...SWATCHES])].slice(0, 30)
+  return { title: 'Colour', rows: [
+    { type: 'swatches', label: 'Colour', help: is3d ? 'Click a colour: the selected piece takes it.' : 'Click a colour to draw with it (it recolours what is selected too). D is black, X swaps black and white.',
+      options: colours.map(c => ({ value: c, label: c })), value: () => state.color, set: c => setColor(c) },
+    { type: 'actions', actions: [
+      ...(is3d ? [] : [{ label: 'Eyedropper', help: 'Take a colour from the drawing (I).', run: () => setTool('eyedropper') }]),
+      { label: 'Any colour…', help: 'The colour picker, for any colour or a hex code.', run: () => $('colorInput')?.click() }] },
+    { type: 'info', text: `Now ${state.color.toUpperCase()}` },
+  ] }
+}
+const SYM_SAY = { centre: 'Centre line: across the upright centre line (the scope\'s, else the sheet\'s); the pairs stay linked.',
+  follow: 'Follow: across a line you pick, following its curve: a seam, a branch.', around: 'Around: copies round the centre, pointing every way, as a flower.',
+  angled: 'Angled: across a straight line through the centre, at any angle.' }
+function symmetryPanel() {
+  const S = state.sym, on = () => { saveBrushes(); refreshSymGuide(); refreshCursor(); renderOptions() }
+  const rows = [
+    { type: 'toggle', label: 'Symmetry', keys: ['sym-x'], help: 'Everything you draw is mirrored as you draw it.', value: () => state.symmetry, set: v => { state.symmetry = v; pickingLine = false; on() } },
+    { type: 'seg', label: 'Mirror', keys: ['sym-y'], help: 'How it mirrors.', options: SYM_MODES.map(([value, label]) => ({ value, label, help: SYM_SAY[value] })), value: () => S.mode,
+      set: v => { S.mode = v; state.symmetry = true; pickingLine = v === 'follow' && !findByUid(S.line); on(); if (pickingLine) say('Follow: click the line to mirror across. Alt-click switches it later.') } },
+  ]
+  if (S.mode === 'around') {
+    rows.push({ type: 'range', label: 'Copies', min: 2, max: 24, help: 'How many copies go round.', value: () => S.spokes, set: v => { S.spokes = v; refreshSymGuide() }, commit: on })
+    rows.push({ type: 'toggle', label: 'Kaleidoscope', help: 'Every other copy mirrored, as a kaleidoscope does.', value: () => S.kaleido, set: v => { S.kaleido = v; on() } })
+  }
+  if (S.mode === 'angled') rows.push({ type: 'range', label: 'Angle', min: -90, max: 90, unit: '°', help: 'The mirror line\'s angle through the centre.', value: () => S.angle, set: v => { S.angle = v; refreshSymGuide() }, commit: on })
+  if (S.mode === 'follow') rows.push({ type: 'actions', actions: [{ label: findByUid(S.line) ? 'Pick another line' : 'Pick line', help: 'Then click the stroke or pen path to mirror across (or Alt-click one any time).', run: () => { pickingLine = true; renderOptions(); say('Click the line to mirror across.') } }] })
+  return { title: 'Symmetry', rows }
+}
+function exportPanel() {
+  const fmt = (f, label, help) => ({ label, help, run: () => exportAs(f) })
+  if (is3d) return { title: 'Copy and export', rows: [
+    { type: 'actions', label: 'Save the model as', help: 'Saved as a file (browsers can\'t copy 3D models).', actions: [
+      fmt('glb', 'GLB', 'GLB: for Blender, the web and AR. In metres.'), fmt('obj', 'OBJ', 'OBJ: for CLO3D, Marvelous Designer, ZBrush. In millimetres.'),
+      fmt('stl', 'STL', 'STL: for 3D printing. In millimetres.'), fmt('usdz', 'USDZ', 'USDZ: Apple AR, on an iPhone or iPad. In metres.')] },
+    { type: 'actions', label: 'This view', actions: [fmt('png', 'Save PNG', 'A picture of this view.'), { label: 'Copy…', help: 'Copy as PNG, SVG or a model (numbered list).', run: () => { studio.copySelection(); openCopy3d() } }] },
+    { type: 'actions', label: 'Bring in', actions: [{ label: 'Import OBJ, GLB or STL…', help: 'A model from another app, at its real size.', run: () => studio.importPicker() }] },
+  ] }
+  return { title: 'Copy and export', rows: [
+    { type: 'info', text: `Of ${areaName()}.` },
+    { type: 'actions', label: 'Copy', help: 'Onto the clipboard, to paste anywhere.', actions: [{ label: 'Copy PNG', help: 'A picture (Ctrl/Cmd+C).', run: copyPng }, { label: 'Copy SVG', help: 'Editable lines (Ctrl/Cmd+Shift+C).', run: copySvg }] },
+    { type: 'actions', label: 'Save as', help: 'A file on your computer.', actions: [
+      fmt('png', 'PNG', 'PNG: a picture, sharp, with transparency.'), fmt('svg', 'SVG', 'SVG: lines you can edit in Illustrator, Figma, Affinity.'),
+      fmt('pdf', 'PDF', 'PDF: vector, for print and tech packs.'), fmt('jpeg', 'JPEG', 'JPEG: a smaller picture, no transparency.'),
+      { label: 'Timelapse', help: 'A video of the sheet drawing itself.', run: () => openTimelapse() }] },
+    { type: 'toggle', label: 'Transparent background', help: 'For PNG, SVG and PDF: no white behind the drawing.', value: () => exportTransparent, set: v => { exportTransparent = v } },
+  ] }
+}
+function cleansePanel() {
+  const back = is3d ? studio?.hasCleansed() : hasCleansed()
+  return { title: 'Cleanse', rows: [
+    { type: 'info', text: is3d ? 'Clears the pieces, sweeping them away. Undo, or Bring back, returns them.' : 'Wipes everything drawn, keeping the layers, sweeping it away. Undo, or Bring back, returns it.', keyText: 'Shift C' },
+    { type: 'actions', actions: [{ label: 'Cleanse', help: 'Ctrl/Cmd+E or Shift+C too.', run: () => cleanse() },
+      { label: 'Bring back', help: 'The last cleansed drawing, as it was.', disabled: !back, run: bringBackCleansed }] },
+  ] }
+}
+
 // The Brush panel: every brush as a sample stroke it drew itself, colours, the brush's settings,
 // pressure and its feel, its effects, Save and Reset. Each with a plain line.
 const BRUSH_SAY = {

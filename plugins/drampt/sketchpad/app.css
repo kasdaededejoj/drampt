@@ -595,3 +595,7 @@ body.touch .xswitch[aria-checked="true"] span { left: 18px; }
 #keyMap .kmfoot { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--dim); font-size: 11px; }
 body.phone #keyMap .kmcap { width: 48px; height: 50px; }
 #keyMap .kmmore .mine kbd { border-color: var(--accent); }
+.xfields { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.xfields label { display: flex; align-items: center; gap: 4px; color: var(--dim); }
+.xfields input { width: 64px; font-variant-numeric: tabular-nums; }
+.xunit { color: var(--dim); }

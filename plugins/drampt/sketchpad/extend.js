@@ -412,6 +412,11 @@ export function createExtend({ resolve, build, say = () => {}, keyLabel = null, 
       const b = el.querySelector('.xswitch')
       b.addEventListener('click', () => { cur.row.set(!cur.row.value()); refresh() })
       update = r => { cur.row = r; b.setAttribute('aria-checked', String(!!r.value())) }
+    } else if (row.type === 'fields') {          // exact numbers: { fields: [{ label, value(), set(v) }], step, unit }
+      el.innerHTML = `${head}<div class="xfields">${row.fields.map((f, i) => `<label><span>${esc(f.label)}</span><input type="number" step="${row.step || 1}" data-i="${i}" aria-label="${esc(`${row.label} ${f.label}`)}"></label>`).join('')}${row.unit ? `<span class="xunit">${esc(row.unit)}</span>` : ''}</div>${helpLine}`
+      const inputs = [...el.querySelectorAll('input')]
+      inputs.forEach((input, i) => input.addEventListener('change', () => { const v = Number(input.value); if (Number.isFinite(v)) cur.row.fields[i].set(v); input.blur(); refresh() }))
+      update = r => { cur.row = r; inputs.forEach((input, i) => { if (document.activeElement !== input) input.value = String(r.fields[i].value()) }) }
     } else if (row.type === 'actions') {
       el.innerHTML = `${head}<div class="xactions"></div>${helpLine}`
       const box = el.querySelector('.xactions')
