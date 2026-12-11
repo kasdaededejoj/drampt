@@ -93,6 +93,10 @@ node tools/e2e/ink-3d.js /path/to/out
 ```
 
 ```bash
+node tools/e2e/extend.js /path/to/out
+```
+
+```bash
 node tools/e2e/lite.js /path/to/out
 ```
 

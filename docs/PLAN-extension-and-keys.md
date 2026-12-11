@@ -1,6 +1,6 @@
 # Plan: Alt+Q panels, left-hand keys and pen arrows (1.1.11), final
 
-Status: **approved, ready to execute** (2026-12-11). Adam: "good, recalibrate / maintain our final plan for our next execution (plan for opus extra)". "opus extra" means maximum ambition (completeness `SKILLS.md`).
+Status: **built** (2026-12-11), all nine batches, as drampt 1.1.11. Approved and executed the same day. Adam: "good, recalibrate / maintain our final plan for our next execution (plan for opus extra)". "opus extra" means maximum ambition (completeness `SKILLS.md`).
 
 I read Adam's "good" as **all four recommended decisions taken** (section 7). He can change any of them before "go"; after "go", the batches run in order with no questions (completeness `START_HERE.md`: no questions mid-batch).
 

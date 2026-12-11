@@ -23,6 +23,31 @@ Draw beside the chat in Claude Code and send your work to Claude as visual refer
 
 **⋯ → Full layout** gives the Photoshop and Illustrator frame instead: tools on the left, options along the top, Colour, Layers and Effects panels on the right. Its **Lite** button switches back. drampt remembers your choice.
 
+## Alt+Q panels, left-hand keys and pen arrows (1.1.11)
+
+**Alt+Q: point at anything for its deeper options.** Hold the pointer over a tool, a button, a menu row, the colour, a 3D piece or an Outliner row, and press **Alt+Q**. A panel opens beside it with everything that thing can do, each option with one plain line on what it's for.
+- **Other ways to open one:** right-click a button or row, or right-click a 3D piece without dragging (a right-drag still turns the view). On an iPad, long-press. On the 2D canvas right-click and hold is still the brush wheel; Alt+Q there opens the current tool's panel.
+- **In 3D, try before you keep:** point at a finish, a colour or a form and the piece shows it; move away, or press Esc, and it goes back; a click keeps it, as one undo step.
+- **Using one:** drag it by its title; the pin keeps it open, where you put it, after a reload too. Alt+Q again, Esc or a click outside closes it.
+- **The panels:** a 3D piece (colour, finish, form, mirror, edit shape, and more), 3D Draw (with line **cross-sections**: round, flat, square), 3D Move, Rotate and Scale (exact numbers, snapping), ＋ Add (each shape as a picture), views and lighting, the 2D Brush (every brush as a sample stroke), Eraser, Touchpad mode, Pen, Move, Scope (A4, A3, square, 4:5, 9:16, 16:9), Colour, Symmetry, Copy and Export, Cleanse. Any other button shows what it does and its key.
+
+**Left-hand keys** change what you use most while the pen draws. Hold one and it keeps going; a small readout beside the pen shows the value.
+
+| Key | 2D Brush, Eraser, Touchpad | 3D Draw | 3D Sculpt, Relief |
+| --- | --- | --- | --- |
+| **1 / 2** | smaller / bigger | thinner / thicker | smaller / bigger brush |
+| **3 / 4** | less / more Smoothing | less / more Smoothing | less / more Strength (Sculpt), Depth (Relief) |
+| **5** | Pressure on / off | Pressure on / off | Pressure on / off |
+| **Shift + 1…0** | Opacity 10 % … 100 % | | |
+| **Alt + 1 / 2 / 3** | Symmetry on / off, next symmetry | Symmetry X / Y / Z | Symmetry X / Y / Z |
+| **G** | | Ink ⇄ Forms | |
+
+With another 3D tool, Alt + 1 / 2 / 3 mirror the selected piece. Existing keys keep their jobs (Edit mode's Points tab keeps 1, 2, 3; the 3D Copy list keeps 1–6; with the Blender keymap G is still move).
+- **Change a key:** in a panel, click a row's key cap, then press the new key. A key drampt already uses is refused, and the status line names its job. Shift + 1…0 stays as in Photoshop.
+- **The key map:** hold Alt+Q over the empty canvas to see the left of the keyboard with each key's job for the tool in hand; let go and it closes. **Key map** and **Reset keys** are also in the Brush and Draw panels and the ⋯ menu.
+
+**Pen arrows** (Alt + right-click): see "Pen arrows" under Tools, below.
+
 ## Tools
 
 | Tool | Key | What it does |
@@ -59,7 +84,12 @@ Draw beside the chat in Claude Code and send your work to Claude as visual refer
 | Spray | A soft Round + grain beyond the stroke's edge | Spray paint, airbrush overspray |
 | Echo brush | Round + Echo | Motion trails, after-images |
 
-**Brush size on the canvas**, as in Photoshop: hold **Alt and right-drag** (on a Wacom pen, Alt and the lower side button, touching or just hovering over the tablet; on a Mac, Ctrl+Option and drag; on a trackpad, Alt+Shift and drag). Your first movement picks one setting, and only that one changes until you let go: **up and down the size** (the Fineliner steps through its nibs), **diagonally the Smoothing** (up is smoother), **left and right the opacity**; in 3D, up and down the size and left and right Strength or Depth. A ring shows the size where you started and a readout the setting you're changing; nothing is drawn, and Esc puts the old size back. It works for the Brush, Touchpad mode, the Eraser, and in 3D for Sculpt and Relief.
+**Pen arrows: brush settings on the canvas**, as in Photoshop: hold **Alt and right-drag** (on a Wacom pen, Alt and the lower side button, touching or just hovering over the tablet; on a Mac, Ctrl+Option and drag; on a trackpad, Alt+Shift and drag). Arrows appear round the pen tip at once, each named with its value:
+- **→ ←** width: the brush's size (the Fineliner's nib, Topstitch's weight), evenly both ways, as in Photoshop: going back left takes off what going right added.
+- **↑ ↓** Smoothing (in 3D Sculpt, Strength; in Relief, Depth).
+- **↗ ↙** opacity (2D brushes).
+
+Your first movement picks one, and only that one changes until you let go. Its arrow lights up, the others fade, and a sample of the line you'll get shows beside them. Nothing is drawn; Esc puts it all back. It works for the Brush, Touchpad mode, the Eraser, 3D Draw, and Sculpt and Relief. (Until 1.1.11 width was up and down.)
 
 **Size and Smoothing:** the Size is the widest a stroke gets, the ring you see: full pen pressure (or a slow mouse) draws exactly that, lighter pressure thinner. **Smoothing** steadies a shaky hand without making the line trail behind the pen: the tip stays under the pen, and the last stretch settles as you carry on; at 100 % sharp corners round off.
 
@@ -150,7 +180,7 @@ The Draw tool has two kinds, the first thing in its options bar: **Ink** (the de
   - **Start or end a stroke on a line** and it joins that line, at its depth there. A ring shows where it will join as the pen hovers or nears the end. **From one line to another,** the stroke lies between them, both ends joined exactly. That is how a drawing becomes 3D: draw the front, turn the view (right-drag), draw the sides out from its corners, then the back from the sides' ends.
   - **On a piece** (the dress form, a model): the line follows its surface.
   - **Otherwise on the sheet,** an upright plane facing you through the selected piece or the middle of the view (in Front, Side and Top, that view's plane); a light grid shows it while you draw. **Shift** as you start keeps the last sheet (the last line's), with no joining.
-- **Width** (1 cm to start; Alt + right-drag on the view, up and down), **Smoothing**, **Pressure** (thinner where the pen presses lightly), **Join lines** (on), **Erase**, and **Symmetry X · Y · Z** (off for Ink: live mirror images, as below).
+- **Width** (1 cm to start; Alt + right-drag on the view, → ←; keys 1 and 2), **Cross-section** (round, a cord; flat, a strap or tape that lies flat on what you draw on; square, piping), **Smoothing**, **Pressure** (thinner where the pen presses lightly), **Join lines** (on), **Erase**, and **Symmetry X · Y · Z** (off for Ink: live mirror images, as below).
 - **E erases:** rub over lines and they go, in one step (Ctrl/Cmd+Z brings them back); **D** draws again. Click a line to select it (Delete removes it); Properties gives its **Width cm** and colour.
 - **A closed outline stays a line.** To make it solid, select its lines and choose **Line → form** (Inflate, Extrude or Revolve) in the chip or Properties. Lines export like any piece.
 
@@ -169,7 +199,7 @@ The Draw tool has two kinds, the first thing in its options bar: **Ink** (the de
 - **Where it lands:** on the piece under the pen when the stroke starts; otherwise on a drawing plane (a light grid while you draw) through the selected piece, or the middle of the scene, standing up and facing you (lying flat when you look from above). In Front, Back, Left, Right and Top it's that view's plane. **Shift** as you start keeps the last plane, so you can orbit and draw a second outline across the first.
 - **A panel covers the part of the piece that faces you.** Where the outline runs round the side, its edge is drawn in to where the surface turns away; turn the view to carry a panel further round.
 - **Symmetry X · Y · Z** (X on): a piece drawn to one side gets live mirror images across the middle of the piece you drew on, in that piece's own directions (so a turned piece mirrors along itself), or across the drawing plane's middle (the selected piece, or the middle of the view). The planes show while Draw is on. An axis the piece is drawn across, or lies on, adds nothing.
-- **The options bar:** what outlines become (Inflate, Extrude, Revolve), Tube width, Panel thickness, Smoothing, Pressure and Symmetry (X · Y · Z), all remembered. **Alt + right-drag** (or Alt + the pen's side button, hovering): up and down the tube width, diagonally the Smoothing. Esc cancels a stroke.
+- **The options bar:** what outlines become (Inflate, Extrude, Revolve), Tube width, Panel thickness, Smoothing, Pressure and Symmetry (X · Y · Z), all remembered. **Alt + right-drag** (or Alt + the pen's side button, hovering): → ← the tube width, ↑ ↓ the Smoothing. The tube's **cross-section** is round, flat or square, as for Ink. Esc cancels a stroke.
 - **Afterwards** a drawn piece is an ordinary piece: finishes, colour, folders, undo, Send and every export. Double-click a drawn form to edit its outline (Curves), sculpt, deform or add relief. Properties has **Form** (Inflate, Extrude, Revolve) and Puff or Depth for forms, and **Width** for tubes.
 - **On an iPad or phone:** the Apple Pencil draws; fingers orbit, pinch and pan. Until a pencil has been used, or with ⋯ → Fingers draw too, a finger draws.
 

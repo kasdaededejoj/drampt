@@ -5,6 +5,10 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-11
 
 ### Improved
+- [Claude] **drampt 1.1.11 released on the branch** (batch 9 of 9): version 1.1.11; README ("Alt+Q panels, left-hand keys and pen arrows", with the key table; Draw's cross-sections and arrows), ROADMAP (built), CLAUDE.md (the `extend.js` test; next is the release), tools README, the plan marked built, pull request #1's title and description, and the test page.
+  - **Full regression, every suite in CLAUDE.md:** panels and keys 133, brushes 37, 2D polish 48, 3D studio 28, shape 35, relief 30, sets and camera 32, Lite 30, effects 45, cleanse 14, brush wheel 20, Touchpad 25, The Turn 25, Draw in 3D 49, export and Copy 25, 3D select 21, history and select 23, 3D symmetry 23, 2D symmetry 20, Ink 33, tablet and phone 56; studio, scope and narrow layout with no errors.
+  - Three older tests moved to the arrows' directions (→ for width), as the plan said: `brushes.js` (hovering pen), `brush-wheel.js`, `ink-3d.js`.
+  - Only Adam can check: a Wacom in Chrome (Alt + the side button shows the arrows; the driver doesn't take Alt+Q), Windows Chrome (Alt+Q does nothing of its own), iPad long-press (opens a panel, the Pencil still draws at once), and whether the plain lines read well.
 - [Claude] drampt 1.1.11: **sizing is symmetrical, as in Photoshop**. Adam: "ensure symmetrical reduction when resizing using Alt, similar to Photoshop".
   - With the arrows (Alt + right-drag), going ← now takes off exactly what going → added. Before, right doubled the size and left only halved it.
   - 2D: each screen pixel you move is a pixel of width on screen. 3D Draw: 1 cm per 100 px. Sculpt and Relief: the ring follows the pen.

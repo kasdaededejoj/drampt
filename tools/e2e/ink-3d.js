@@ -152,13 +152,13 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
   await p.evaluate(id => drampt3d.select([id]), onBox.id); await p.waitForTimeout(150)
   check('Line → form is offered for ink lines', !!(await p.$('#prop-lines-inflate')))
 
-  // ---- 12. Alt + right-drag sizes Ink's width, not the tube size
+  // ---- 12. Alt + right-drag (→) sizes Ink's width, not the tube size
   await p.keyboard.press('d'); await p.waitForTimeout(100)
   const o0 = await p.evaluate(() => ({ ...drampt3d.draw().options }))
   await p.mouse.move(bx2.x + 300, bx2.y + 400); await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' })
-  await p.mouse.move(bx2.x + 300, bx2.y + 250, { steps: 8 }); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt'); await p.waitForTimeout(100)
+  await p.mouse.move(bx2.x + 450, bx2.y + 400, { steps: 8 }); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt'); await p.waitForTimeout(100)
   const o1 = await p.evaluate(() => ({ ...drampt3d.draw().options }))
-  check('Alt + right-drag up widens Ink lines (and leaves Forms\' size)', o1.ink > o0.ink && o1.size === o0.size, `${o0.ink} → ${o1.ink}`)
+  check('Alt + right-drag → widens Ink lines (and leaves Forms\' size)', o1.ink > o0.ink && o1.size === o0.size, `${o0.ink} → ${o1.ink}`)
   await p.evaluate(() => { drampt3d.draw().options.ink = 0.6 })
 
   // ---- 13. exports carry ink

@@ -68,8 +68,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
   await p.mouse.move(...toward(2), { steps: 4 }); await p.mouse.up({ button: 'right' })
   check('right-click and hold opens it; letting go picks', viaRight && (await brush()) === 'marker')
   const size0 = await p.evaluate(() => drampt.state.presets.marker.size)
-  await p.mouse.move(...C); await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' }); await p.mouse.move(C[0], C[1] - 120, { steps: 6 }); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt')
-  check('Alt + right-drag still changes the brush size (no wheel)', (await p.evaluate(() => drampt.state.presets.marker.size)) > size0)
+  await p.mouse.move(...C); await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' }); await p.mouse.move(C[0] + 120, C[1], { steps: 6 }); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt')
+  check('Alt + right-drag → still changes the brush size (no wheel)', (await p.evaluate(() => drampt.state.presets.marker.size)) > size0)
 
   // ---- near the window's edge
   await p.mouse.move(1430, 880); await p.keyboard.down('q'); await sleep(60)
