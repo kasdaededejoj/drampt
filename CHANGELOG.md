@@ -4,6 +4,14 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 
 ## 2026-12-11
 
+### Added
+- [Claude] **The plan for the extension key and left-hand keys** (`docs/PLAN-extension-and-keys.md`, 1.1.11, three decisions for Adam). Asked for by Adam: "alt + e on a specific menu item shows new options that enhance it… especially 3D", and "control enhancements with keys, the left side of my keyboard".
+  - It starts with a recalibration against the master files (completeness `SKILLS.md`, `PREFERENCES.md`): teach one fundamental at a time (a plain line on every option), previews you can try before keeping, sketches first, and numbered batches with a "done when".
+  - **Alt+E** (also right-click and long-press) opens a floating panel of deeper options for whatever you point at: a 3D piece, Draw and Brush first, then the rest.
+  - **Left-hand keys:** 1/2 size, 3/4 smoothing (strength or depth in Sculpt and Relief), 5 pressure, Shift+1…0 opacity, Alt+1/2/3 symmetry, G for Ink or Forms. You can change any of them in the panels.
+  - Seven batches.
+  - It notes that completeness `MASTER_HANDOVER.md` still calls drampt "just started": a cross save is due.
+
 ### Improved
 - [Claude] drampt 1.1.10, **Ink lines are real 3D objects**. Adam: "it should be drawing with the same specs you would associate with a 3D object."
   - **Lit and shaded:** each line is now a round line that takes the light, casts and catches shadows, and has a finish (satin to start; any finish in Properties), in your colour. Before, lines were flat and unlit.
