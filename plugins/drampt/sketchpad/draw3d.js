@@ -32,9 +32,9 @@
 // plus the plane (`drawn`), so Edit → Curves reshapes them and the chip switches the form.
 
 import * as THREE from 'three'
-import { simplify, flipsOf, symToggles } from './shape3d.js'
+import { simplify, flipsOf, symToggles, SYM_TITLES } from './shape3d.js'
 
-export const DRAW_DEFAULTS = { kind: 'ink', form: 'inflate', size: 1.2, thickness: 0.6, smoothing: 50, pressure: true, sym: { x: true, y: false, z: false }, peek: true,
+export const DRAW_DEFAULTS = { kind: 'ink', form: 'inflate', section: 'round', size: 1.2, thickness: 0.6, smoothing: 50, pressure: true, sym: { x: true, y: false, z: false }, peek: true,
   ink: 1, inkSym: { x: false, y: false, z: false }, snap: true }
 const KEY = 'drampt.draw3d.v1'
 const CLOSE_PX = 24           // a stroke ending this near its start is an outline (or 12% of its size, if more)
@@ -45,9 +45,26 @@ const r2 = v => Math.round(v * 100) / 100
 // ---- geometry --------------------------------------------------------------------------------
 
 // A tube through 3D points with a radius per point; rounded ends. `t` = { pts: [[x,y,z]], r: [] }.
+// A line's cross-section (1.1.11): round (a cord), flat (a strap or tape) or square (piping).
+// Its width is the same for each; flat is about a quarter as thick as it is wide.
+export const SECTION_LIST = [['round', 'Round'], ['flat', 'Flat'], ['square', 'Square']]
+export const SECTION_SAY = {
+  round: 'Round: a cord, a drawstring, a rolled strap.',
+  flat: 'Flat: a strap, a tape, a binding. It lies flat on the sheet or the piece you draw on.',
+  square: 'Square: piping, a square cord, a welt.',
+}
+export const FORM_SAY = {
+  inflate: 'Inflate: puffed up from the outline, like a padded panel or a cushion.',
+  extrude: 'Extrude: a flat panel with thickness, like a patch or a leather cut-out.',
+  revolve: 'Revolve: the outline spun round its middle, like a bead, a heel or a button.',
+}
+// Half its width and half its thickness, for a radius r.
+export const sectionHalf = (profile, r) => profile === 'flat' ? [r, Math.min(r, Math.max(0.05, 0.28 * r))] : profile === 'square' ? [0.9 * r, 0.9 * r] : [r, r]
+
 export function tubeGeometry(t, sides = 14) {
   const pts = t.pts.map(p => new THREE.Vector3(...p))
   if (pts.length < 2) return new THREE.SphereGeometry(t.r?.[0] || 0.5, 16, 12)
+  if (t.profile === 'flat' || t.profile === 'square') return profiledTube(t, pts)
   const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal')
   const length = curve.getLength()
   const n = Math.max(8, Math.min(600, Math.round(length / 0.4)))
@@ -78,6 +95,67 @@ export function tubeGeometry(t, sides = 14) {
   for (let j = 0; j < rings.length - 1; j++) {
     for (let s = 0; s < sides; s++) {
       const a = j * sides + s, b = j * sides + (s + 1) % sides, c = a + sides, d = b + sides
+      idx.push(a, c, b, b, c, d)
+    }
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setIndex(idx)
+  geo.computeVertexNormals()
+  return geo
+}
+
+// A flat or square line. Its flat side faces the way it was drawn: per point, the surface it was
+// drawn on (t.ups); else the sheet (t.up); else the plane its points lie in most nearly. Each ring
+// is a rounded rectangle (a superellipse); the ends close with a short rounded edge.
+function sectionUp(t, pts) {
+  if (t.up) return new THREE.Vector3(...t.up).normalize()
+  const c = new THREE.Vector3(); for (const p of pts) c.add(p); c.divideScalar(pts.length)
+  let xx = 0, xy = 0, xz = 0, yy = 0, yz = 0, zz = 0
+  for (const p of pts) { const x = p.x - c.x, y = p.y - c.y, z = p.z - c.z; xx += x * x; xy += x * y; xz += x * z; yy += y * y; yz += y * z; zz += z * z }
+  const tr = xx + yy + zz || 1, v = new THREE.Vector3(0.31, 0.83, 0.47)
+  for (let i = 0; i < 64; i++) {        // the direction the points spread least along
+    v.set((tr - xx) * v.x - xy * v.y - xz * v.z, -xy * v.x + (tr - yy) * v.y - yz * v.z, -xz * v.x - yz * v.y + (tr - zz) * v.z)
+    const l = v.length(); if (!l) return new THREE.Vector3(0, 0, 1); v.divideScalar(l)
+  }
+  return v
+}
+function profiledTube(t, pts) {
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal')
+  const n = Math.max(8, Math.min(600, Math.round(curve.getLength() / 0.4)))
+  const ups = t.ups?.length === pts.length ? t.ups.map(u => new THREE.Vector3(...u).normalize()) : null
+  const up0 = ups ? null : sectionUp(t, pts)
+  const lerp = (arr, u) => { const k = u * (arr.length - 1), i = Math.floor(k), f = k - i; return i >= arr.length - 1 ? arr.at(-1) : arr[i] * (1 - f) + arr[i + 1] * f }
+  const upAt = u => { if (!ups) return up0; const k = u * (ups.length - 1), i = Math.floor(k); return i >= ups.length - 1 ? ups.at(-1) : ups[i].clone().lerp(ups[i + 1], k - i).normalize() }
+  const e = t.profile === 'square' ? 8 : 6, SIDES = 24, CAP = 4
+  const rings = []                       // [centre, width axis, thickness axis, half width, half thickness]
+  let prevW = null
+  const frame = u => {
+    const T = curve.getTangentAt(u), W = new THREE.Vector3().crossVectors(T, upAt(u))
+    if (W.lengthSq() < 1e-6) W.copy(prevW || new THREE.Vector3(1, 0, 0).cross(T).lengthSq() > 1e-6 ? new THREE.Vector3(1, 0, 0).cross(T) : new THREE.Vector3(0, 1, 0).cross(T))
+    W.normalize(); if (prevW && W.dot(prevW) < 0) W.negate()
+    prevW = W
+    return [T, W, new THREE.Vector3().crossVectors(T, W).normalize()]
+  }
+  const body = []
+  for (let i = 0; i <= n; i++) { const u = i / n, [T, W, H] = frame(u), [hx, hy] = sectionHalf(t.profile, lerp(t.r, u)); body.push([curve.getPointAt(u), W, H, hx, hy, T]) }
+  const cap = (ring, dir, k) => {        // k: 1 → the body's edge, 0 → the tip
+    const [c, W, H, hx, hy, T] = ring, ed = Math.min(hx, hy), a = (1 - k) * Math.PI / 2
+    return [c.clone().addScaledVector(T, dir * Math.sin(a) * ed), W, H, hx - ed + ed * Math.cos(a), hy - ed + ed * Math.cos(a)]
+  }
+  for (let k = 0; k < CAP; k++) rings.push(cap(body[0], -1, k / CAP))
+  rings.push(...body)
+  for (let k = CAP - 1; k >= 0; k--) rings.push(cap(body.at(-1), 1, k / CAP))
+  const pos = [], idx = [], sp = (v, p) => Math.sign(v) * Math.abs(v) ** (2 / p)
+  for (const [c, W, H, hx, hy] of rings) {
+    for (let s = 0; s < SIDES; s++) {
+      const a = (s / SIDES) * Math.PI * 2, x = sp(Math.cos(a), e) * hx, y = sp(Math.sin(a), e) * hy
+      pos.push(c.x + x * W.x + y * H.x, c.y + x * W.y + y * H.y, c.z + x * W.z + y * H.z)
+    }
+  }
+  for (let j = 0; j < rings.length - 1; j++) {
+    for (let s = 0; s < SIDES; s++) {
+      const a = j * SIDES + s, b = j * SIDES + (s + 1) % SIDES, c = a + SIDES, d = b + SIDES
       idx.push(a, c, b, b, c, d)
     }
   }
@@ -211,17 +289,18 @@ export function createDrawTool(api) {
   function buildLive() {
     liveRaf = 0
     if (!stroke) return
-    const pts = [], rs = []
+    const pts = [], rs = [], ns = []
     for (const p of stroke.pts) {
       if (!p.w) continue
-      const r = liveRadius(p), w = p.n ? p.w.clone().addScaledVector(p.n, r * 0.5) : p.w
+      const r = liveRadius(p), w = p.n ? p.w.clone().addScaledVector(p.n, sectionHalf(opt.section, r)[1] * 0.5) : p.w
       const last = pts.at(-1)
       if (last && last.distanceTo(w) < Math.max(0.05, r * 0.25)) continue
-      pts.push(w); rs.push(r)
+      pts.push(w); rs.push(r); ns.push(p.n)
     }
     if (pts.length < 2) return
     for (let i = 1; i < pts.length - 1; i++) pts[i] = pts[i].clone().multiplyScalar(0.5).addScaledVector(pts[i - 1], 0.25).addScaledVector(pts[i + 1], 0.25)   // (a little steadier)
-    const geo = tubeGeometry({ pts: pts.map(v => v.toArray()), r: rs }, 10)
+    const geo = tubeGeometry({ pts: pts.map(v => v.toArray()), r: rs, profile: opt.section,
+      up: stroke.P?.n?.toArray(), ups: ns.every(Boolean) ? ns.map(v => v.toArray()) : undefined }, 10)
     for (const m of [...liveGroup.children]) liveGroup.remove(m)
     liveGroup.userData.geo?.dispose(); liveGroup.userData.geo = geo
     if (!liveMat) liveMat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0 })
@@ -534,10 +613,10 @@ export function createDrawTool(api) {
   function inkFrom(s, pts) {
     const q = pts.at(-1)
     let to = opt.snap && !s.keep ? api.lineAt(q.x, q.y, { near: snapPx(s.pen) }) : null
-    let out
+    let out, up = null
     if (s.mode === 'surface') {
       const cast = nearPart(s.obj, boxOf(pts.map(p => [p.x, p.y]), 24))
-      out = pts.map(p => { const r = inkR(p, s), h = cast(p.x, p.y); return h && { w: h.p.addScaledVector(h.n, r + 0.05), r } }).filter(Boolean)
+      out = pts.map(p => { const r = inkR(p, s), h = cast(p.x, p.y); return h && { w: h.p.addScaledVector(h.n, sectionHalf(opt.section, r)[1] + 0.05), r, n: h.n.clone() } }).filter(Boolean)
     } else {
       let P = s.P
       if (s.from && to && to.w.distanceTo(s.from) > 0.5) P = planeBetween(s.from, to.w) || P
@@ -545,7 +624,7 @@ export function createDrawTool(api) {
       const land = P => pts.map(p => { const w = onPlane(P, p.x, p.y); return w && { w, r: inkR(p, s) } }).filter(Boolean)
       out = land(P)
       if (P !== s.P && out.length < pts.length * 0.9) { P = s.P; to = null; out = land(P) }   // (that depth is behind you here)
-      lastPlane = P
+      lastPlane = P; up = P.n
     }
     if (out.length < 2) { if (s.mode === 'surface') api.say('That line is off the piece: draw it over the surface.'); return }
     if (s.from) out[0].w.copy(s.from)
@@ -554,7 +633,7 @@ export function createDrawTool(api) {
     for (const p of out.slice(1, -1)) if (p.w.distanceTo(kept.at(-1).w) >= Math.max(0.03, p.r * 0.3)) kept.push(p)
     kept.push(out.at(-1))
     const centre = new THREE.Vector3(); for (const p of kept) centre.add(p.w); centre.divideScalar(kept.length)
-    const desc = { type: 'ink', tube: { pts: kept.map(p => p.w.clone().sub(centre).toArray().map(r2)), r: kept.map(p => r2(Math.max(0.02, p.r))) },
+    const desc = { type: 'ink', tube: { pts: kept.map(p => p.w.clone().sub(centre).toArray().map(r2)), r: kept.map(p => r2(Math.max(0.02, p.r))), ...facing(kept, up) },
       position: centre.toArray().map(r2), rotation: [0, 0, 0], scale: [1, 1, 1] }
     api.addDrawn([desc], mirrorFor(s, kept.map(p => p.w)) || false, [], { select: false })
     inkCount++
@@ -790,21 +869,30 @@ export function createDrawTool(api) {
   }
 
   // An open line: a tube. On a piece it floats half its width above the surface.
+  // The cross-section and which way the line faces (kept, so a flat line stays flat to what it
+  // was drawn on, now or after its section is changed).
+  function facing(list, up) {
+    const f = {}
+    if (opt.section && opt.section !== 'round') f.profile = opt.section
+    if (list.every(p => p.n)) f.ups = list.map(p => p.n.toArray().map(r2))
+    else if (up) f.up = up.toArray().map(r2)
+    return f
+  }
   function tubeFrom(s, pts) {
     const out = [], cast = s.mode === 'surface' ? nearPart(s.obj, boxOf(pts.map(p => [p.x, p.y]), 24)) : null
     for (const p of pts) {
-      let w
+      let w, n = null
       const r = (opt.size / 2) * (opt.pressure && s.pen ? 0.35 + 0.65 * Math.min(1, p.pressure) : 1)
-      if (s.mode === 'surface') { const h = cast(p.x, p.y); if (!h) continue; w = h.p.addScaledVector(h.n, r * 0.5) }
+      if (s.mode === 'surface') { const h = cast(p.x, p.y); if (!h) continue; n = h.n.clone(); w = h.p.addScaledVector(h.n, sectionHalf(opt.section, r)[1] * 0.5) }
       else w = onPlane(s.P, p.x, p.y)
       if (!w) continue
       const last = out.at(-1)
       if (last && last.w.distanceTo(w) < Math.max(0.05, r * 0.25)) continue
-      out.push({ w, r })
+      out.push({ w, r, n })
     }
     if (out.length < 2) return
     const centre = new THREE.Vector3(); for (const p of out) centre.add(p.w); centre.divideScalar(out.length)
-    const desc = { type: 'tube', tube: { pts: out.map(p => p.w.clone().sub(centre).toArray().map(r2)), r: out.map(p => r2(p.r)) },
+    const desc = { type: 'tube', tube: { pts: out.map(p => p.w.clone().sub(centre).toArray().map(r2)), r: out.map(p => r2(p.r)), ...facing(out, s.mode === 'surface' ? null : s.P?.n) },
       position: centre.toArray().map(r2), rotation: [0, 0, 0], scale: [1, 1, 1] }
     const list = addWithTwin(desc, s, out.map(p => p.w))
     api.say(`A tube ${opt.size} cm wide. Start the next stroke at its end to carry the line on: back at the start, it becomes a form.`)
@@ -942,6 +1030,39 @@ export function createDrawTool(api) {
     toggle('draw3d-peek', 'Show depth', 'peek', 'After a form or panel is made, the view turns a little and back, so you see it is 3D')
   }
 
+  // ---- the Draw panel (Alt+Q on the Draw tool or over the view while drawing): every option, each
+  // with a plain line, and what a line looks like across (round, flat, square), drawn.
+  function panelRows(kit = {}) {
+    const changed = () => { remember(); api.refreshOptions() }
+    const rows = []
+    rows.push({ type: 'seg', label: 'Draw as', keys: ['draw-kind'], help: 'Ink: lines stay lines in space, like a pen. Forms: what you draw becomes solid.',
+      options: [{ value: 'ink', label: 'Ink', help: 'Ink: lines stay lines in space. Turn the view and draw from them: they join at their depth.' },
+        { value: 'forms', label: 'Forms', help: 'Forms: a closed outline becomes a solid form, an open line a tube.' }],
+      value: () => opt.kind, set: v => setKind(v) })
+    const thumbs = kit.sectionThumbs?.() || {}
+    rows.push({ type: 'cards', label: 'Cross-section', help: 'The shape you would see if you cut the line across.',
+      options: SECTION_LIST.map(([v, l]) => ({ value: v, label: l, help: SECTION_SAY[v], img: thumbs[v] ? `<img src="${thumbs[v]}" alt="">` : '' })),
+      value: () => opt.section || 'round', set: v => { opt.section = v; changed() } })
+    const range = (label, key, min, max, step, unit, help, keys) => rows.push({ type: 'range', label, unit, min, max, step, help, keys,
+      value: () => opt[key], set: v => { opt[key] = v; api.refreshOptions() }, commit: changed })
+    if (ink()) range('Width', 'ink', 0.1, 5, 0.1, ' cm', 'How wide the line is at full pressure. Alt + right-drag on the view changes it too.', ['size-down', 'size-up'])
+    else {
+      rows.push({ type: 'seg', label: 'Outlines become', help: 'What a closed outline drawn in space becomes.',
+        options: FORMS.map(([m, l]) => ({ value: m, label: l, help: FORM_SAY[m] })), value: () => opt.form, set: v => { opt.form = v; changed() } })
+      range('Tube', 'size', 0.1, 10, 0.1, ' cm', 'How thick an open line\'s tube is. Alt + right-drag on the view changes it too.', ['size-down', 'size-up'])
+      range('Panel', 'thickness', 0.2, 5, 0.1, ' cm', 'How thick a panel drawn on a piece is, like the fabric it stands for.')
+    }
+    range('Smoothing', 'smoothing', 0, 100, 1, ' %', 'Evens out the wobble of your hand. 0 keeps every wiggle.', ['smooth-down', 'smooth-up'])
+    rows.push({ type: 'toggle', label: 'Pressure', keys: ['pressure'], help: `${ink() ? 'Lines' : 'Tubes'} are thinner where the pen presses lightly.`, value: () => opt.pressure, set: v => { opt.pressure = v; changed() } })
+    if (ink()) rows.push({ type: 'toggle', label: 'Join lines', help: 'A stroke that starts or ends on a line joins it, at its depth. A ring shows where.', value: () => opt.snap, set: v => { opt.snap = v; changed() } })
+    else rows.push({ type: 'toggle', label: 'Show depth', help: 'After a form is made, the view turns a little and back, so you see it is 3D.', value: () => opt.peek, set: v => { opt.peek = v; changed() } })
+    const sym = () => ink() ? opt.inkSym : opt.sym
+    rows.push({ type: 'actions', label: 'Symmetry', keys: ['sym-x', 'sym-y', 'sym-z'], help: 'Draw one side and get its mirror image as you draw.',
+      actions: ['x', 'y', 'z'].map(a => ({ label: a.toUpperCase(), cls: `xaxis ${a}`, pressed: !!sym()[a], help: `Symmetry ${SYM_TITLES[a]}.`, run: () => { sym()[a] = !sym()[a]; changed() } })) })
+    if (ink()) rows.push({ type: 'toggle', label: 'Erase', keyText: 'E', help: 'Rub over lines to remove them. D draws again.', value: () => eraseOn, set: v => setErase(v) })
+    return rows
+  }
+
   function keydown(ev) {
     if (ev.key === 'Escape' && sizing) { sizeEnd(true); return true }
     if (ev.key === 'Escape' && cancel()) return true
@@ -956,7 +1077,7 @@ export function createDrawTool(api) {
   function keyup(ev) { if (ev.key === 'Alt' && sizing?.hover) sizeEnd(false) }
 
   return {
-    options: opt, renderOptions, keydown, keyup, switchForm, linesToForm, setKind, setErase,
+    options: opt, renderOptions, keydown, keyup, switchForm, linesToForm, setKind, setErase, panelRows,
     get drawing() { return !!stroke || !!rub },
     get erasing() { return eraseOn },
     get sheet() { return lastPlane && { o: lastPlane.o.toArray(), n: lastPlane.n.toArray() } },   // (the sheet Shift keeps)

@@ -5,6 +5,13 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-11
 
 ### Added
+- [Claude] drampt 1.1.11, batch 3 of 9: **the Draw panel and line cross-sections**. Adam asked for lines "with the specs you would associate with a 3D object".
+  - **Cross-section** for Ink lines and tubes: **Round** (a cord), **Flat** (a strap, a tape, a binding) or **Square** (piping). Each is shown as a little lit line in the panel.
+  - A flat line lies flat on what you drew it on: the sheet, or the surface of a piece, point by point.
+  - The section is kept with each line: it shows while you draw, after a reload, and in GLB, OBJ and STL exports.
+  - A drawn line's own panel (and Properties → Section) changes it afterwards, previewed on hover.
+  - **The Draw panel** (Alt+Q on Draw, or over the view while drawing) holds every Draw option, each with a plain line: Ink or Forms, Cross-section, Width (or Tube and Panel), what outlines become, Smoothing, Pressure, Join lines or Show depth, Symmetry X · Y · Z, Erase.
+  - `extend.js` now 69 checks: the panel; a flat line is a quarter as thick as it is wide, a square one as thick as wide, a round one unchanged; still flat after a reload; GLB, OBJ and STL carry exactly its triangles. Ink 33, Draw in 3D 47, export 25, studio 28, symmetry 23 still pass.
 - [Claude] drampt 1.1.11, batch 2 of 9: **the 3D piece panel**. Right-click a piece (or its Outliner row), or point at it and press Alt+Q.
   - **Colour:** your recent colours and the swatches. Point at one and the piece turns that colour; leave and it goes back; click to keep it.
   - **Finish:** each finish as a little lit sphere in the piece's colour (metals in theirs), with a line on what it's for ("Satin: a soft sheen that moves with the light: satin, silk, nylon"). Point at one and the piece wears it; leave, or press Esc, and it goes back; a click keeps it, as one undo step.

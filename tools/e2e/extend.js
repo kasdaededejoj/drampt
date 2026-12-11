@@ -215,6 +215,64 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
       await p.keyboard.press('Escape')
     }
 
+    // ---- batch 3: the Draw panel; lines with a flat or square cross-section, kept and exported
+    await p.evaluate(() => { drampt3d.select([]); drampt3d.setTool('draw'); drampt3d.draw().setKind('ink'); Object.assign(drampt3d.draw().options.inkSym, { x: false, y: false, z: false }) }); await sleep(150)
+    await p.mouse.move(...await mid('#tool3d-draw')); await p.keyboard.press('Alt+q'); await sleep(250)
+    const dl = await p.$$eval('.xpanel .xlabel', els => els.map(e => e.textContent))
+    check('Draw panel: every Ink option', (await panels()).join() === '3d:tool:draw' && ['Draw as', 'Cross-section', 'Width', 'Smoothing', 'Pressure', 'Join lines', 'Symmetry', 'Erase'].every(l => dl.includes(l)), dl.join(', '))
+    check('…each cross-section drawn as a little lit line', (await p.$$eval('.xpanel .x-cards img', i => i.filter(x => x.naturalWidth > 0).length)) === 3)
+    await shot('extend-9-draw-panel')
+    await p.click('.xpanel .x-seg button[data-value="forms"]'); await sleep(200)
+    const fl = await p.$$eval('.xpanel .xlabel', els => els.map(e => e.textContent))
+    check('…and every Forms option', ['Outlines become', 'Tube', 'Panel', 'Show depth', 'Symmetry'].every(l => fl.includes(l)) && (await p.evaluate(() => drampt3d.draw().options.kind)) === 'forms', fl.join(', '))
+    await p.click('.xpanel .x-seg button[data-value="ink"]'); await sleep(200)
+    await p.$eval('.xpanel .x-range input', el => { el.value = '2'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })) }); await sleep(100)
+    check('Width from the panel', (await p.evaluate(() => drampt3d.draw().options.ink)) === 2)
+    await p.click('.xpanel .xcard[data-value="flat"]'); await sleep(100)
+    check('Cross-section: Flat chosen', (await p.evaluate(() => drampt3d.draw().options.section)) === 'flat')
+    await p.keyboard.press('Escape')
+    const wave = async y0 => { const cv2 = await rect('#stage3d'); const x0 = cv2.x + 160; await p.mouse.move(x0, cv2.y + y0); await p.mouse.down(); for (let i = 1; i <= 30; i++) await p.mouse.move(x0 + i * 9, cv2.y + y0 + Math.sin(i / 5) * 30, { steps: 2 }); await p.mouse.up(); await sleep(350) }
+    const lastInk = () => p.evaluate(() => drampt3d.descs().filter(d => d.type === 'ink').at(-1)?.id)
+    // how thick and how wide a line's mesh is, across its flat side
+    const across = id => p.evaluate(id => {
+      const T = drampt3d.THREE, d = drampt3d.descs().find(x => x.id === id); let geo = null; drampt3d.objects.get(id).traverse(c => { if (!geo && c.isMesh) geo = c.geometry })
+      const up = new T.Vector3(...(d.tube.up || [0, 0, 1])).normalize(), a = geo.attributes.position, v = new T.Vector3(); let lo = 1e9, hi = -1e9
+      for (let i = 0; i < a.count; i++) { const k = v.fromBufferAttribute(a, i).dot(up); lo = Math.min(lo, k); hi = Math.max(hi, k) }
+      return { profile: d.tube.profile || 'round', up: !!d.tube.up, thick: Math.round((hi - lo) * 100) / 100, wide: Math.round(Math.max(...d.tube.r) * 200) / 100, tris: geo.index.count / 3 }
+    }, id)
+    await wave(160)
+    const flat = await lastInk(), fa = await across(flat)
+    check('an Ink line drawn Flat is a strap: thin across its flat side', fa.profile === 'flat' && fa.up && fa.thick < 0.4 * fa.wide, JSON.stringify(fa))
+    await p.evaluate(() => { drampt3d.draw().options.section = 'square' }); await wave(300)
+    const sq = await lastInk(), sa = await across(sq)
+    check('…drawn Square, as thick as it is wide (piping)', sa.profile === 'square' && sa.thick > 0.7 * sa.wide, JSON.stringify(sa))
+    await p.evaluate(() => { drampt3d.draw().options.section = 'round' }); await wave(440)
+    const rd = await lastInk(), ra = await across(rd)
+    check('…drawn Round, a cord as before', ra.profile === 'round' && ra.thick > 0.85 * ra.wide, JSON.stringify(ra))
+    await shot('extend-10-sections')
+    // the piece panel changes a line's section, previewed
+    await p.evaluate(id => { drampt3d.setTool('select'); drampt3d.select([id]) }, rd); await sleep(150)
+    await p.mouse.move(...await mid('#outliner li.active')); await p.keyboard.press('Alt+q'); await sleep(250)
+    await p.hover('.xpanel .xcard[data-value="flat"]'); await sleep(200)
+    check('a line\'s panel: hovering Flat shows it flat', (await across(rd)).profile === 'flat')
+    await p.hover('.xpanel .xtitle'); await sleep(200)
+    check('…leaving puts it back round', (await across(rd)).profile === 'round')
+    await p.keyboard.press('Escape')
+    // kept after a reload
+    await sleep(700); await p.reload(); await p.waitForTimeout(2200)
+    const fb = await across(flat)
+    check('after a reload the flat line is still a strap', fb.profile === 'flat' && fb.thick < 0.4 * fb.wide, JSON.stringify(fb))
+    // exported with its section: only the strap left, then GLB, OBJ, STL each hold exactly its triangles
+    await p.evaluate(f => { drampt3d.select(drampt3d.descs().filter(d => d.id !== f).map(d => d.id)); drampt3d.cut() }, flat); await sleep(300)
+    const ex = await p.evaluate(async () => {
+      const glb = new DataView(await (await drampt3d.exportFile('glb')).blob.arrayBuffer())
+      const jl = glb.getUint32(12, true), json = JSON.parse(new TextDecoder().decode(new Uint8Array(glb.buffer, 20, jl)))
+      const prim = json.meshes.flatMap(m => m.primitives), glbTris = prim.reduce((n, pr) => n + json.accessors[pr.indices].count / 3, 0)
+      const obj = await (await drampt3d.exportFile('obj')).blob.text(), objTris = (obj.match(/^f /gm) || []).length
+      const stl = new DataView(await (await drampt3d.exportFile('stl')).blob.arrayBuffer()), stlTris = stl.getUint32(80, true)
+      return { glbTris, objTris, stlTris }
+    })
+    check('GLB, OBJ and STL carry the flat section', ex.glbTris === fb.tris && ex.objTris === fb.tris && ex.stlTris === fb.tris, `${JSON.stringify(ex)} vs ${fb.tris}`)
     await p.evaluate(() => drampt.set3D(false)); await sleep(300)
   }
   check('no page errors (desktop)', errors.length === 0, errors.join(' | '))

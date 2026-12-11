@@ -25,7 +25,7 @@ import { createEditMode, tabsFor } from './editmode3d.js'
 import { createReliefManager, METALS, keepOnly, referencedKeys, persist, restorePersisted, objZip } from './relief3d.js'
 import { SETS, MOODS, setDefaults, buildSet } from './sets3d.js'
 import { createCameraTools, cameraBody } from './camera3d.js'
-import { createDrawTool, tubeGeometry } from './draw3d.js'
+import { createDrawTool, tubeGeometry, SECTION_LIST, SECTION_SAY, FORM_SAY } from './draw3d.js'
 import { createHighlighter } from './highlight3d.js'
 
 const STORE_KEY = 'drampt.scene.v1'
@@ -1754,6 +1754,7 @@ export function mount(ctx) {
         b.addEventListener('click', () => draw.linesToForm([...selected], mode)); el.querySelector('.seg').appendChild(b)
       }
     }
+    if (isLine(d)) choice('Section', 'prop-section', d.tube.profile || 'round', SECTION_LIST, v => { setSection(d, v); rebuildOne(d.id); commit() })
     if (isLine(d)) {
       const w = Math.round(Math.max(...d.tube.r) * 20) / 10
       num('Width cm', 'prop-tube-width', w, 0.1, v => { const k = Math.max(0.05, v) / (w || 1); d.tube.r = d.tube.r.map(r => Math.round(r * k * 100) / 100); rebuildOne(d.id); commit() })
@@ -2155,6 +2156,7 @@ export function mount(ctx) {
       const d = selected.length === 1 && descs.find(x => x.id === selected[0])
       return d ? piecePanel(d) : { title: 'Piece', rows: [{ type: 'info', text: 'Click a piece and its options show here. Right-click a piece, or point at it and press Alt+Q, to open this.' }] }
     }
+    if (key === '3d:tool:draw') return { title: 'Draw', wide: true, rows: draw.panelRows({ sectionThumbs: () => sectionThumbs(ctx.getColor()) }) }
     const m = key.match(/^3d:tool:(\w+)$/)
     const t = m && TOOLS.find(x => x.id === m[1])
     if (!t) return null
@@ -2173,11 +2175,6 @@ export function mount(ctx) {
     rubber: 'dull and solid: rubber, silicone, foam soles.',
     metal: 'bright metal in the piece\'s colour: zips, eyelets, buckles.',
     sheer: 'see-through: mesh, organza, chiffon.',
-  }
-  const FORM_SAY = {
-    inflate: 'Inflate: puffed up from the outline, like a padded panel or a cushion.',
-    extrude: 'Extrude: a flat panel with thickness, like a patch or a leather cut-out.',
-    revolve: 'Revolve: the outline spun round its middle, like a bead, a heel or a button.',
   }
   const EDIT_SAY = {
     points: 'move its corners, edges and faces, like pinning a pattern.',
@@ -2224,6 +2221,11 @@ export function mount(ctx) {
         value: () => Math.round(Math.max(...d.tube.r) * 20) / 10,
         set: v => { const w = Math.max(...d.tube.r) * 2 || 1, k = Math.max(0.05, v) / w; d.tube.r = d.tube.r.map(r => Math.round(r * k * 1000) / 1000); rebuildOne(d.id, true) },
         commit: () => commit() })
+      const st = sectionThumbs(d.material.color)
+      rows.push({ type: 'cards', label: 'Cross-section', help: 'The shape you would see if you cut the line across. Point at one to see it.',
+        options: SECTION_LIST.map(([v, l]) => ({ value: v, label: l, help: SECTION_SAY[v], img: st[v] ? `<img src="${st[v]}" alt="">` : '' })),
+        value: () => d.tube.profile || 'round',
+        set: v => { setSection(d, v); rebuildOne(d.id); commit() }, preview: v => previewDescs([d.id], () => setSection(d, v)), previewEnd: endPreviewDescs })
       rows.push({ type: 'actions', label: 'Line → form', help: 'Make a solid form from the line, its ends joined.',
         actions: FORM_LIST.map(([m, l]) => ({ label: l, help: FORM_SAY[m], run: () => draw.linesToForm(selected.filter(id => isLine(descs.find(x => x.id === id) || {})), m) })) })
     }
@@ -2237,6 +2239,7 @@ export function mount(ctx) {
     rows.push({ type: 'actions', label: 'Piece', actions: pieceActions })
     return { title: d.name, wide: true, rows }
   }
+  function setSection(d, v) { if (v === 'round') delete d.tube.profile; else d.tube.profile = v }
   function finishOf(d, v) { d.material.finish = v; if (METALS[v]) d.material.color = METALS[v].color }
   function toggleMirror(d, a) {
     const was = d.mirror === true ? { x: true } : d.mirror || {}, on = { x: !!was.x, y: !!was.y, z: !!was.z }
@@ -2286,31 +2289,56 @@ export function mount(ctx) {
   // A little sphere in each finish, in the piece's colour (metals in theirs), drawn once per colour
   // by a small renderer of its own. Without a second WebGL context the cards show words only.
   const thumbCache = new Map()
-  let thumbKit = null
+  let thumbKit = null, ballGeo = null
+  function kit() {
+    if (thumbKit !== null) return thumbKit
+    try {
+      const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })
+      r.setPixelRatio(1); r.setSize(96, 96); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.9
+      const s = new THREE.Scene(), pm = new THREE.PMREMGenerator(r)
+      s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose()
+      const key = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(-2, 3, 4); s.add(key)
+      const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 20); cam.position.set(0, 0, 4.1)
+      const mesh = new THREE.Mesh(); s.add(mesh)
+      thumbKit = { r, s, cam, mesh }
+    } catch (_) { thumbKit = false }      // (no second WebGL context: the cards show words only)
+    return thumbKit
+  }
+  function kitShot(geo, m, eye = [0, 0, 4.1], [w, h] = [96, 96]) {
+    const k = kit()
+    k.mesh.geometry = geo; k.mesh.material?.dispose?.(); k.mesh.material = makeMaterial(m)
+    k.r.setSize(w, h); k.cam.aspect = w / h; k.cam.updateProjectionMatrix()
+    k.cam.position.set(...eye); k.cam.lookAt(0, 0, 0)
+    k.r.render(k.s, k.cam)
+    return k.r.domElement.toDataURL()
+  }
+  // A short curved line in each cross-section, lit, in the colour.
+  function sectionThumbs(color) {
+    const out = {}
+    if (!kit()) return out
+    // (a gentle S lying on a table, seen from a little above: a strap shows its thin edge)
+    const path = Array.from({ length: 17 }, (_, i) => { const u = i / 16; return [-1.6 + 3.2 * u, 0, 0.45 * Math.sin(u * Math.PI * 2)] })
+    const c = new THREE.Color(color), shade = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b < 0.06 ? '#8a8a8a' : color   // (a near-black line reads as a shape in grey)
+    for (const [k] of SECTION_LIST) {
+      const id = `section|${k}|${shade}`
+      if (!thumbCache.has(id)) {
+        const geo = tubeGeometry({ pts: path, r: path.map(() => 0.3), profile: k, up: [0, 1, 0] })
+        thumbCache.set(id, kitShot(geo, { color: shade, finish: 'satin' }, [0, 1.9, 4.6], [192, 96]))
+        geo.dispose()
+      }
+      out[k] = thumbCache.get(id)
+    }
+    return out
+  }
   function finishThumbs(color) {
     const out = {}
-    try {
-      if (!thumbKit) {
-        const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })
-        r.setPixelRatio(1); r.setSize(96, 96); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.9
-        const s = new THREE.Scene(), pm = new THREE.PMREMGenerator(r)
-        s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose()
-        const key = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(-2, 3, 4); s.add(key)
-        const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 20); cam.position.set(0, 0, 4.1)
-        const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32)); s.add(ball)
-        thumbKit = { r, s, cam, ball }
-      }
-      for (const k of Object.keys(FINISHES)) {
-        const c = METALS[k]?.color || color, id = `${k}|${c}`
-        if (!thumbCache.has(id)) {
-          thumbKit.ball.material?.dispose?.()
-          thumbKit.ball.material = makeMaterial({ color: c, finish: k })
-          thumbKit.r.render(thumbKit.s, thumbKit.cam)
-          thumbCache.set(id, thumbKit.r.domElement.toDataURL())
-        }
-        out[k] = thumbCache.get(id)
-      }
-    } catch (_) { /* (words only) */ }
+    if (!kit()) return out
+    ballGeo ??= new THREE.SphereGeometry(1, 48, 32)
+    for (const k of Object.keys(FINISHES)) {
+      const c = METALS[k]?.color || color, id = `${k}|${c}`
+      if (!thumbCache.has(id)) thumbCache.set(id, kitShot(ballGeo, { color: c, finish: k }))
+      out[k] = thumbCache.get(id)
+    }
     return out
   }
 
