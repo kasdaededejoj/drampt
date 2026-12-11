@@ -77,6 +77,23 @@ The same keys in 2D and 3D, so the left hand stays on the keyboard while the pen
 - **Existing keys keep their jobs:** Q, W, E, R, D, Z, X, Shift+C. Edit mode's Points tab keeps 1, 2 and 3 for points, edges and faces.
 - **Change any key:** in an Alt+E panel, click a row's key and press a new one. drampt remembers it in this browser. Clashes are refused, with a note saying which job already uses that key.
 
+## 3b. Arrows when you adjust with the pen (Alt + right-click)
+
+Added 2026-12-11. Adam: "add arrow keys when adjusting with wacom pen: when I press alt right click, arrow should appear; hover to right, adjust width; hover to up is smoothing."
+
+**Today:** Alt + right-drag (or Alt + the pen's side button while hovering) already adjusts the brush in one direction at a time. It's invisible until you move, and the directions differ: up and down is size, diagonal is Smoothing, and in 2D left and right is opacity.
+
+**Proposed:**
+- As soon as you press Alt + right-click (or Alt + the side button), a small **set of arrows appears around the pen tip**, each labelled. Move toward one and only that setting changes:
+  - **Right / left:** wider / thinner (brush size, Ink width, tube width, Sculpt or Relief brush size).
+  - **Up / down:** more / less **Smoothing** (in Sculpt and Relief, Strength or Depth).
+- The arrow you're moving along lights up, and its value shows beside it ("Width 14 px").
+- Let go, or lift the side button, to keep it. Esc puts it back.
+- It works with the pen hovering (no touch), as now, and with a mouse.
+- The same arrows everywhere: 2D Brush, Eraser and Touchpad mode; 3D Draw (Ink and Forms); Sculpt and Relief.
+- **What changes:** size moves from up/down to right/left, and Smoothing from diagonal to up/down. The arrows show this the first time, so nothing is a surprise.
+- **Opacity** (today left/right in 2D) needs a new place (decision 4). Recommended: the **diagonal** arrow, up-right more and down-left less; Shift + 1…0 (section 3) also sets it.
+
 ## 4. Batches
 
 Each batch is pushed when done, with its changelog entry, test results and screenshots for Adam. **Stop-and-ask, every batch:** anything this plan doesn't cover, or any change to a key that already exists, waits for Adam.
@@ -89,16 +106,18 @@ Each batch is pushed when done, with its changelog entry, test results and scree
 | 4 | **Left-hand keys and the readout** | `app.js`, `studio3d.js`, `draw3d.js`, `editmode3d.js` | Each key in the table changes its setting in 2D and 3D; holding repeats; the readout shows; existing keys unchanged |
 | 5 | **Changing keys** in the panels, remembered; clashes refused | `extend.js`, `app.js` | A rebound key works after a reload; a clash is refused with its note |
 | 6 | **The other panels** in section 2 | `app.js`, `studio3d.js`, `camera3d.js`, `extend.js` | Each listed thing opens its panel |
+| 6b | **Arrows for Alt + right-click** (section 3b): the arrows around the pen tip, right/left width, up/down Smoothing, opacity on the diagonal (2D), in 2D and 3D | `app.js` (sizeDrag), `draw3d.js` (sizing), `editmode3d.js` (brush size), `app.css` | Pressing Alt + right-click (or the side button) shows labelled arrows at once; each direction changes only its setting; the readout shows; Esc restores; works hovering |
 | 7 | **Tests, docs, version 1.1.11**, screenshots | `tools/e2e/extend.js` (new), README, CHANGELOG, ROADMAP, CLAUDE.md | All browser tests pass; README explains Alt+E and the keys plainly |
 
 Order: 1 → 2 → 3 (what you asked for first, and 3D first), then 4 and 5 (the keys), then 6, then 7. Batches 1 to 3 alone are worth a look before the rest.
 
-## 5. Decisions for Adam (three)
+## 5. Decisions for Adam (four)
 
 | # | Decision | Recommended |
 | --- | --- | --- |
 | 1 | Ways to open a panel | **Alt+Q** (not a browser shortcut; next to Q, the brush wheel), **plus right-click and long-press** |
 | 2 | The left-hand keys | **As in section 3**; change any later in the panels |
+| 4 | Where opacity goes on the arrows, now that right/left is width (2D) | **The diagonal arrow** (up-right more, down-left less); Shift + 1…0 also sets it |
 | 3 | "The same specs as a 3D object" for drawn lines (1.1.10 made them round, lit, shaded lines with a finish) | **Keep round, and add the line's cross-section to the Draw panel:** round (cord), flat (strap, tape), square (piping) |
 
 Answer "go with the recommendations", or name the ones to change. On "go", batches 1 to 7 run in order without further questions.

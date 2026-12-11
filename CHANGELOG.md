@@ -5,6 +5,7 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-11
 
 ### Added
+- [Claude] Plan update (not built): **arrows for Alt + right-click** (`docs/PLAN-extension-and-keys.md` section 3b). Adam: "when I press alt right click, arrow should appear; hover to right adjust width; hover to up is smoothing". Labelled arrows appear around the pen tip as soon as you press. Right and left change width, up and down change Smoothing (Strength or Depth in Sculpt and Relief), and opacity goes on the diagonal (decision 4). This works in 2D and 3D, hovering or touching. It is batch 6b.
 - [Claude] Plan update: the extension key is now **Alt+Q**, not Alt+E. Adam: Alt+E is a Chrome shortcut. No browser uses Alt+Q, and it sits next to Q, the brush wheel (`docs/PLAN-extension-and-keys.md`).
 - [Claude] **The plan for the extension key and left-hand keys** (`docs/PLAN-extension-and-keys.md`, 1.1.11, three decisions for Adam). Asked for by Adam: "alt + e on a specific menu item shows new options that enhance it… especially 3D", and "control enhancements with keys, the left side of my keyboard".
   - It starts with a recalibration against the master files (completeness `SKILLS.md`, `PREFERENCES.md`): teach one fundamental at a time (a plain line on every option), previews you can try before keeping, sketches first, and numbered batches with a "done when".
