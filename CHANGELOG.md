@@ -2,6 +2,14 @@
 
 Every change to the plan or the product, newest first, under **Improved**, **Added** and **Removed** (an empty heading is left out). Rule for all of Adam's projects (completeness `START_HERE.md`).
 
+## 2026-12-11
+
+### Improved
+- [Claude] drampt 1.1.8, **Draw is 3D as you draw** (asked for by Adam: "I just wanna draw in 3D instantly… with Draw"). The stroke used to be a flat blue line until the pen lifted. Now, from its second point, it's a shaded 3D tube growing under the pen, on the drawing plane or on the piece, in your colour and Tube width, thinner where the pen presses lightly. Its mirror images (symmetry) grow with it. When the pen lifts it becomes the tube, form or panel as before. `draw-3d.js` checks the line is 3D while drawing.
+
+### Removed
+- [Claude] **The Sculpt tool** (B, added in 1.1.4) and its ball of clay. Adam: "I don't want a ball of clay, I just wanna draw in 3D." Edit mode's Sculpt tab (double-click a piece) is still there. `3d-select.js` now checks the tool is gone; `sym-3d.js` reaches Sculpt through Edit mode.
+
 ## 2026-12-10
 
 ### Added

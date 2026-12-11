@@ -168,6 +168,46 @@ export function createDrawTool(api) {
   wrap.appendChild(svg)
   const [lineMain, ...lineTwins] = svg.children
 
+  // The live line is 3D from the first point: a shaded tube that grows under the pen, on the plane
+  // or the piece, with its mirror images (symmetry). It takes the stroke's place when the pen
+  // lifts (a tube, a form or a panel). The flat line above shows only until it has two points.
+  const liveGroup = new THREE.Group(); liveGroup.renderOrder = 4
+  api.scene.add(liveGroup)
+  let liveMat = null, liveRaf = 0, liveInfo = { points: 0, mirrors: 0 }
+  const liveRadius = p => (opt.size / 2) * (opt.pressure && stroke?.pen ? 0.35 + 0.65 * Math.min(1, p.pressure) : 1)
+  function clearLive() {
+    cancelAnimationFrame(liveRaf); liveRaf = 0
+    for (const m of [...liveGroup.children]) { liveGroup.remove(m) }
+    liveGroup.userData.geo?.dispose(); liveGroup.userData.geo = null
+    liveInfo = { points: 0, mirrors: 0 }
+  }
+  function buildLive() {
+    liveRaf = 0
+    if (!stroke) return
+    const pts = [], rs = []
+    for (const p of stroke.pts) {
+      if (!p.w) continue
+      const r = liveRadius(p), w = p.n ? p.w.clone().addScaledVector(p.n, r * 0.5) : p.w
+      const last = pts.at(-1)
+      if (last && last.distanceTo(w) < Math.max(0.05, r * 0.25)) continue
+      pts.push(w); rs.push(r)
+    }
+    if (pts.length < 2) return
+    for (let i = 1; i < pts.length - 1; i++) pts[i] = pts[i].clone().multiplyScalar(0.5).addScaledVector(pts[i - 1], 0.25).addScaledVector(pts[i + 1], 0.25)   // (a little steadier)
+    const geo = tubeGeometry({ pts: pts.map(v => v.toArray()), r: rs }, 10)
+    for (const m of [...liveGroup.children]) liveGroup.remove(m)
+    liveGroup.userData.geo?.dispose(); liveGroup.userData.geo = geo
+    if (!liveMat) liveMat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0 })
+    liveMat.color.set(api.color?.() || '#222222')
+    const main = new THREE.Mesh(geo, liveMat); main.castShadow = true
+    liveGroup.add(main)
+    const spec = mirrorFor(stroke, pts), mats = spec ? mirrorMats(spec) : []
+    for (const M of mats) { const m = new THREE.Mesh(geo, liveMat); m.matrixAutoUpdate = false; m.matrix.copy(M); liveGroup.add(m) }
+    liveInfo = { points: pts.length, mirrors: mats.length }
+    lineMain.setAttribute('points', ''); for (const l of lineTwins) l.setAttribute('points', '')
+    api.invalidate()
+  }
+
   // The drawing plane's grid, shown while a stroke is on a plane.
   const grid = new THREE.GridHelper(200, 20, 0x3b8cf6, 0x9ec4fa)
   grid.material.transparent = true; grid.material.opacity = 0.35; grid.material.depthWrite = false
@@ -317,13 +357,15 @@ export function createDrawTool(api) {
       const xy = local(e), last = stroke.pts.at(-1)
       if (last && Math.hypot(xy.x - last.x, xy.y - last.y) < 1.5) continue
       const p = stroke.pen && e.pressure > 0 ? e.pressure : 1
-      const w = stroke.mode === 'surface' ? hitOn(stroke.obj, xy.x, xy.y)?.p : onPlane(stroke.P, xy.x, xy.y)
-      stroke.pts.push({ x: xy.x, y: xy.y, pressure: p, w })
+      const h = stroke.mode === 'surface' ? hitOn(stroke.obj, xy.x, xy.y) : null
+      const w = stroke.mode === 'surface' ? h?.p : onPlane(stroke.P, xy.x, xy.y)
+      stroke.pts.push({ x: xy.x, y: xy.y, pressure: p, w, n: h?.n })
     }
     preview()
   }
 
   function preview() {
+    if (stroke.pts.filter(p => p.w).length >= 2) { liveRaf ||= requestAnimationFrame(buildLive); return }     // 3D from here on
     Object.assign(svg.style, { left: `${canvas.offsetLeft}px`, top: `${canvas.offsetTop}px`, width: `${canvas.clientWidth}px`, height: `${canvas.clientHeight}px` })
     const s = steady(stroke.pts, opt.smoothing)
     lineMain.setAttribute('points', s.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '))
@@ -364,7 +406,7 @@ export function createDrawTool(api) {
   canvas.addEventListener('pointerup', end, { capture: true })
   canvas.addEventListener('pointercancel', end, { capture: true })
 
-  function clearLine() { lineMain.setAttribute('points', ''); for (const l of lineTwins) l.setAttribute('points', ''); grid.visible = false; api.invalidate() }
+  function clearLine() { lineMain.setAttribute('points', ''); for (const l of lineTwins) l.setAttribute('points', ''); clearLive(); grid.visible = false; api.invalidate() }
   function cancel() { if (!stroke) return false; stroke = null; clearLine(); api.say('Stroke cancelled.'); return true }
 
   // A click or tap with Draw on selects the piece under it (Shift adds), as the Select tool does.
@@ -756,6 +798,7 @@ export function createDrawTool(api) {
   return {
     options: opt, renderOptions, keydown, keyup, switchForm, linesToForm,
     get drawing() { return !!stroke },
+    get live() { return { ...liveInfo } },
     get chain() { return chain && { mode: chain.mode, ids: chain.ids.slice(), points: chain.w.length } },
     stop() { cancel(); closeChip(); chain = null; if (sizing) sizeEnd(true) },
   }

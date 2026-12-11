@@ -1,5 +1,5 @@
 // 1.1.4: highlighting (outlines on selected and hovered pieces, drag a box to select), Cut / Copy /
-// Paste / Delete, the Sculpt tool (B), and Draw's Show depth turn.
+// Paste / Delete, no Sculpt tool (removed in 1.1.8), and Draw's Show depth turn.
 // Usage: node tools/e2e/3d-select.js <out folder>   (needs WebGL; stops, never fakes a pass, without it)
 const { chromium } = require('playwright')
 const out = process.argv[2]
@@ -101,31 +101,11 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
   await p.keyboard.press('Control+z'); await p.waitForTimeout(200)
   check('…and Undo again brings the cut piece back', (await D()).some(d => d.id === boxId))
 
-  // ---- 4. Sculpt tool
+  // ---- 4. no Sculpt tool (1.1.8: removed; Draw is 3D as you draw instead)
   await p.evaluate(() => drampt3d.select([])); await p.waitForTimeout(100)
   const n0 = (await D()).length
-  await p.keyboard.press('b'); await p.waitForTimeout(500)
-  list = await D()
-  let ed = await p.evaluate(() => ({ active: drampt3d.edit().active, tab: drampt3d.edit().tab, brush: drampt3d.edit().state.brush, id: drampt3d.edit().id }))
-  check('B with nothing selected: a ball of clay, open on Sculpt with the Draw brush', list.length === n0 + 1 && list.at(-1).name.startsWith('Clay') && ed.active && ed.tab === 'sculpt' && ed.brush === 'draw', JSON.stringify(ed))
-  check('the Sculpt button shows it is on', (await p.getAttribute('#tool3d-sculpt', 'aria-pressed')) === 'true' && (await p.getAttribute('#tool3d-select', 'aria-pressed')) === 'false')
-  // a stroke with a pen pushes the clay
-  const clay = list.at(-1).id
-  const cc = await screenOf(clay)
-  const sum0 = await p.evaluate(() => drampt3d.descs().at(-1).shape?.sculpt ? 1 : 0)
-  await p.mouse.move(cc[0] - 40, cc[1]); await p.mouse.down()
-  for (let i = 0; i <= 10; i++) await p.mouse.move(cc[0] - 40 + i * 8, cc[1] - 10 + i * 2)
-  await p.mouse.up(); await p.waitForTimeout(300)
-  check('a stroke on it sculpts it', !sum0 && await p.evaluate(() => !!drampt3d.descs().at(-1).shape?.sculpt))
-  await p.screenshot({ path: out + '/select-4-sculpt-tool.png' })
   await p.keyboard.press('b'); await p.waitForTimeout(300)
-  check('B again stops sculpting', !(await p.evaluate(() => drampt3d.edit().active)))
-  await p.evaluate(id => drampt3d.select([id]), boxId); await p.waitForTimeout(100)
-  await p.click('#tool3d-sculpt'); await p.waitForTimeout(400)
-  ed = await p.evaluate(() => ({ active: drampt3d.edit().active, tab: drampt3d.edit().tab, id: drampt3d.edit().id }))
-  check('with a piece selected, Sculpt opens on that piece', ed.active && ed.tab === 'sculpt' && ed.id === boxId, JSON.stringify(ed))
-  await p.click('#tool3d-select'); await p.waitForTimeout(300)
-  check('picking another tool leaves Sculpt', !(await p.evaluate(() => drampt3d.edit().active)) && (await p.getAttribute('#tool3d-select', 'aria-pressed')) === 'true')
+  check('no Sculpt tool: no button, and B adds nothing', !(await p.$('#tool3d-sculpt')) && (await D()).length === n0 && !(await p.evaluate(() => drampt3d.edit().active)))
 
   // ---- 5. Draw: Show depth
   await p.evaluate(() => { drampt3d.select([]); for (const d of drampt3d.descs()) d.hidden = true; drampt3d.rebuildAll() })

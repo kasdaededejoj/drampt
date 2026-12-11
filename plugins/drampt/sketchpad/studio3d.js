@@ -68,7 +68,6 @@ const TOOLS = [
   { id: 'rotate', key: 'e', name: 'Rotate', hint: 'Drag a ring to rotate. Hold Ctrl to snap to 15°.' },
   { id: 'scale', key: 'r', name: 'Scale', hint: 'Drag a handle to scale; the centre cube scales evenly. Hold Ctrl to snap to 10 %.' },
   { id: 'draw', key: 'd', name: 'Draw', hint: 'Draw on the view. A closed outline (one stroke, or strokes end to end) becomes a form; on a piece, a panel; an open line, a tube. Click selects (Shift adds); Shift-draw keeps the plane; Alt + right-drag sizes.' },
-  { id: 'sculpt', key: 'b', name: 'Sculpt', hint: 'Sculpt the selected piece with the pen, like clay (with nothing selected, a ball of clay). Press harder to push more; Alt reverses. B or ✓ Done to stop.' },
   { id: 'orbit', key: 'o', name: 'Orbit', hint: 'Drag to orbit around the scene (good on a touchpad).' },
   { id: 'pan', key: null, name: 'Pan', hint: 'Drag to pan. Hold Space with any tool to pan.' },
   { id: 'walk', key: '`', name: 'Walk', hint: 'W/A/S/D to move at eye height (Shift faster); the mouse looks around, or drag. Esc stops. With a camera selected, ＋ Shot keeps the view.' },
@@ -76,7 +75,6 @@ const TOOLS = [
 ]
 
 const ICONS = {
-  sculpt: '<path d="M6.5 20.5c-2-1.8-2.6-5.2-1-8.4C7.3 8.5 11 6.6 14 7.2c2.8.6 4.6 3 4.2 6-.5 3.6-3.6 5.4-6.4 5.8-2.2.3-3.5 1.4-5.3 1.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M15.5 2.8l4.7 4.7-3.6 1.3-2.4-2.4z" fill="currentColor"/>',
   select: '<path d="M5 3l12 8-5.5 1.2L15 19l-2.2 1-3.4-6.6L5 17z" fill="currentColor"/>',
   move: '<path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   rotate: '<path d="M19 12a7 7 0 11-2.1-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M17.5 3v4.5H13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -1340,12 +1338,12 @@ export function mount(ctx) {
   function renderTools() {
     const strip = $('tools'); strip.innerHTML = ''
     TOOLS.forEach((t, i) => {
-      if (i === 1 || i === 4 || i === 6) strip.insertAdjacentHTML('beforeend', '<span class="divider"></span>')
+      if (i === 1 || i === 4 || i === 5) strip.insertAdjacentHTML('beforeend', '<span class="divider"></span>')
       const b = document.createElement('button')
       b.id = `tool3d-${t.id}`
       b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[t.id]}</svg>`
       b.title = t.key ? `${t.name} (${t.key.toUpperCase()})` : `${t.name} (hold Space)`
-      b.setAttribute('aria-label', t.name); b.setAttribute('aria-pressed', String(t.id === 'sculpt' ? sculpting() : tool === t.id && !sculpting()))
+      b.setAttribute('aria-label', t.name); b.setAttribute('aria-pressed', String(tool === t.id))
       b.addEventListener('click', () => setTool(t.id))
       strip.appendChild(b)
     })
@@ -1357,8 +1355,6 @@ export function mount(ctx) {
   }
 
   function setTool(id) {
-    if (id === 'sculpt') { sculptTool(); return }
-    if (sculpting()) edit.leave(true)
     if (tool === 'walk' && id !== 'walk') cameraTools.stopWalk()
     if (tool === 'draw' && id !== 'draw') draw.stop()
     tool = id
@@ -1797,26 +1793,6 @@ export function mount(ctx) {
   function pasteSoon() { clearTimeout(pasteTimer); pasteTimer = setTimeout(paste, 150) }
   function pasteCancel() { clearTimeout(pasteTimer); pasteTimer = 0 }
 
-  // ---- Sculpt (B): the pen pushes the selected piece like clay (Edit mode's Sculpt tab). With
-  // nothing selected, a ball of clay to start from. The first time, the Draw brush, which builds
-  // up where the pen goes.
-  let sculptedOnce = false
-  const sculpting = () => !!edit?.active && edit.tab === 'sculpt'
-  function sculptTool() {
-    draw.stop()                          // (Draw's chip and any line in progress)
-    if (sculpting()) { edit.leave(); renderTools(); return }
-    if (edit.active) { edit.enterTab('sculpt'); renderTools(); return }
-    let d = selected.length === 1 && descs.find(x => x.id === selected[0])
-    if (d && (!solid(d) || d.locked)) d = null
-    if (!d) {
-      d = addDesc({ id: uid(), name: nameFor('Clay'), type: 'sphere', position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1],
-        material: { ...neutral(), color: '#cfc6b8', finish: 'matte' }, mirror: false, hidden: false, locked: false })
-    }
-    if (!sculptedOnce) { edit.state.brush = 'draw'; sculptedOnce = true }
-    edit.enter(d.id, 'sculpt')
-    renderTools()
-  }
-
   // ---- Show depth: after Draw makes a piece the view turns 30° round it and back, so a form
   // drawn facing you shows it has depth. Any touch, click or scroll ends it at once.
   let peeking = null
@@ -2048,7 +2024,7 @@ export function mount(ctx) {
       return one ? new THREE.Box3().setFromObject(one).getCenter(new THREE.Vector3()) : controls.target.clone()
     },
     descs: () => descs, addDrawn, rebuildOne, commit, refreshOptions: () => { renderOptions(); invalidate() }, symFrame: drawFrame,
-    clickSelect, objectOf: id => objects.get(id), peek,
+    clickSelect, objectOf: id => objects.get(id), peek, color: () => ctx.getColor(),
     rename: (old, base) => /^(Inflate|Extrude|Revolve) \d+$/.test(old) ? nameFor(base) : old,
   })
 

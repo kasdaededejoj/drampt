@@ -95,7 +95,7 @@ const near = (a, b, t = 0.6) => Math.abs(a - b) <= t
   await p.click('#view-persp'); await p.waitForTimeout(200)
   const sph = await p.evaluate(() => { drampt3d.addPrimitive('sphere'); const s = drampt3d.descs().at(-1); s.position = [200, 60, 0]; s.mirror = false; drampt3d.rebuildAll(); drampt3d.select([s.id]); drampt3d.frame(); return s.id })
   await p.waitForTimeout(300)
-  await p.keyboard.press('b'); await p.waitForTimeout(400)
+  await p.keyboard.press('Tab'); await p.waitForTimeout(300); await p.click('#edit-tab-sculpt'); await p.waitForTimeout(300)
   check('Sculpt has X · Y · Z (X on)', (await p.getAttribute('#sculpt-sym-x', 'aria-pressed')) === 'true')
   await p.click('#sculpt-sym-x'); await p.click('#sculpt-sym-y'); await p.waitForTimeout(150)
   check('…the Y plane shows through the piece', (await planes()) === 'y')
