@@ -128,15 +128,19 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
 
   // Alt + right-drag sizes the brush in Relief (and Sculpt)
   const s0 = await p.evaluate(() => drampt3d.edit().state.rsize[drampt3d.edit().state.rbrush])
-  { const [x, y] = await screenOf(sheath, [0, Y(0.5), zFront]); await p.mouse.move(x, y); await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' }); await p.mouse.move(x, y - 150, { steps: 6 }); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt') }
+  { const [x, y] = await screenOf(sheath, [0, Y(0.5), zFront]); await p.mouse.move(x, y); await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' }); await p.mouse.move(x + 150, y, { steps: 6 }); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt') }
   const s1 = await p.evaluate(() => drampt3d.edit().state.rsize[drampt3d.edit().state.rbrush])
   const camMoved = await p.evaluate(() => drampt3d.camera().position.toArray().map(v => Math.round(v)))
-  check('Alt + right-drag up makes the Relief brush bigger (no orbit)', s1 >= s0 * 1.8, `${s0} → ${s1}px`)
+  check('Alt + right-drag → makes the Relief brush bigger (no orbit)', s1 >= s0 * 1.8, `${s0} → ${s1}px`)
   await p.click('#edit-tab-sculpt'); await p.waitForTimeout(400)
   const r0 = await p.evaluate(() => drampt3d.edit().state.radius)
-  { const [x, y] = await screenOf(sheath, [0, Y(0.5), zFront]); await p.mouse.move(x, y); await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' }); await p.mouse.move(x, y + 100, { steps: 6 }); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt') }
+  { const [x, y] = await screenOf(sheath, [0, Y(0.5), zFront]); await p.mouse.move(x, y); await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' }); await p.mouse.move(x - 100, y, { steps: 6 }); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt') }
   const r1 = await p.evaluate(() => drampt3d.edit().state.radius)
-  check('…and the Sculpt brush smaller when dragged down', r1 < r0, `${r0} → ${r1}px`)
+  check('…and the Sculpt brush smaller toward ←', r1 < r0, `${r0} → ${r1}px`)
+  const st0 = await p.evaluate(() => drampt3d.edit().state.strength)
+  { const [x, y] = await screenOf(sheath, [0, Y(0.5), zFront]); await p.mouse.move(x, y); await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' }); await p.mouse.move(x + 4, y - 40, { steps: 6 }); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt') }
+  const st1 = await p.evaluate(() => ({ s: drampt3d.edit().state.strength, r: drampt3d.edit().state.radius }))
+  check('…↑ raises the Strength only', st1.s === Math.min(100, st0 + 20) && st1.r === r1, `${st0} → ${st1.s}, radius ${st1.r}`)
   check('the view didn\'t orbit', JSON.stringify(camMoved) === JSON.stringify(await p.evaluate(() => drampt3d.camera().position.toArray().map(v => Math.round(v)))))
   await p.click('#edit-tab-relief'); await p.waitForTimeout(300)
 

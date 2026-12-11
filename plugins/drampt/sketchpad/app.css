@@ -562,3 +562,14 @@ body.touch .xswitch[aria-checked="true"] span { left: 18px; }
 #keyReadout { position: fixed; z-index: 55; pointer-events: none; padding: 4px 9px; border-radius: 6px; background: rgba(20, 20, 20, .9); color: #fff;
   font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; opacity: 0; transition: opacity .25s; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
 #keyReadout.on { opacity: 1; transition: opacity .05s; }
+/* pen arrows (Alt + right-click): each setting's direction, named, round the pen tip */
+#penArrows { position: fixed; z-index: 56; width: 0; height: 0; pointer-events: none; font: 12px/1.2 var(--font); }
+#penArrows .pa { position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 15px;
+  color: #fff; background: rgba(20, 20, 20, .86); box-shadow: 0 2px 8px rgba(0,0,0,.4); transition: opacity .12s, background .12s; }
+#penArrows .pl { position: absolute; left: 0; top: 0; white-space: nowrap; padding: 3px 8px; border-radius: 5px; background: rgba(20, 20, 20, .88); color: #fff;
+  font-variant-numeric: tabular-nums; transition: opacity .12s; }
+#penArrows.chosen [data-axis]:not(.lit) { opacity: .2; }
+#penArrows .pa.lit { background: var(--accent); }
+#penArrows .pl.lit { background: var(--accent); }
+#penArrows .psample { position: absolute; left: 20px; top: 34px; width: 150px; height: 56px; object-fit: contain; background: rgba(255, 255, 255, .94);
+  border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.35); }

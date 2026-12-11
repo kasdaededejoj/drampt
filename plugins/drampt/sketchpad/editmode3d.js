@@ -702,46 +702,45 @@ export function createEditMode(api) {
     api.refresh(); api.say(`"${m.name}" is a stamp now: press it onto the surface.`)
   }
 
-  // ---- brush size on the surface: Alt + right-drag (Sculpt and Relief), as in 2D
-  // The first few pixels pick one setting, kept until you let go: up and down the radius, left and
-  // right Strength (Sculpt) or Depth (Relief). Esc puts them back.
+  // ---- brush size on the surface: Alt + right-drag (Sculpt and Relief), as in 2D (1.1.11 arrows)
+  // Arrows round the pen tip: → ← the brush size, ↑ ↓ Strength (Sculpt) or Depth (Relief). The
+  // first few pixels pick one, kept until you let go; the ring on the surface shows the size. Esc puts back.
   let resizing = null
   function resizeStart(ev) {
     const hit = surfaceHit(ev)
     const isRelief = ed.tab === 'relief'
     const start = isRelief ? { size: ed.rsize[ed.rbrush], side: ed.rdepth } : { size: ed.radius, side: ed.strength }
-    const hud = document.createElement('div'); hud.id = 'brushHud'
-    canvas.parentElement.appendChild(hud)
-    resizing = { from: [ev.clientX, ev.clientY], start, isRelief, hud, xy: evXY(ev), axis: null }
+    resizing = { from: [ev.clientX, ev.clientY], start, isRelief, axis: null }
     if (hit) placeRing(hit)
+    api.arrows?.show(ev.clientX, ev.clientY, resizeLabels())
+    api.arrowsNews?.('edit', api.say)
     resizeShow()
   }
+  const resizeLabels = () => resizing.isRelief ? { h: `Brush ${ed.rsize[ed.rbrush]} px`, v: `Depth ${ed.rdepth} %` } : { h: `Brush ${ed.radius} px`, v: `Strength ${ed.strength} %` }
   function resizeMove(ev) {
     const r = resizing, { from, start, isRelief } = r
     const dx = ev.clientX - from[0], dy = from[1] - ev.clientY
-    if (!r.axis) { if (Math.hypot(dx, dy) < 10) return; r.axis = Math.abs(dy) >= Math.abs(dx) ? 'v' : 'h' }
-    if (r.axis === 'v') {
-      const size = Math.max(isRelief ? 1 : 4, Math.min(400, Math.round(start.size * 2 ** (dy / 150))))
+    if (!r.axis) { if (Math.hypot(dx, dy) < 10) return; r.axis = Math.abs(dx) >= Math.abs(dy) ? 'h' : 'v' }
+    if (r.axis === 'h') {
+      const size = Math.max(isRelief ? 1 : 4, Math.min(400, Math.round(start.size * 2 ** (dx / 150))))
       if (isRelief) ed.rsize[ed.rbrush] = size; else ed.radius = size
     } else {
-      const side = Math.max(1, Math.min(100, Math.round(start.side + dx / 2)))
+      const side = Math.max(1, Math.min(100, Math.round(start.side + dy / 2)))
       if (isRelief) ed.rdepth = side; else ed.strength = side
     }
     resizeShow()
   }
   function resizeShow() {
     const r = resizing, size = r.isRelief ? ed.rsize[ed.rbrush] : ed.radius
-    const one = r.isRelief ? [`↕ Size ${size} px`, `↔ Depth ${ed.rdepth} %`] : [`↕ Radius ${size} px`, `↔ Strength ${ed.strength} %`]
-    r.hud.textContent = r.axis === 'v' ? one[0] : r.axis === 'h' ? one[1] : one.join(' · ')
-    Object.assign(r.hud.style, { left: `${canvas.offsetLeft + r.xy.x + size + 12}px`, top: `${canvas.offsetTop + r.xy.y - 12}px` })
+    api.arrows?.update(resizeLabels(), r.axis)
     if (ring.visible) ring.scale.setScalar(size * pxSize(ring.position))
     api.invalidate(); api.refreshOptions()
   }
   function resizeEnd(cancel) {
     const r = resizing; if (!r) return
     if (cancel) { if (r.isRelief) { ed.rsize[ed.rbrush] = r.start.size; ed.rdepth = r.start.side } else { ed.radius = r.start.size; ed.strength = r.start.side } }
-    r.hud.remove(); resizing = null
-    api.refresh(); api.say(cancel ? 'Brush size put back.' : 'Brush size set.')
+    api.arrows?.hide(); resizing = null
+    api.refresh(); api.say(cancel ? 'Brush put back.' : 'Brush set.')
   }
 
   // ---- canvas events (only while editing; the studio's own handlers stand aside)

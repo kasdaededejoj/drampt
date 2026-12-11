@@ -18,7 +18,7 @@ import { createTurn } from './turn.js'
 import { sheetToPdf } from './pdf.js'
 import { createVideoWriter, recordLive } from './mp4.js'
 import { setupLayout, placeMenu } from './layout.js'
-import { createExtend } from './extend.js'
+import { createExtend, createArrows, arrowAxis, arrowsNews, sampleWave } from './extend.js'
 
 const paper = window.paper
 const $ = id => document.getElementById(id)
@@ -1454,7 +1454,7 @@ const TOOL_LIST = [
   { id: 'move', key: 'v', name: 'Move', hint: 'Click to select, Shift-click to add, drag to move. Arrows nudge, Delete removes. T (or Ctrl/Cmd+T): Free Transform.' },
   { id: 'direct', key: 'a', name: 'Direct Selection', hint: 'Drag points or curve handles; a brush stroke shows its core points. Alt-drag a handle for a corner. Delete removes the point (or the path). T: Free Transform.' },
   { id: 'pen', key: 'p', name: 'Pen', hint: 'Click for corners, drag for curves (Alt for a one-sided handle). Click the first point to close; Backspace takes back a point; Enter or Esc to finish.' },
-  { id: 'brush', key: 'b', name: 'Brush', hint: 'Shift-click: a straight line from the last stroke. Shift-drag: straight. Alt + right-drag: up/down size, diagonal Smoothing, left/right opacity (one at a time). [ and ] also size.' },
+  { id: 'brush', key: 'b', name: 'Brush', hint: 'Shift-click: a straight line from the last stroke. Shift-drag: straight. Alt + right-drag: arrows, → ← size, ↑ ↓ Smoothing, ↗ ↙ opacity (one at a time). 1/2 and [ ] also size, 3/4 Smoothing.' },
   { id: 'hover', key: 'n', name: 'Touchpad mode', hint: 'Ctrl/Cmd+B or N: your brush draws whenever the cursor is on the canvas, no button held. Enter or a click freezes and resumes; Esc freezes. E erases, B draws. Hold D to lift, Space to pan, Z to zoom. Shift-click: a straight line from where the ink stopped.' },
   { id: 'eraser', key: 'e', name: 'Eraser', hint: 'Area cuts strokes and shapes; Path erases only the line you start on; Object removes whatever you touch. Shift: straight. Alt + right-drag: size.' },
   { id: 'eyedropper', key: 'i', name: 'Eyedropper', hint: 'Click a line, shape or picture to take its colour.' },
@@ -1581,24 +1581,17 @@ let wheelRight = false       // opened by holding the right button on the canvas
 // While Free Transform is on, the pointer works its box whatever the tool.
 const activeTool = () => ft.active ? ftTool : turn.active ? turn.tool : tools[state.tool]
 
-// ---- brush size on the canvas: Alt + right-drag, as in Photoshop --------------------------
+// ---- pen arrows on the canvas: Alt + right-drag, as in Photoshop (1.1.11 arrows)
 // Alt + right button or the pen's side button (Ctrl+Option-drag on a Mac, Alt+Shift-drag on a
-// trackpad). The first few pixels of movement pick ONE setting, kept until you let go, so a hand
-// that drifts never changes two at once: up and down the size (Fineliner: the nib; Stitch: the
-// weight), diagonally the Smoothing, left and right the opacity. Nothing is drawn; Esc puts the
-// old values back.
+// trackpad). Arrows appear round the pen tip at once, each named with its value: → ← width (the
+// Fineliner's nib, Topstitch's weight), ↑ ↓ Smoothing, ↗ ↙ opacity. The first few pixels of
+// movement pick ONE, kept until you let go, so a drifting hand never changes two at once; that
+// arrow lights and a sample shows the line you'll get. Nothing is drawn; Esc puts the old values back.
 const sizeDrag = { on: false }
+const arrows = createArrows()
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 const SIZE_LIMITS = { round: [1, 300], pencil: [1, 40], marker: [2, 80] }
 const AXIS_PICK = 10                     // px of movement before a direction is chosen
-
-// Which setting a drag works: 'v' (up/down), 'd' (diagonal) or 'h' (left/right), from the angle of
-// the movement so far; a direction the brush has nothing for goes to the nearest one it has.
-function pickAxis(dx, dy, has) {
-  const a = Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI     // 0 level, 90 straight up or down
-  const order = a >= 60 ? ['v', 'd', 'h'] : a > 30 ? ['d', ...(a >= 45 ? ['v', 'h'] : ['h', 'v'])] : ['h', 'd', 'v']
-  return order.find(k => has[k])
-}
 
 const sizeDragWanted = ev => ['brush', 'hover', 'eraser'].includes(state.tool) && !ft.active && ev.altKey &&
   (ev.button === 2 || (ev.buttons & 2) === 2 || ev.ctrlKey || ev.shiftKey)
@@ -1609,46 +1602,55 @@ function sizeKnob() {
   const name = eraser ? 'eraser' : state.brush.preset
   const s = eraser ? state.eraser : state.presets[name], start = { ...s }
   const base = eraser ? 'eraser' : baseOf(name)
-  const knobs = {}                       // dy > 0: the pointer went up
+  const knobs = {}                       // dx > 0: right; dy > 0: the pointer went up
   if (base === 'fineliner') {
-    knobs.v = { label: () => `Nib ${s.nib} mm`, set(dx, dy) {
+    knobs.h = { label: () => `Nib ${s.nib} mm`, set(dx) {
       const i = NIBS.findIndex(([n]) => n === start.nib)
-      s.nib = NIBS[clamp(i + Math.round(dy / 40), 0, NIBS.length - 1)][0]
+      s.nib = NIBS[clamp(i + Math.round(dx / 40), 0, NIBS.length - 1)][0]
     } }
   } else if (base === 'stitch') {
-    knobs.v = { label: () => `Weight ${s.weight} px`, set(dx, dy) { s.weight = clamp(Math.round(start.weight * 2 ** (dy / 150) * 10) / 10, 0.5, 4) } }
+    knobs.h = { label: () => `Weight ${s.weight} px`, set(dx) { s.weight = clamp(Math.round(start.weight * 2 ** (dx / 150) * 10) / 10, 0.5, 4) } }
   } else {
     const [lo, hi] = SIZE_LIMITS[base] || [1, 300]
-    knobs.v = { label: () => `Size ${s.size} px`, set(dx, dy) { s.size = clamp(Math.round(start.size * 2 ** (dy / 150)), lo, hi) } }
-    if (!eraser && 'opacity' in s) knobs.h = { label: () => `Opacity ${s.opacity} %`, set(dx) { s.opacity = clamp(Math.round(start.opacity + dx / 2), base === 'marker' ? 10 : 5, 100) } }
+    knobs.h = { label: () => `${eraser ? 'Eraser' : 'Size'} ${s.size} px`, set(dx) { s.size = clamp(Math.round(start.size * 2 ** (dx / 150)), lo, hi) } }
+    if (!eraser && 'opacity' in s) knobs.d = { label: () => `Opacity ${s.opacity} %`, set(dx, dy) { s.opacity = clamp(Math.round(start.opacity + (dx + dy) / Math.SQRT2 / 2), base === 'marker' ? 10 : 5, 100) } }
   }
-  if (!eraser && 'smoothing' in s) {     // up-right or up-left: smoother; down: less
-    knobs.d = { label: () => `Smoothing ${s.smoothing} %`, set(dx, dy) { s.smoothing = clamp(Math.round(start.smoothing + Math.sign(dy) * Math.hypot(dx, dy) / 2), 0, 100) } }
-  }
-  const arrows = { v: '↕', d: '⤢', h: '↔' }
+  if (!eraser && 'smoothing' in s) knobs.v = { label: () => `Smoothing ${s.smoothing} %`, set(dx, dy) { s.smoothing = clamp(Math.round(start.smoothing + dy / 2), 0, 100) } }
   let axis = null
   return {
     get axis() { return axis },
+    eraser, name,
     apply(dx, dy) {
-      if (!axis) { if (Math.hypot(dx, dy) < AXIS_PICK) return; axis = pickAxis(dx, dy, knobs) }
+      if (!axis) { if (Math.hypot(dx, dy) < AXIS_PICK) return; axis = arrowAxis(dx, dy, knobs) }
       knobs[axis].set(dx, dy)
     },
     restore() { Object.assign(s, start) },
-    label() {
-      if (axis) return `${arrows[axis]} ${knobs[axis].label()}`
-      return ['v', 'd', 'h'].filter(k => knobs[k]).map(k => `${arrows[k]} ${knobs[k].label()}`).join(' · ')
-    },
+    labels: () => Object.fromEntries(Object.entries(knobs).map(([k, v]) => [k, v.label()])),
+    label: () => axis ? knobs[axis].label() : Object.values(knobs).map(k => k.label()).join(' · '),
   }
+}
+// The sample beside the arrows: the brush itself, at its new settings (up to 36 px wide), with the
+// wobble a hand would leave at that Smoothing.
+function brushSample(knob) {
+  if (knob.eraser) return null
+  try {
+    const ps = { ...state.presets[knob.name] }, j = (1 - (ps.smoothing ?? 50) / 100) * 5, pts = []
+    for (let i = 0; i <= 40; i++) pts.push({ x: 12 + i * 3.15, y: 28 + Math.sin(i / 6.5) * 11 + (Math.sin(i * 2.7) * 0.6 + Math.sin(i * 7.3) * 0.4) * j, pressure: 0.35 + 0.5 * Math.sin(i / 40 * Math.PI), altitude: Math.PI / 2, azimuth: null })
+    if ('size' in ps) ps.size = Math.min(ps.size, 36)
+    const body = buildStroke(knob.name, pts, ps, { color: state.color, isPen: false, last: true, pressureOn: true, seed: 7 })
+    const item = ps.fx?.length ? fx.dress(body, { fx: fx.copyFx(ps.fx), ink: state.color, seed: 7 }) : body
+    return item ? item.rasterize({ resolution: 72 * 2, insert: false }).canvas.toDataURL() : null
+  } catch (_) { return null }
 }
 
 function sizeDragStart(ev) {
   const at = view.viewToProject(new paper.Point(ev.offsetX, ev.offsetY))
-  const hud = document.createElement('div')
-  hud.id = 'brushHud'
-  wrap.appendChild(hud)
   if (state.tool === 'hover') tools.hover.lift()
-  Object.assign(sizeDrag, { on: true, hover: false, knob: sizeKnob(), at, from: [ev.clientX, ev.clientY], ring: null, hud, frame: 0 })
+  const knob = sizeKnob()
+  Object.assign(sizeDrag, { on: true, hover: false, knob, at, from: [ev.clientX, ev.clientY], ring: null, frame: 0 })
   cursorRing.visible = cursorRing2.visible = false
+  arrows.show(ev.clientX, ev.clientY, knob.labels())
+  arrowsNews('2d', say)
   sizeDragShow()
 }
 
@@ -1659,23 +1661,21 @@ function sizeDragShow() {
   d.ring = new paper.Path.Circle({ center: d.at, radius: r, strokeColor: ACCENT, strokeWidth: 1.5, strokeScaling: false,
     fillColor: new paper.Color(0.23, 0.55, 0.96, 0.18), insert: false })
   overlay.addChild(d.ring)
-  d.hud.textContent = d.knob.label()
-  const v = view.projectToView(d.at)
-  d.hud.style.left = `${stage.offsetLeft + v.x + r * view.zoom + 12}px`
-  d.hud.style.top = `${stage.offsetTop + v.y - 12}px`
+  arrows.update(d.knob.labels(), d.knob.axis)
   cancelAnimationFrame(d.frame)
-  d.frame = requestAnimationFrame(renderOptions)   // the sliders follow
+  d.frame = requestAnimationFrame(() => { renderOptions(); arrows.update(d.knob.labels(), d.knob.axis, brushSample(d.knob)) })   // (the sliders and the sample follow)
 }
 
 function sizeDragEnd(cancel) {
   const d = sizeDrag
   if (!d.on) return
   if (cancel) d.knob.restore()
-  d.ring?.remove(); d.hud.remove()
+  cancelAnimationFrame(d.frame)
+  d.ring?.remove(); arrows.hide()
   d.on = false
   if (state.tool === 'hover') tools.hover.drop()
-  renderOptions()
-  say(cancel ? 'Brush size put back.' : `Brush: ${d.knob.label()}.`)
+  renderOptions(); refreshRing(); saveBrushes()
+  say(cancel ? 'Brush put back.' : `Brush: ${d.knob.label()}.`)
 }
 
 stage.addEventListener('contextmenu', ev => ev.preventDefault())
@@ -3490,6 +3490,7 @@ function joinedPointsOf(items) {
 const studio3dContext = () => ({
   $, say,
   openPanelAt: (x, y, via) => extend?.openAt(x, y, via),
+  arrows, arrowAxis, arrowsNews, sampleWave,
   swatches: () => SWATCHES, recent: () => state.recent, pickColor: c => setColor(c),
   panelsChanged: () => extend?.refresh(),
   getColor: () => state.color,
@@ -3670,7 +3671,7 @@ $('railFx')?.addEventListener('click', () => fxPanel.show())
 // stays the brush wheel); 3D says what its canvas, tool buttons and Outliner rows open.
 const PANEL_SPOTS = 'button, [role=menuitem], #outliner li, #layerList li, select, input[type=range], label'
 function panelTarget(el, x, y, via) {
-  if (el.closest('#brushWheel, #historyDial, .ask, .sendsheet, #brushHud')) return null
+  if (el.closest('#brushWheel, #historyDial, .ask, .sendsheet, #brushHud, #penArrows')) return null
   if (el.closest('#stage') || el === $('stageWrap')) return is3d ? null : { key: `tool:${state.tool}`, canvas: true }
   if (el.closest('#stage3d, #frame3d')) return is3d ? studio.panelTarget(x, y, via) : null
   if (el.closest('#options')) return { key: is3d ? studio.toolPanelKey() : `tool:${state.tool}`, anchor: el.closest('label, button, select, .seg') || el }

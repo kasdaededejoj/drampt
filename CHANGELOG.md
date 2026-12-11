@@ -5,6 +5,14 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-11
 
 ### Added
+- [Claude] drampt 1.1.11, batch 6 of 9: **pen arrows**. Adam: "when I press Alt + right-click, arrows should appear; hover to the right adjusts width; hover up is smoothing".
+  - **Alt + right-click** (or Alt + the Wacom side button while hovering) shows arrows round the pen tip at once, each named with its value.
+  - **→ ←** width: the brush's size (the Fineliner's nib, Topstitch's weight), the 3D line or tube, the Sculpt or Relief brush.
+  - **↑ ↓** Smoothing (Strength in Sculpt, Depth in Relief).
+  - **↗ ↙** opacity (2D brushes).
+  - The first move picks one, so a drifting hand never changes two. That arrow lights up and the others fade. A sample of the line you'll get shows beside them (in 2D, the brush itself). Let go to keep it; Esc puts it back.
+  - **What changed:** width used to be up and down, Smoothing the diagonal, opacity left and right. The first time each tool shows the arrows, the status line says so.
+  - Tests follow the new directions: 2D polish 46 (arrows at once, each direction changes only its setting, the sample, Esc), Draw in 3D 48, Relief 30. Touchpad 25 and the panels 100 still pass.
 - [Claude] drampt 1.1.11, batch 5 of 9: **left-hand keys**. Adam: "control certain enhancements with keys, the left side of my keyboard".
   - **1 / 2** smaller / bigger (2D brush and eraser; 3D Draw line or tube; Sculpt and Relief brush).
   - **3 / 4** less / more Smoothing (Strength in Sculpt, Depth in Relief).

@@ -179,13 +179,18 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
   await p.keyboard.press('Control+z'); await p.waitForTimeout(200)
   check('…and one undo takes back both', (await D()).length === n0)
 
-  // ---- 9. Alt + right-drag in Draw: up sizes the tube, diagonal the Smoothing
+  // ---- 9. Alt + right-drag in Draw (1.1.11 arrows): → sizes the tube, ↑ the Smoothing
   await p.keyboard.press('d')
   const s0 = await p.evaluate(() => drampt3d.draw().options.size)
-  await p.mouse.move(C[0], C[1]); await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' }); await p.mouse.move(C[0], C[1] - 150, { steps: 6 }); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt')
+  await p.mouse.move(C[0], C[1]); await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' })
+  const arr = await p.evaluate(() => document.getElementById('penArrows')?.textContent || '')
+  await p.mouse.move(C[0] + 150, C[1], { steps: 6 }); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt')
   const s1b = await p.evaluate(() => drampt3d.draw().options)
-  check('Alt + right-drag up makes the tube wider; nothing drawn', s1b.size > s0 * 1.8 && s1b.smoothing === 50, `${s0} → ${s1b.size} cm`)
-  await p.evaluate(() => { drampt3d.draw().options.size = 1.2 })
+  check('Alt + right-drag → makes the tube wider; nothing drawn', s1b.size > s0 * 1.8 && s1b.smoothing === 50 && /Tube/.test(arr) && /Smoothing/.test(arr), `${s0} → ${s1b.size} cm`)
+  await p.mouse.move(C[0], C[1]); await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' }); await p.mouse.move(C[0] + 5, C[1] - 60, { steps: 6 }); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt')
+  const s1c = await p.evaluate(() => drampt3d.draw().options)
+  check('…↑ raises the Smoothing only', s1c.smoothing === 80 && s1c.size === s1b.size, `${s1c.smoothing}`)
+  await p.evaluate(() => { drampt3d.draw().options.size = 1.2; drampt3d.draw().options.smoothing = 50 })
 
   // ---- 10. Esc while drawing cancels; Shift keeps the plane
   n0 = (await D()).length

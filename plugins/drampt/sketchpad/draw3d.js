@@ -949,33 +949,35 @@ export function createDrawTool(api) {
 
   // ---- Alt + right-drag (or Alt + the pen's side button, hovering): up/down Size, diagonal Smoothing
   let sizing = null
+  // Alt + right-drag (or Alt + the pen's side button): arrows round the pen tip (1.1.11). → ← the
+  // line's width (or the tube's), ↑ ↓ Smoothing; one at a time; a sample shows the line. Esc puts back.
   function sizeStart(ev, hover = false) {
-    const hud = document.createElement('div'); hud.id = 'brushHud'; wrap.appendChild(hud)
     const key = ink() ? 'ink' : 'size'
-    sizing = { from: [ev.clientX, ev.clientY], key, start: { [key]: opt[key], smoothing: opt.smoothing }, axis: null, hud, hover, xy: local(ev) }
+    sizing = { from: [ev.clientX, ev.clientY], key, start: { [key]: opt[key], smoothing: opt.smoothing }, axis: null, hover }
+    api.arrows?.show(ev.clientX, ev.clientY, sizeLabels())
+    api.arrowsNews?.('draw', api.say)
     sizeShow()
   }
+  const sizeLabels = () => ({ h: `${sizing.key === 'ink' ? 'Width' : 'Tube'} ${opt[sizing.key]} cm`, v: `Smoothing ${opt.smoothing} %` })
   function sizeMove(ev) {
     if (sizing.hover && !(ev.buttons & 2)) { sizeEnd(false); return }
     const dx = ev.clientX - sizing.from[0], dy = sizing.from[1] - ev.clientY
     if (!sizing.axis) {
       if (Math.hypot(dx, dy) < 10) return
-      const a = Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI
-      sizing.axis = a >= 60 ? 'v' : 'd'     // (nothing goes sideways: level counts as diagonal)
+      sizing.axis = api.arrowAxis ? api.arrowAxis(dx, dy, { h: 1, v: 1 }) : Math.abs(dx) >= Math.abs(dy) ? 'h' : 'v'
     }
-    if (sizing.axis === 'v') opt[sizing.key] = r2(Math.max(0.1, Math.min(20, sizing.start[sizing.key] * 2 ** (dy / 150))))
-    else opt.smoothing = Math.max(0, Math.min(100, Math.round(sizing.start.smoothing + Math.sign(dy) * Math.hypot(dx, dy) / 2)))
+    if (sizing.axis === 'h') opt[sizing.key] = r2(Math.max(0.1, Math.min(20, sizing.start[sizing.key] * 2 ** (dx / 150))))
+    else opt.smoothing = Math.max(0, Math.min(100, Math.round(sizing.start.smoothing + dy / 2)))
     sizeShow()
   }
   function sizeShow() {
-    const s = sizing, a = `↕ ${s.key === 'ink' ? 'Width' : 'Size'} ${opt[s.key]} cm`, b = `⤢ Smoothing ${opt.smoothing} %`
-    s.hud.textContent = s.axis === 'v' ? a : s.axis === 'd' ? b : `${a} · ${b}`
-    Object.assign(s.hud.style, { left: `${canvas.offsetLeft + s.xy.x + 16}px`, top: `${canvas.offsetTop + s.xy.y - 12}px` })
+    const px = Math.max(1, opt[sizing.key] * 6)
+    api.arrows?.update(sizeLabels(), sizing.axis, api.sampleWave?.(px, opt.smoothing, api.color?.() || '#222'))
   }
   function sizeEnd(cancelled) {
     const s = sizing; if (!s) return
     if (cancelled) Object.assign(opt, s.start)
-    s.hud.remove(); sizing = null; remember(); api.refreshOptions()
+    api.arrows?.hide(); sizing = null; remember(); api.refreshOptions()
   }
   canvas.addEventListener('pointerdown', ev => {
     if (!api.active() || !ev.altKey || !(ev.button === 2 || (ev.buttons & 2) === 2 || ev.ctrlKey || ev.shiftKey)) return

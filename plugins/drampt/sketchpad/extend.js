@@ -68,6 +68,64 @@ function createKeys() {
   }
 }
 
+// ---- pen arrows (1.1.11): Alt + right-click (or Alt + the pen's side button) shows arrows round
+// the pen tip, each named with its setting and value: → ← width, ↑ ↓ Smoothing (Strength or Depth
+// in Sculpt and Relief), ↗ ↙ opacity (2D). The arrow you move toward lights up and the rest fade;
+// a sample shows the line you'll get. labels: { h, v, d } (only the ones the tool has).
+const R = 58
+const ARROW_AT = { 'h+': [1, 0, '→'], 'h-': [-1, 0, '←'], 'v+': [0, -1, '↑'], 'v-': [0, 1, '↓'], 'd+': [0.72, -0.72, '↗'], 'd-': [-0.72, 0.72, '↙'] }
+const LABEL_AT = { h: `translate(${R + 18}px, -11px)`, v: `translate(-50%, ${-R - 40}px)`, d: `translate(${Math.round(0.72 * R) + 16}px, ${-Math.round(0.72 * R) - 34}px)` }
+export function createArrows() {
+  let el = null
+  function show(x, y, labels) {
+    hide()
+    el = document.createElement('div'); el.id = 'penArrows'; el.setAttribute('aria-hidden', 'true')
+    el.style.left = `${x}px`; el.style.top = `${y}px`
+    let html = ''
+    for (const [k, [ax, ay, glyph]] of Object.entries(ARROW_AT)) {
+      if (labels[k[0]] === undefined) continue
+      html += `<span class="pa" data-axis="${k[0]}" style="transform: translate(${Math.round(ax * R) - 13}px, ${Math.round(ay * R) - 13}px)">${glyph}</span>`
+    }
+    for (const a of Object.keys(LABEL_AT)) if (labels[a] !== undefined) html += `<span class="pl" data-axis="${a}" style="transform: ${LABEL_AT[a]}"></span>`
+    el.innerHTML = html + '<img class="psample" alt="" hidden>'
+    document.body.appendChild(el)
+    update(labels, null)
+  }
+  function update(labels, axis, sample) {
+    if (!el) return
+    for (const [a, text] of Object.entries(labels)) { const l = el.querySelector(`.pl[data-axis="${a}"]`); if (l) l.textContent = text }
+    el.classList.toggle('chosen', !!axis)
+    for (const n of el.querySelectorAll('[data-axis]')) n.classList.toggle('lit', n.dataset.axis === axis)
+    if (sample !== undefined) { const img = el.querySelector('.psample'); img.hidden = !sample; if (sample && img.src !== sample) img.src = sample }
+  }
+  function hide() { el?.remove(); el = null }
+  return { show, update, hide, get shown() { return !!el } }
+}
+// Which way a drag went, for the arrows: 'h' (left or right), 'v' (up or down) or 'd' (the
+// diagonal), from its angle; a direction the tool has nothing for goes to the nearest it has.
+export function arrowAxis(dx, dy, has) {
+  const a = Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI     // 0 level, 90 straight up or down
+  const order = a >= 60 ? ['v', 'd', 'h'] : a > 30 ? ['d', ...(a >= 45 ? ['v', 'h'] : ['h', 'v'])] : ['h', 'd', 'v']
+  return order.find(k => has[k])
+}
+// A line for the arrows' sample: a gentle wave as wide as the setting, as wobbly as your hand
+// would be with that much Smoothing.
+export function sampleWave(width, smoothing, color = '#222') {
+  const j = (1 - smoothing / 100) * 5, pts = []
+  for (let i = 0; i <= 40; i++) { const x = 12 + i * 3.15, n = Math.sin(i * 2.7) * 0.6 + Math.sin(i * 7.3) * 0.4; pts.push(`${x.toFixed(1)},${(28 + Math.sin(i / 6.5) * 11 + n * j).toFixed(1)}`) }
+  const w = Math.max(0.8, Math.min(30, width))
+  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 56"><polyline points="${pts.join(' ')}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/></svg>`)}`
+}
+// Tells once per tool that the arrows moved (width used to be up and down).
+export function arrowsNews(tool, say) {
+  try {
+    const seen = JSON.parse(localStorage.getItem('drampt.arrows.v1') || '{}')
+    if (seen[tool]) return
+    seen[tool] = 1; localStorage.setItem('drampt.arrows.v1', JSON.stringify(seen))
+  } catch (_) { return }
+  say('New: → ← width, ↑ ↓ ' + (tool === 'edit' ? 'Strength or Depth' : 'Smoothing') + (tool === '2d' ? ', ↗ ↙ opacity.' : '.') + ' (Width used to be up and down.)')
+}
+
 export function createExtend({ resolve, build, say = () => {}, keyLabel = null, keyMap = null, onOpen = () => {}, safeTop = () => GAP }) {
   const keys = createKeys()
   keyLabel ??= keys.label

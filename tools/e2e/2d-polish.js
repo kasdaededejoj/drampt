@@ -45,62 +45,68 @@ const check = (name, ok, detail = '') => { checks.push([ok, name, detail]); cons
   check('Shift-drag stays level', list.length === n + 1 && level.b[3] <= 16 && level.b[2] >= 480, JSON.stringify(level.b))
   await p.screenshot({ path: out + '/polish-1-shift-lines.png' })
 
-  // ---- 1b. Alt + right-drag brush size
+  // ---- 1b. Alt + right-drag: arrows round the pen tip (1.1.11): → ← size, ↑ ↓ Smoothing, ↗ ↙ opacity
   await p.evaluate(() => { window.__ctx = null; document.addEventListener('contextmenu', e => { window.__ctx = e.defaultPrevented }) })
   const size0 = await p.evaluate(() => drampt.state.presets.round.size)
   const op0 = await p.evaluate(() => drampt.state.presets.round.opacity)
+  const sm0 = await p.evaluate(() => drampt.state.presets.round.smoothing)
   n = (await items()).length
   await move(700, 400)
-  await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' })
-  await p.mouse.move(...(await toPage(700, 400)).map((v, i) => i ? v - 150 : v), { steps: 6 })
-  const hud = await p.textContent('#brushHud').catch(() => null)
-  const mid = await p.evaluate(() => drampt.state.presets.round.size)
-  await p.screenshot({ path: out + '/polish-2-brush-resize.png' })
   const [hx, hy] = await toPage(700, 400)
-  await p.mouse.move(hx - 60, hy - 150, { steps: 4 })
-  const op1 = await p.evaluate(() => drampt.state.presets.round.opacity)
+  const arrowsNow = () => p.evaluate(() => { const a = document.getElementById('penArrows'); if (!a) return null
+    return { arrows: [...a.querySelectorAll('.pa')].map(e => e.textContent).join(''), labels: Object.fromEntries([...a.querySelectorAll('.pl')].map(e => [e.dataset.axis, e.textContent])),
+      lit: [...a.querySelectorAll('.pa.lit')].map(e => e.dataset.axis).join(''), sample: !!a.querySelector('.psample:not([hidden])') } })
+  await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' })
+  const first = await arrowsNow()
+  check('Alt + right-click: the arrows appear at once, each setting named', !!first && first.arrows === '→←↑↓↗↙' && /^Size/.test(first.labels.h) && /^Smoothing/.test(first.labels.v) && /^Opacity/.test(first.labels.d), JSON.stringify(first))
+  await p.mouse.move(hx + 150, hy, { steps: 6 })
+  const mid = await p.evaluate(() => drampt.state.presets.round.size)
+  await p.waitForTimeout(80)
+  const during = await arrowsNow()
+  await p.screenshot({ path: out + '/polish-2-brush-resize.png' })
+  await p.mouse.move(hx + 150, hy - 60, { steps: 4 })
+  const drift = await p.evaluate(() => ({ ...drampt.state.presets.round }))
   await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt')
-  check('Alt + right-drag up makes the brush bigger', mid >= size0 * 1.8, `${size0} → ${mid}px`)
-  check('the readout shows the one setting being changed', hud === `↕ Size ${mid} px`, hud)
-  check('drifting sideways while sizing leaves opacity alone (one setting at a time)', op1 === op0, `${op0} → ${op1}`)
-  check('no stroke drawn and no context menu', (await items()).length === n && (await p.evaluate(() => window.__ctx)) !== false)
+  check('→ makes the brush bigger', mid >= size0 * 1.8, `${size0} → ${mid}px`)
+  check('…its arrow lights, its label shows the value, and a sample of the brush shows', during.lit === 'hh' && during.labels.h === `Size ${mid} px` && during.sample, JSON.stringify(during))
+  check('drifting up while sizing leaves Smoothing and opacity alone (one at a time)', drift.smoothing === sm0 && drift.opacity === op0, JSON.stringify(drift))
+  check('no stroke drawn, no context menu, the arrows gone', (await items()).length === n && (await p.evaluate(() => window.__ctx)) !== false && !(await p.$('#penArrows')))
   const optSize = await p.inputValue('#opt-size')
   check('the options bar slider follows', Number(optSize) === mid, optSize)
-  await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' }); await p.mouse.move(hx, hy + 120, { steps: 5 })
+  await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' }); await p.mouse.move(hx - 120, hy, { steps: 5 })
   const smaller = await p.evaluate(() => drampt.state.presets.round.size)
   await p.keyboard.press('Escape'); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt')
-  check('down makes it smaller; Esc puts it back', smaller < mid && (await p.evaluate(() => drampt.state.presets.round.size)) === mid, `${mid} → ${smaller} → ${await p.evaluate(() => drampt.state.presets.round.size)}`)
-  // left/right works the opacity only; diagonal the Smoothing only; before moving, all three are listed
+  check('← makes it smaller; Esc puts it back', smaller < mid && (await p.evaluate(() => drampt.state.presets.round.size)) === mid, `${mid} → ${smaller} → ${await p.evaluate(() => drampt.state.presets.round.size)}`)
   const drag = async (ddx, ddy) => {
     await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' })
-    const first = await p.textContent('#brushHud').catch(() => null)
     await p.mouse.move(hx + ddx, hy + ddy, { steps: 6 })
-    const r = await p.evaluate(() => { const ps = drampt.state.presets.round; return { size: ps.size, opacity: ps.opacity, smoothing: ps.smoothing, hud: document.getElementById('brushHud')?.textContent } })
+    const r = await p.evaluate(() => { const ps = drampt.state.presets.round; return { size: ps.size, opacity: ps.opacity, smoothing: ps.smoothing } })
     await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt'); await p.mouse.move(hx, hy)
-    return { first, ...r }
+    return r
   }
   await p.evaluate(() => { drampt.state.presets.round.opacity = 100; drampt.state.presets.round.smoothing = 50 })
   await p.mouse.move(hx, hy)
-  const side = await drag(-120, 15)
-  check('before moving, the readout lists Size, Smoothing and Opacity', /↕ Size .* · ⤢ Smoothing .* · ↔ Opacity/.test(side.first || ''), side.first)
-  check('left/right changes the opacity only', side.opacity === 40 && side.size === mid && side.smoothing === 50, JSON.stringify(side))
-  await p.evaluate(() => { drampt.state.presets.round.opacity = 100 })
-  const diag = await drag(90, -90)
+  const up = await drag(10, -120)
+  check('↑ changes the Smoothing only', up.smoothing === 100 && up.size === mid && up.opacity === 100, JSON.stringify(up))
+  const down = await drag(-8, 80)
+  check('…↓ lowers it', down.smoothing < up.smoothing && down.size === mid, `${up.smoothing} → ${down.smoothing}`)
+  await p.evaluate(() => { drampt.state.presets.round.opacity = 40; drampt.state.presets.round.smoothing = 50 })
+  const ne = await drag(90, -90)
   await p.screenshot({ path: out + '/polish-2b-brush-smoothing.png' })
-  check('diagonally up changes the Smoothing only', diag.smoothing > 85 && diag.size === mid && diag.opacity === 100 && /⤢ Smoothing/.test(diag.hud), JSON.stringify(diag))
-  const diagDown = await drag(-70, 70)
-  check('…and diagonally down lowers it', diagDown.smoothing < diag.smoothing && diagDown.size === mid, `${diag.smoothing} → ${diagDown.smoothing}`)
-  await p.evaluate(() => { drampt.state.presets.round.smoothing = 50 })
-  // a pen with its side button set to right-click (buttons 2), Alt held
+  check('↗ changes the opacity only', ne.opacity > 40 && ne.size === mid && ne.smoothing === 50, JSON.stringify(ne))
+  const sw = await drag(-70, 70)
+  check('…↙ lowers it', sw.opacity < ne.opacity && sw.size === mid, `${ne.opacity} → ${sw.opacity}`)
+  await p.evaluate(() => { drampt.state.presets.round.smoothing = 50; drampt.state.presets.round.opacity = 100 })
+  // a pen with its side button set to right-click (buttons 2), Alt held, moving right
   const penSize = await p.evaluate(() => {
     const c = document.getElementById('stage'), r = c.getBoundingClientRect()
-    const ev = (type, y, buttons) => new PointerEvent(type, { pointerId: 7, pointerType: 'pen', isPrimary: true, button: type === 'pointerdown' ? 2 : -1, buttons,
-      clientX: r.left + 300, clientY: r.top + y, pressure: 0.5, altKey: true, bubbles: true })
+    const ev = (type, x, buttons) => new PointerEvent(type, { pointerId: 7, pointerType: 'pen', isPrimary: true, button: type === 'pointerdown' ? 2 : -1, buttons,
+      clientX: r.left + x, clientY: r.top + 400, pressure: 0.5, altKey: true, bubbles: true })
     const before = drampt.state.presets.round.size
-    c.dispatchEvent(ev('pointerdown', 400, 2)); c.dispatchEvent(ev('pointermove', 330, 2)); c.dispatchEvent(ev('pointerup', 330, 0))
+    c.dispatchEvent(ev('pointerdown', 300, 2)); c.dispatchEvent(ev('pointermove', 370, 2)); c.dispatchEvent(ev('pointerup', 370, 0))
     return [before, drampt.state.presets.round.size]
   })
-  check('a pen side button (buttons 2) with Alt resizes too', penSize[1] > penSize[0], penSize.join(' → '))
+  check('a pen side button (buttons 2) with Alt: → sizes too', penSize[1] > penSize[0], penSize.join(' → '))
   await p.evaluate(s => { drampt.state.presets.round.size = s; drampt.state.presets.round.opacity = 100 }, size0)
 
   // ---- 3. T opens Free Transform
