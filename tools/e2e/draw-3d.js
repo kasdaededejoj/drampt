@@ -190,6 +190,9 @@ const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ?
   await p.mouse.move(C[0], C[1]); await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' }); await p.mouse.move(C[0] + 5, C[1] - 60, { steps: 6 }); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt')
   const s1c = await p.evaluate(() => drampt3d.draw().options)
   check('…↑ raises the Smoothing only', s1c.smoothing === 80 && s1c.size === s1b.size, `${s1c.smoothing}`)
+  const alt = async dx => { await p.evaluate(() => { drampt3d.draw().options.size = 3 }); await p.mouse.move(C[0], C[1]); await p.keyboard.down('Alt'); await p.mouse.down({ button: 'right' }); await p.mouse.move(C[0] + dx, C[1], { steps: 6 }); await p.mouse.up({ button: 'right' }); await p.keyboard.up('Alt'); return p.evaluate(() => drampt3d.draw().options.size) }
+  const [w1, w2] = [await alt(100), await alt(-100)]
+  check('…→ and ← change the width by the same amount (symmetrical, as Photoshop)', Math.abs((w1 - 3) - (3 - w2)) < 0.02 && w1 > 3, `3 → ${w1} / ${w2} cm`)
   await p.evaluate(() => { drampt3d.draw().options.size = 1.2; drampt3d.draw().options.smoothing = 50 })
 
   // ---- 10. Esc while drawing cancels; Shift keeps the plane

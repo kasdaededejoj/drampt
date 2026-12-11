@@ -966,7 +966,7 @@ export function createDrawTool(api) {
       if (Math.hypot(dx, dy) < 10) return
       sizing.axis = api.arrowAxis ? api.arrowAxis(dx, dy, { h: 1, v: 1 }) : Math.abs(dx) >= Math.abs(dy) ? 'h' : 'v'
     }
-    if (sizing.axis === 'h') opt[sizing.key] = r2(Math.max(0.1, Math.min(20, sizing.start[sizing.key] * 2 ** (dx / 150))))
+    if (sizing.axis === 'h') opt[sizing.key] = r2(Math.max(0.1, Math.min(20, sizing.start[sizing.key] + dx / 100)))     // (1 cm a 100 px, the same both ways)
     else opt.smoothing = Math.max(0, Math.min(100, Math.round(sizing.start.smoothing + dy / 2)))
     sizeShow()
   }

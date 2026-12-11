@@ -4,6 +4,13 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 
 ## 2026-12-11
 
+### Improved
+- [Claude] drampt 1.1.11: **sizing is symmetrical, as in Photoshop**. Adam: "ensure symmetrical reduction when resizing using Alt, similar to Photoshop".
+  - With the arrows (Alt + right-drag), going ← now takes off exactly what going → added. Before, right doubled the size and left only halved it.
+  - 2D: each screen pixel you move is a pixel of width on screen. 3D Draw: 1 cm per 100 px. Sculpt and Relief: the ring follows the pen.
+  - **Free Transform** already resized from the centre with Alt held, as Photoshop does (both sides move, the middle stays). A new check confirms it.
+  - 2D polish 48 (both checks), Draw in 3D 49, Relief 30, Touchpad 25, panels 110 pass.
+
 ### Added
 - [Claude] drampt 1.1.11, batch 7 of 9: **changing keys, the key map, Reset keys**.
   - **Change a key:** in a panel, click a row's key cap, then press the new key. drampt keeps it in this browser.

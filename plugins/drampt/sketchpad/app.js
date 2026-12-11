@@ -1583,7 +1583,7 @@ const activeTool = () => ft.active ? ftTool : turn.active ? turn.tool : tools[st
 
 // ---- pen arrows on the canvas: Alt + right-drag, as in Photoshop (1.1.11 arrows)
 // Alt + right button or the pen's side button (Ctrl+Option-drag on a Mac, Alt+Shift-drag on a
-// trackpad). Arrows appear round the pen tip at once, each named with its value: → ← width (the
+// trackpad). Arrows appear round the pen tip at once, each named with its value: → ← width, evenly both ways (the
 // Fineliner's nib, Topstitch's weight), ↑ ↓ Smoothing, ↗ ↙ opacity. The first few pixels of
 // movement pick ONE, kept until you let go, so a drifting hand never changes two at once; that
 // arrow lights and a sample shows the line you'll get. Nothing is drawn; Esc puts the old values back.
@@ -1609,10 +1609,12 @@ function sizeKnob() {
       s.nib = NIBS[clamp(i + Math.round(dx / 40), 0, NIBS.length - 1)][0]
     } }
   } else if (base === 'stitch') {
-    knobs.h = { label: () => `Weight ${s.weight} px`, set(dx) { s.weight = clamp(Math.round(start.weight * 2 ** (dx / 150) * 10) / 10, 0.5, 4) } }
+    knobs.h = { label: () => `Weight ${s.weight} px`, set(dx) { s.weight = clamp(Math.round((start.weight + dx / 60) * 10) / 10, 0.5, 4) } }
   } else {
+    // As in Photoshop: the width follows the pen evenly, so going back left takes off exactly what
+    // going right added (each screen pixel of movement is a pixel of width on screen).
     const [lo, hi] = SIZE_LIMITS[base] || [1, 300]
-    knobs.h = { label: () => `${eraser ? 'Eraser' : 'Size'} ${s.size} px`, set(dx) { s.size = clamp(Math.round(start.size * 2 ** (dx / 150)), lo, hi) } }
+    knobs.h = { label: () => `${eraser ? 'Eraser' : 'Size'} ${s.size} px`, set(dx) { s.size = clamp(Math.round(start.size + dx / view.zoom), lo, hi) } }
     if (!eraser && 'opacity' in s) knobs.d = { label: () => `Opacity ${s.opacity} %`, set(dx, dy) { s.opacity = clamp(Math.round(start.opacity + (dx + dy) / Math.SQRT2 / 2), base === 'marker' ? 10 : 5, 100) } }
   }
   if (!eraser && 'smoothing' in s) knobs.v = { label: () => `Smoothing ${s.smoothing} %`, set(dx, dy) { s.smoothing = clamp(Math.round(start.smoothing + dy / 2), 0, 100) } }

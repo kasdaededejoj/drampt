@@ -722,7 +722,7 @@ export function createEditMode(api) {
     const dx = ev.clientX - from[0], dy = from[1] - ev.clientY
     if (!r.axis) { if (Math.hypot(dx, dy) < 10) return; r.axis = Math.abs(dx) >= Math.abs(dy) ? 'h' : 'v' }
     if (r.axis === 'h') {
-      const size = Math.max(isRelief ? 1 : 4, Math.min(400, Math.round(start.size * 2 ** (dx / 150))))
+      const size = Math.max(isRelief ? 1 : 4, Math.min(400, Math.round(start.size + dx)))     // (the ring follows the pen, the same both ways)
       if (isRelief) ed.rsize[ed.rbrush] = size; else ed.radius = size
     } else {
       const side = Math.max(1, Math.min(100, Math.round(start.side + dy / 2)))

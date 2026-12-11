@@ -97,11 +97,19 @@ const check = (name, ok, detail = '') => { checks.push([ok, name, detail]); cons
   const sw = await drag(-70, 70)
   check('…↙ lowers it', sw.opacity < ne.opacity && sw.size === mid, `${ne.opacity} → ${sw.opacity}`)
   await p.evaluate(() => { drampt.state.presets.round.smoothing = 50; drampt.state.presets.round.opacity = 100 })
+  // as in Photoshop, the width follows the pen evenly: back left takes off what right added
+  await p.evaluate(() => { drampt.state.presets.round.size = 100 })
+  const wider = (await drag(30, 0)).size
+  await p.evaluate(() => { drampt.state.presets.round.size = 100 })
+  const thinner = (await drag(-30, 0)).size
+  check('→ and ← change the width by the same amount (symmetrical, as Photoshop)', wider > 100 && Math.abs((wider - 100) - (100 - thinner)) <= 1, `100 → ${wider} / ${thinner}`)
+  await p.evaluate(m => { drampt.state.presets.round.size = m }, mid)
   // a pen with its side button set to right-click (buttons 2), Alt held, moving right
   const penSize = await p.evaluate(() => {
     const c = document.getElementById('stage'), r = c.getBoundingClientRect()
     const ev = (type, x, buttons) => new PointerEvent(type, { pointerId: 7, pointerType: 'pen', isPrimary: true, button: type === 'pointerdown' ? 2 : -1, buttons,
       clientX: r.left + x, clientY: r.top + 400, pressure: 0.5, altKey: true, bubbles: true })
+    drampt.state.presets.round.size = 20
     const before = drampt.state.presets.round.size
     c.dispatchEvent(ev('pointerdown', 300, 2)); c.dispatchEvent(ev('pointermove', 370, 2)); c.dispatchEvent(ev('pointerup', 370, 0))
     return [before, drampt.state.presets.round.size]
@@ -115,6 +123,17 @@ const check = (name, ok, detail = '') => { checks.push([ok, name, detail]); cons
   check('T opens Free Transform', !!(await p.$('#ft-commit')))
   await p.keyboard.press('Escape')
   check('Esc closes it', !(await p.$('#ft-commit')))
+  // Alt-drag a side handle: it resizes from the centre, both sides at once (as Photoshop)
+  {
+    const it = await p.evaluate(() => { const i = drampt.layer().lastChild; drampt.select([i]); const b = i.bounds; return { l: b.left, r: b.right, cx: b.center.x, cy: b.center.y } })
+    await p.keyboard.press('t'); await p.waitForTimeout(100)
+    const [x0, y0] = await toPage(it.r, it.cy)
+    await p.keyboard.down('Alt'); await p.mouse.move(x0, y0); await p.mouse.down(); await p.mouse.move(x0 + 60, y0, { steps: 6 }); await p.mouse.up(); await p.keyboard.up('Alt')
+    await p.keyboard.press('Enter'); await p.waitForTimeout(100)
+    const b1 = await p.evaluate(() => { const b = drampt.layer().lastChild.bounds; return { l: b.left, r: b.right, cx: b.center.x } })
+    check('Free Transform: Alt-drag a side resizes from the centre, both sides (as Photoshop)', b1.r > it.r + 20 && b1.l < it.l - 20 && Math.abs(b1.cx - it.cx) < 1.5, `${JSON.stringify(it)} → ${JSON.stringify(b1)}`)
+    await p.keyboard.press('Control+z'); await p.waitForTimeout(100)
+  }
 
   // ---- 4. Core points: a brush stroke shows a few spine anchors; dragging one reshapes it
   await p.click('#newSheet')
