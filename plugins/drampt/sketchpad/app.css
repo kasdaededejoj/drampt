@@ -551,3 +551,9 @@ body.touch .xswitch { min-height: 0; width: 40px; height: 24px; }
 body.touch .xswitch span { width: 20px; height: 20px; }
 body.touch .xswitch[aria-checked="true"] span { left: 18px; }
 .xpanel.sheet { left: 8px !important; right: 8px; top: auto !important; bottom: calc(76px + env(safe-area-inset-bottom)); width: auto; max-height: 58vh; }
+.xcard span:last-child { font-size: 11px; line-height: 1.15; text-align: center; }
+.xactions .xaxis { min-width: 34px; font-weight: 700; }
+.xactions .xaxis.x { color: #e5484d; } .xactions .xaxis.y { color: #3fb950; } .xactions .xaxis.z { color: #4f9bff; }
+.xactions .xaxis.x[aria-pressed="true"] { background: rgba(229,72,77,.2); border-color: #e5484d; }
+.xactions .xaxis.y[aria-pressed="true"] { background: rgba(63,185,80,.2); border-color: #3fb950; }
+.xactions .xaxis.z[aria-pressed="true"] { background: rgba(59,140,246,.24); border-color: #4f9bff; }

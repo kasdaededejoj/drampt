@@ -20,8 +20,8 @@ import { USDZExporter } from 'three/addons/exporters/USDZExporter.js'
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'
 import { STLLoader } from 'three/addons/loaders/STLLoader.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { subdivide, applyDeformers, sculptGeometry, unpackOffsets, loftGeometry, mergeByPosition, flipsOf, symToggles, SYM_COLORS } from './shape3d.js'
-import { createEditMode } from './editmode3d.js'
+import { subdivide, applyDeformers, sculptGeometry, unpackOffsets, loftGeometry, mergeByPosition, flipsOf, symToggles, SYM_COLORS, SYM_TITLES } from './shape3d.js'
+import { createEditMode, tabsFor } from './editmode3d.js'
 import { createReliefManager, METALS, keepOnly, referencedKeys, persist, restorePersisted, objZip } from './relief3d.js'
 import { SETS, MOODS, setDefaults, buildSet } from './sets3d.js'
 import { createCameraTools, cameraBody } from './camera3d.js'
@@ -618,7 +618,9 @@ export function mount(ctx) {
   // ---- history and autosave
   const snapshot = () => JSON.stringify({ descs, settings })
   let commits = 0
+  let previewing = null           // a piece panel's preview (put back before anything is kept or undone)
   function commit() {
+    endPreviewDescs()
     invalidate()
     if (current !== null) undoStack.push(current)
     if (undoStack.length > HISTORY_LIMIT) undoStack.shift()
@@ -632,8 +634,8 @@ export function mount(ctx) {
     descs = data.descs || []; settings = { ...settings, ...(data.settings || {}) }
     rebuildAll(); refreshPanels(); renderOptions()
   }
-  function undo() { if (!undoStack.length) return; redoStack.push(current); current = undoStack.pop(); restore(current); save() }
-  function redo() { if (!redoStack.length) return; undoStack.push(current); current = redoStack.pop(); restore(current); save() }
+  function undo() { endPreviewDescs(); if (!undoStack.length) return; redoStack.push(current); current = undoStack.pop(); restore(current); save() }
+  function redo() { endPreviewDescs(); if (!redoStack.length) return; undoStack.push(current); current = redoStack.pop(); restore(current); save() }
   let saveTimer = 0
   function save() {
     clearTimeout(saveTimer)
@@ -2124,11 +2126,32 @@ export function mount(ctx) {
     }
     if (edit.active || cameraTools.looking) return null
     const id = pickAt({ clientX: x, clientY: y, pointerType: 'mouse' })
-    return id ? piece(id) : { key: toolPanelKey(), canvas: true }
+    return id ? { ...piece(id), anchor: screenRect(id) } : { key: toolPanelKey(), canvas: true }
+  }
+  // Where a piece is on screen (its box's corners, inside the view), so its panel sits beside it.
+  function screenRect(id) {
+    const o = objects.get(id); if (!o) return null
+    const box = new THREE.Box3().setFromObject(o); if (box.isEmpty()) return null
+    const r = canvas.getBoundingClientRect(), v = new THREE.Vector3()
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    for (let i = 0; i < 8; i++) {
+      v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(camera)
+      const sx = r.left + (v.x + 1) / 2 * r.width, sy = r.top + (1 - v.y) / 2 * r.height
+      x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy)
+    }
+    const c = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+    return { left: c(x0, r.left, r.right), right: c(x1, r.left, r.right), top: c(y0, r.top, r.bottom), bottom: c(y1, r.top, r.bottom) }
   }
   const toolPanelKey = () => `3d:tool:${tool}`
   function panelSpec(key) {
     if (key === 'piece') {
+      if (edit.active) return null
+      if (selected.length > 1) return { title: `${selected.length} pieces`, rows: [{ type: 'actions', label: 'Pieces', actions: [
+        { label: 'Duplicate', help: 'Copies beside them (Ctrl/Cmd+D).', run: duplicate },
+        { label: 'Folder', help: 'Put them in a new folder (Ctrl/Cmd+G).', run: groupSelected },
+        { label: 'Cut', help: 'Take them out, ready to paste (Ctrl/Cmd+X).', run: cut },
+        { label: 'Delete', help: 'Remove them (Delete). Undo brings them back.', run: deleteSelected },
+        { label: 'Frame them', help: 'Turn the view to show them (F).', run: frame }] }] }
       const d = selected.length === 1 && descs.find(x => x.id === selected[0])
       return d ? piecePanel(d) : { title: 'Piece', rows: [{ type: 'info', text: 'Click a piece and its options show here. Right-click a piece, or point at it and press Alt+Q, to open this.' }] }
     }
@@ -2139,12 +2162,156 @@ export function mount(ctx) {
       { type: 'info', text: t.hint, keyText: t.key ? t.key.toUpperCase() : 'Space' },
       { type: 'actions', actions: [{ label: tool === t.id ? 'In use' : 'Use it', disabled: tool === t.id, run: () => setTool(t.id) }] }] }
   }
+  // The piece's panel: Colour, Finish (each a little sphere in it), Form, Mirror, Edit shape and
+  // what you can do with it. Pointing at a colour, finish or form shows it on the piece; leaving
+  // (or Esc) puts it back; a click keeps it, as one undo step. Each choice says what it's for.
+  const FINISH_SAY = {
+    cotton: 'no shine, soft: jersey, canvas, fleece.',
+    satin: 'a soft sheen that moves with the light: satin, silk, nylon.',
+    leather: 'a low sheen under a thin top coat: leather, PU.',
+    denim: 'matte, with a fine diagonal twill woven in.',
+    rubber: 'dull and solid: rubber, silicone, foam soles.',
+    metal: 'bright metal in the piece\'s colour: zips, eyelets, buckles.',
+    sheer: 'see-through: mesh, organza, chiffon.',
+  }
+  const FORM_SAY = {
+    inflate: 'Inflate: puffed up from the outline, like a padded panel or a cushion.',
+    extrude: 'Extrude: a flat panel with thickness, like a patch or a leather cut-out.',
+    revolve: 'Revolve: the outline spun round its middle, like a bead, a heel or a button.',
+  }
+  const EDIT_SAY = {
+    points: 'move its corners, edges and faces, like pinning a pattern.',
+    curves: 'reshape the outline you drew, point by point.',
+    sculpt: 'push, pull and smooth the surface with a brush, like padding or moulding.',
+    deform: 'bend, twist, taper or flare the whole piece.',
+    relief: 'paint raised or sunken detail: embossing, quilting, a logo.',
+  }
+  const EDIT_NAMES = { curves: 'Curves', points: 'Points', sculpt: 'Sculpt', deform: 'Deform', relief: 'Relief' }
+  const FORM_LIST = [['inflate', 'Inflate'], ['extrude', 'Extrude'], ['revolve', 'Revolve']]
   function piecePanel(d) {
-    return { title: d.name, rows: [
-      { type: 'actions', label: 'Piece', actions: [
-        { label: 'Frame it', help: 'Turn the view to show this piece (F).', run: frame },
-        { label: 'Duplicate', help: 'A copy beside it (Ctrl/Cmd+D).', run: duplicate },
-        { label: 'Delete', help: 'Remove it (Delete). Undo brings it back.', run: deleteSelected }] }] }
+    const pieceActions = [
+      { label: 'Duplicate', help: 'A copy beside it (Ctrl/Cmd+D).', run: duplicate },
+      { label: 'Folder', help: 'Put it in a new folder, to move, hide and lock pieces together (Ctrl/Cmd+G).', run: groupSelected },
+      { label: 'Cut', help: 'Take it out, ready to paste (Ctrl/Cmd+X, then Ctrl/Cmd+V).', run: cut },
+      { label: 'Delete', help: 'Remove it (Delete). Undo brings it back.', run: deleteSelected },
+      { label: 'Sit on the floor', help: 'Raise or lower it so it rests on the floor.', run: () => sitOnFloor(d) },
+      { label: 'Frame it', help: 'Turn the view to show it (F).', run: frame }]
+    if (d.type === 'light' || d.type === 'camera' || d.type === 'folder') {
+      return { title: d.name, rows: [
+        { type: 'info', text: d.type === 'folder' ? `A folder of ${d.children.length}. Moving, hiding or locking it does the same to everything inside.` : d.type === 'light' ? 'A light: its colour, strength and shadows are in Properties.' : 'A camera: Look through it, frame shots and record in Properties.' },
+        { type: 'actions', label: d.type === 'folder' ? 'Folder' : 'It', actions: pieceActions.filter(a => ['Duplicate', 'Delete', 'Frame it'].includes(a.label)) }] }
+    }
+    const rows = []
+    const colours = [...new Set([...(ctx.recent?.() || []), ...(ctx.swatches?.() || [])])].slice(0, 30)
+    rows.push({ type: 'swatches', label: 'Colour', help: 'Point at a colour to see it on the piece; click to keep it.',
+      options: colours.map(c => ({ value: c, label: c })), value: () => d.material.color,
+      set: c => ctx.pickColor ? ctx.pickColor(c) : setColor(c), preview: c => tint(d.id, c), previewEnd: endPreviewDescs })
+    const thumbs = finishThumbs(d.material.color)
+    rows.push({ type: 'cards', label: 'Finish', help: 'What it\'s made of: how light sits on it. Point at one to try it on the piece.',
+      options: Object.entries(FINISHES).map(([k, f]) => ({ value: k, label: f.name.replace(' hardware', ''), img: thumbs[k] ? `<img src="${thumbs[k]}" alt="">` : '',
+        help: `${f.name}: ${FINISH_SAY[k] || 'a metal for hardware and relief, in its own colour.'}` })),
+      value: () => d.material.finish,
+      set: v => { finishOf(d, v); rebuildOne(d.id); commit() },
+      preview: v => previewDescs([d.id], () => finishOf(d, v)), previewEnd: endPreviewDescs })
+    if (d.drawn) {
+      const twins = () => descs.filter(x => x.id === d.id || (d.pair && x.pair === d.pair && x.drawn)).map(x => x.id)
+      rows.push({ type: 'seg', label: 'Form', help: 'What the outline you drew becomes. Point at one to see it.',
+        options: FORM_LIST.map(([v, l]) => ({ value: v, label: l, help: FORM_SAY[v] })), value: () => d.type,
+        set: v => draw.switchForm(d.id, v), preview: v => previewDescs(twins(), () => draw.switchForm(d.id, v, true)), previewEnd: endPreviewDescs })
+    }
+    if (isLine(d)) {
+      rows.push({ type: 'range', label: 'Width', unit: ' cm', min: 0.1, max: 6, step: 0.1, help: 'How thick the line is, like the cord, tape or piping it stands for.',
+        value: () => Math.round(Math.max(...d.tube.r) * 20) / 10,
+        set: v => { const w = Math.max(...d.tube.r) * 2 || 1, k = Math.max(0.05, v) / w; d.tube.r = d.tube.r.map(r => Math.round(r * k * 1000) / 1000); rebuildOne(d.id, true) },
+        commit: () => commit() })
+      rows.push({ type: 'actions', label: 'Line → form', help: 'Make a solid form from the line, its ends joined.',
+        actions: FORM_LIST.map(([m, l]) => ({ label: l, help: FORM_SAY[m], run: () => draw.linesToForm(selected.filter(id => isLine(descs.find(x => x.id === id) || {})), m) })) })
+    }
+    const mir = () => (d.mirror === true ? { x: true } : d.mirror || {})
+    rows.push({ type: 'actions', label: 'Mirror', help: 'A live mirror image across that plane: shape one side, see both.',
+      actions: ['x', 'y', 'z'].map(a => ({ label: a.toUpperCase(), cls: `xaxis ${a}`, pressed: !!mir()[a], help: `Mirror ${SYM_TITLES[a]}.`, run: () => toggleMirror(d, a) })) })
+    if (d.type !== 'ink') {
+      rows.push({ type: 'actions', label: 'Edit shape', help: 'Opens Edit mode on that tab. Esc or ✓ Done comes back.',
+        actions: tabsFor(d.type).map(t => ({ label: EDIT_NAMES[t], id: `xedit-${t}`, help: `${EDIT_NAMES[t]}: ${EDIT_SAY[t]}`, run: () => edit.enter(d.id, t) })) })
+    }
+    rows.push({ type: 'actions', label: 'Piece', actions: pieceActions })
+    return { title: d.name, wide: true, rows }
+  }
+  function finishOf(d, v) { d.material.finish = v; if (METALS[v]) d.material.color = METALS[v].color }
+  function toggleMirror(d, a) {
+    const was = d.mirror === true ? { x: true } : d.mirror || {}, on = { x: !!was.x, y: !!was.y, z: !!was.z }
+    on[a] = !on[a]
+    if (!on.x && !on.y && !on.z) d.mirror = false
+    else {
+      d.mirror = { at: was.at && d.mirror !== true ? was.at : defaultMirrorAt(d) }
+      if (was.frame) d.mirror.frame = was.frame
+      for (const k of ['x', 'y', 'z']) if (on[k]) d.mirror[k] = true
+    }
+    rebuildOne(d.id); commit()
+  }
+  // Rests it on the floor (the lowest point of the piece at height 0).
+  function sitOnFloor(d) {
+    const o = objects.get(d.id); if (!o) return
+    o.updateMatrixWorld(true)
+    const box = new THREE.Box3().setFromObject(o); if (box.isEmpty()) return
+    o.position.y -= box.min.y
+    d.position = o.position.toArray().map(round1)
+    commit(); ctx.say(`${d.name} sits on the floor.`)
+  }
+
+  // Previews: the descriptions are kept and put back as they were, or the colour of the meshes is.
+  function previewDescs(ids, change) {
+    endPreviewDescs()
+    const ds = ids.map(id => descs.find(x => x.id === id)).filter(Boolean)
+    previewing = { snaps: ds.map(d => [d, JSON.stringify(d)]) }
+    change()
+    for (const d of ds) rebuildOne(d.id, true)
+  }
+  function endPreviewDescs() {
+    const pv = previewing; previewing = null
+    if (!pv) return
+    for (const [d, json] of pv.snaps || []) { for (const k of Object.keys(d)) delete d[k]; Object.assign(d, JSON.parse(json)); rebuildOne(d.id, true) }
+    for (const [m, c] of pv.tinted || []) m.color.copy(c)
+    invalidate()
+  }
+  function tint(id, css) {
+    endPreviewDescs()
+    const was = new Map(), col = new THREE.Color(css)
+    const each = o => o?.traverse(c => { if (c.isMesh && !c.userData.helper) for (const m of [].concat(c.material)) if (m?.color && !was.has(m)) { was.set(m, m.color.clone()); m.color.copy(col) } })
+    each(objects.get(id)); for (const c of mirrors.get(id)?.copies || []) each(c)
+    previewing = { tinted: [...was] }
+    invalidate()
+  }
+
+  // A little sphere in each finish, in the piece's colour (metals in theirs), drawn once per colour
+  // by a small renderer of its own. Without a second WebGL context the cards show words only.
+  const thumbCache = new Map()
+  let thumbKit = null
+  function finishThumbs(color) {
+    const out = {}
+    try {
+      if (!thumbKit) {
+        const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })
+        r.setPixelRatio(1); r.setSize(96, 96); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.9
+        const s = new THREE.Scene(), pm = new THREE.PMREMGenerator(r)
+        s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose()
+        const key = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(-2, 3, 4); s.add(key)
+        const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 20); cam.position.set(0, 0, 4.1)
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32)); s.add(ball)
+        thumbKit = { r, s, cam, ball }
+      }
+      for (const k of Object.keys(FINISHES)) {
+        const c = METALS[k]?.color || color, id = `${k}|${c}`
+        if (!thumbCache.has(id)) {
+          thumbKit.ball.material?.dispose?.()
+          thumbKit.ball.material = makeMaterial({ color: c, finish: k })
+          thumbKit.r.render(thumbKit.s, thumbKit.cam)
+          thumbCache.set(id, thumbKit.r.domElement.toDataURL())
+        }
+        out[k] = thumbCache.get(id)
+      }
+    } catch (_) { /* (words only) */ }
+    return out
   }
 
   // For automated checks.
@@ -2152,7 +2319,7 @@ export function mount(ctx) {
     addFromDrawing, addLight, draw: () => draw, tool: () => tool, THREE, addLoft, undo, redo, frame, toGlb, renderer, scene, camera: () => camera, gizmo,
     edit: () => edit, cameraTools: () => cameraTools, highlight: () => highlight, pieceAt, lineAt, controls,
     mirrorCentres: id => { updateMirrors(); return (mirrors.get(id)?.copies || []).map(c => { c.updateMatrixWorld(true); return new THREE.Box3().setFromObject(c).getCenter(new THREE.Vector3()).toArray().map(round1) }) },
-    symPlanesShown: () => { refreshSymPlanes(); return ['x', 'y', 'z'].filter(a => planeParts[a].holder.visible) }, piecesIn, cut, paste, copySelection, clip: () => clip, peeking: () => !!peeking, addCamera, addModel, exportFile, importFile, relief, groupSelected, rebuildAll, commit, isolate: id => isolate(descs.find(d => d.id === id)), moveToFolder }
+    symPlanesShown: () => { refreshSymPlanes(); return ['x', 'y', 'z'].filter(a => planeParts[a].holder.visible) }, piecesIn, cut, paste, copySelection, clip: () => clip, peeking: () => !!peeking, addCamera, addModel, exportFile, importFile, relief, groupSelected, rebuildAll, commit, history: () => ({ undo: undoStack.length, redo: redoStack.length }), isolate: id => isolate(descs.find(d => d.id === id)), moveToFolder }
 
   return { show, hide, resize, renderTools, renderOptions, keydown, keyup, setColor, pasteImage, toPngBlob, toSvg, toGlb, hasContent, placeFrame,
     cleanse, bringBackCleansed, hasCleansed, get cleansing() { return cleansing }, undo, redo, panelTarget, panelSpec, toolPanelKey,

@@ -657,7 +657,8 @@ export function createDrawTool(api) {
     return { o, u: U, v: V, n: N, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(N, c) }
   }
 
-  function switchForm(id, mode) {
+  // quiet: change the descriptions only (the piece panel's preview rebuilds and puts them back).
+  function switchForm(id, mode, quiet = false) {
     const all = api.descs(), d = all.find(x => x.id === id); if (!d?.drawn || d.type === mode) return
     const twin = d.pair && all.find(x => x.pair === d.pair && x !== d && x.drawn)   // its mirrored copy changes with it
     for (const x of [d, twin].filter(Boolean)) {
@@ -666,8 +667,9 @@ export function createDrawTool(api) {
       if (x.shape) delete x.shape.sculpt
       placeDrawnForm(x)
       x.name = api.rename(x.name, { inflate: 'Inflate', extrude: 'Extrude', revolve: 'Revolve' }[mode])
-      api.rebuildOne(x.id)
+      if (!quiet) api.rebuildOne(x.id)
     }
+    if (quiet) return
     api.commit()
     if (chip?.id === id) openChip(chip.list, null, chip.lines)
   }

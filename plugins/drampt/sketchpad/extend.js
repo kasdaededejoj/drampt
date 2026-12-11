@@ -114,8 +114,10 @@ export function createExtend({ resolve, build, say = () => {}, keyLabel = () => 
       above: () => r.top - GAP - h >= GAP && [r.left, r.top - GAP - h],
     }
     const order = r.bottom < H * 0.2 ? ['below', 'right', 'left', 'above'] : r.top > H * 0.8 ? ['above', 'right', 'left', 'below'] : ['right', 'left', 'below', 'above']
-    const [x, y] = order.map(k => spots[k]()).find(Boolean) || [r.right + GAP, GAP]
-    moveTo(p, x, y)
+    const fit = order.map(k => spots[k]()).find(Boolean)
+    if (fit) { moveTo(p, ...fit); return }
+    // Nothing fits beside it (a piece that fills the view): the side with more room, from the top.
+    moveTo(p, r.left > W - r.right ? GAP : W - w - GAP, GAP)
   }
   function moveTo(p, x, y) {
     const w = p.el.offsetWidth, h = p.el.offsetHeight
@@ -227,7 +229,7 @@ export function createExtend({ resolve, build, say = () => {}, keyLabel = () => 
       const input = el.querySelector('input'), val = el.querySelector('.xval')
       const show = v => { val.textContent = `${v}${cur.row.unit ?? ''}` }
       input.addEventListener('input', () => { const v = Number(input.value); cur.row.set(v); show(cur.row.value()) })
-      input.addEventListener('change', () => refresh())
+      input.addEventListener('change', () => { cur.row.commit?.(Number(input.value)); refresh() })
       update = r => {
         cur.row = r
         if (document.activeElement !== input || !input.matches(':active')) input.value = r.value()
@@ -245,6 +247,7 @@ export function createExtend({ resolve, build, say = () => {}, keyLabel = () => 
         const b = document.createElement('button')
         b.type = 'button'; b.className = 'text'; b.textContent = a.label
         if (a.id) b.id = a.id
+        if (a.cls) b.className += ` ${a.cls}`
         if (a.title) b.title = a.title
         b.addEventListener('pointerenter', () => help(a.help))
         b.addEventListener('click', () => { const i = buttons.indexOf(b); cur.row.actions[i].run(); refresh() })

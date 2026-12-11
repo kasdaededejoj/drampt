@@ -3435,6 +3435,7 @@ function joinedPointsOf(items) {
 const studio3dContext = () => ({
   $, say,
   openPanelAt: (x, y, via) => extend?.openAt(x, y, via),
+  swatches: () => SWATCHES, recent: () => state.recent, pickColor: c => setColor(c),
   panelsChanged: () => extend?.refresh(),
   getColor: () => state.color,
   fingersDraw: () => !fingersNavigate(),

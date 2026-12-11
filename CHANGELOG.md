@@ -5,6 +5,13 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-11
 
 ### Added
+- [Claude] drampt 1.1.11, batch 2 of 9: **the 3D piece panel**. Right-click a piece (or its Outliner row), or point at it and press Alt+Q.
+  - **Colour:** your recent colours and the swatches. Point at one and the piece turns that colour; leave and it goes back; click to keep it.
+  - **Finish:** each finish as a little lit sphere in the piece's colour (metals in theirs), with a line on what it's for ("Satin: a soft sheen that moves with the light: satin, silk, nylon"). Point at one and the piece wears it; leave, or press Esc, and it goes back; a click keeps it, as one undo step.
+  - **Form** (for a drawn form): Inflate, Extrude, Revolve, each explained and previewed on the piece the same way.
+  - **Mirror** X · Y · Z; **Edit shape** straight to Points or Curves, Sculpt, Deform or Relief, each with what it's for; **Duplicate, Folder, Cut, Delete, Sit on the floor** (new: rests it on the floor) and **Frame it**. Lines also get Width and Line → form.
+  - The panel sits beside the piece on screen, not over it, so you can see what you're trying.
+  - `tools/e2e/extend.js` now 57 checks: hover previews, putting back on leave and on Esc, one undo per kept change, colour, Mirror, Sit on the floor, Duplicate, Delete, Edit shape, the drawn form's Form. 3D studio 28, 3D select 21, Draw in 3D 47, symmetry 23, Ink 33, shape 35 still pass.
 - [Claude] drampt 1.1.11, batch 1 of 9: **Alt+Q panels** (`sketchpad/extend.js`, new). Point at something and press **Alt+Q** for its deeper options, each with a plain line on what it does and its key.
   - **Other ways to open one:** right-click a button, a menu row or an Outliner row, or right-click a 3D piece without dragging (a right-drag still turns the view). On iPad, long-press a button. On the 2D canvas, right-click and hold is still the brush wheel, and Alt+Q there opens the current tool's panel.
   - **Where it goes:** beside what you pointed at, never over it, inside the window. Under the top bars, and as a sheet across the bottom on a phone.
