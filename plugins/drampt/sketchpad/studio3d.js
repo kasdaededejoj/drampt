@@ -1994,6 +1994,24 @@ export function mount(ctx) {
     return false
   }
 
+  // The key map's jobs for the tool in hand (app.js adds the left-hand keys).
+  function keyJobs() {
+    const blender = settings.keymap === 'blender', jobs = {}
+    if (edit.active) {
+      const tab = edit.tab
+      Object.assign(jobs, { Tab: 'Done', KeyF: 'Frame' })
+      if (tab === 'points') Object.assign(jobs, { Digit1: 'Points', Digit2: 'Edges', Digit3: 'Faces', KeyE: 'Extrude', KeyX: 'Delete' })
+      if (tab === 'sculpt') Object.assign(jobs, { KeyG: 'Grab', KeyS: 'Smooth', KeyX: 'Draw' })
+      const short = tab === 'relief' ? { 'smooth-down': 'Depth −', 'smooth-up': 'Depth +' } : tab === 'sculpt' ? { 'smooth-down': 'Strength −', 'smooth-up': 'Strength +' } : null
+      return { title: `Edit mode · ${tab[0].toUpperCase()}${tab.slice(1)}`, jobs, blender: true, short, lh: tab === 'sculpt' || tab === 'relief' }
+    }
+    for (const t of TOOLS) if (t.key) jobs[t.key === '`' ? 'Backquote' : `Key${t.key.toUpperCase()}`] = t.name
+    Object.assign(jobs, { KeyF: 'Frame', KeyX: blender ? 'Delete' : jobs.KeyX, KeyH: 'Hide' })
+    if (blender) Object.assign(jobs, { KeyG: 'Move', KeyR: 'Rotate', KeyS: 'Scale', KeyW: undefined, KeyE: undefined })
+    const t = TOOLS.find(x => x.id === tool)
+    return { title: `3D · ${t.name}`, jobs, blender, short: tool === 'draw' ? null : { 'draw-kind': 'Ink ⇄ Forms (Draw)' } }
+  }
+
   // ---- keyboard (app.js passes keys here while 3D is on)
   function keydown(ev) {
     endPeek()
@@ -2173,7 +2191,7 @@ export function mount(ctx) {
       const d = selected.length === 1 && descs.find(x => x.id === selected[0])
       return d ? piecePanel(d) : { title: 'Piece', rows: [{ type: 'info', text: 'Click a piece and its options show here. Right-click a piece, or point at it and press Alt+Q, to open this.' }] }
     }
-    if (key === '3d:tool:draw') return { title: 'Draw', wide: true, rows: draw.panelRows({ sectionThumbs: () => sectionThumbs(ctx.getColor()) }) }
+    if (key === '3d:tool:draw') return { title: 'Draw', wide: true, rows: [...draw.panelRows({ sectionThumbs: () => sectionThumbs(ctx.getColor()) }), ...(ctx.keysRow ? [ctx.keysRow()] : [])] }
     const m = key.match(/^3d:tool:(\w+)$/)
     const t = m && TOOLS.find(x => x.id === m[1])
     if (!t) return null
@@ -2367,7 +2385,7 @@ export function mount(ctx) {
     symPlanesShown: () => { refreshSymPlanes(); return ['x', 'y', 'z'].filter(a => planeParts[a].holder.visible) }, piecesIn, cut, paste, copySelection, clip: () => clip, peeking: () => !!peeking, addCamera, addModel, exportFile, importFile, relief, groupSelected, rebuildAll, commit, history: () => ({ undo: undoStack.length, redo: redoStack.length }), isolate: id => isolate(descs.find(d => d.id === id)), moveToFolder }
 
   return { show, hide, resize, renderTools, renderOptions, keydown, keyup, setColor, pasteImage, toPngBlob, toSvg, toGlb, hasContent, placeFrame,
-    cleanse, bringBackCleansed, hasCleansed, get cleansing() { return cleansing }, undo, redo, panelTarget, panelSpec, toolPanelKey, adjust,
+    cleanse, bringBackCleansed, hasCleansed, get cleansing() { return cleansing }, undo, redo, panelTarget, panelSpec, toolPanelKey, adjust, keyJobs,
     exportFile, importPicker, copySelection, paste, pasteCancel, selectAll,
     history: () => ({ undo: undoStack.length, redo: redoStack.length }) }
 }

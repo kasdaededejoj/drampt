@@ -3490,6 +3490,7 @@ function joinedPointsOf(items) {
 const studio3dContext = () => ({
   $, say,
   openPanelAt: (x, y, via) => extend?.openAt(x, y, via),
+  keysRow: () => keysRow(),
   arrows, arrowAxis, arrowsNews, sampleWave,
   swatches: () => SWATCHES, recent: () => state.recent, pickColor: c => setColor(c),
   panelsChanged: () => extend?.refresh(),
@@ -3654,6 +3655,7 @@ layout = setupLayout({
     ] : []),
     { head: 'View' },
     { id: 'more-focus', label: `Focus: hide the tools (${is3d ? 'Shift+Tab' : 'Tab'})`, fn: () => layout.toggleFocus() },
+    { id: 'more-keys', label: 'Key map (hold Alt+Q over the canvas)', fn: () => extend.showKeyMap(true) },
     ...(layout?.phone ? [] : [{ id: 'more-full', label: 'Full layout (Photoshop style)', fn: () => layout.apply('full') }]),
   ],
   undo: () => is3d ? studio?.undo?.() : undo(),
@@ -3720,6 +3722,12 @@ const BRUSH_SAY = {
   spray: 'a soft, speckled spray.',
   echobrush: 'each stroke repeats behind itself, fading.',
 }
+// Every panel with keys ends with this: the key map, and putting the keys back.
+function keysRow() {
+  return { type: 'actions', label: 'Keys', help: 'Click a key cap above, then press a new key, to change it. Hold Alt+Q over the canvas to see them all.',
+    actions: [{ label: 'Key map', help: 'Every key for the tool in hand, on a picture of the keyboard.', run: () => extend.showKeyMap(true) },
+      { label: 'Reset keys', help: 'Put every key back as it came.', disabled: !extend.keys.changed.length, run: () => { extend.keys.reset(); renderOptions(); say('Keys put back as they came.') } }] }
+}
 function brushPanel() {
   const name = state.brush.preset, ps = state.presets[name], base = baseOf(name), def = PRESETS[name]
   const keep = () => { saveBrushes(); renderOptions(); refreshRing() }
@@ -3768,12 +3776,46 @@ function brushPanel() {
   const on = fx.activeFx(ps.fx)
   rows.push({ type: 'actions', label: 'Effects', help: on.length ? `This brush draws with ${[...new Set(on.map(e => fx.EFFECTS[e.type].label))].join(', ')}. Shift + [ and ] change the first one.` : 'Glow, shadow, outline, echo or grain on every stroke.',
     actions: [{ label: on.length ? 'Change effects…' : 'Add effects…', help: 'Opens the Effects panel for this brush.', run: () => openFx('brush') }] })
+  rows.push(keysRow())
   rows.push({ type: 'actions', label: 'This brush', actions: [
     { label: 'Save brush…', help: 'Keep these settings and effects under a name of your own (in the options bar).', run: () => { savingBrush = true; renderOptions(); setTimeout(() => $('opt-brush-name')?.focus(), 0) } },
     { label: '↺ Reset', help: `Put ${def.name} back to how ${def.mine ? 'you saved it' : 'it ships'}.`, run: () => { resetBrush(name); fxPanel?.render(); keep(); say(`${def.name} reset.`) } }] })
   return { title: `Brush · ${def.name}`, wide: true, rows }
 }
-extend = createExtend({ resolve: panelTarget, build: panelSpec, say, safeTop: () => (layout?.lite ? 8 : $('stageWrap').getBoundingClientRect().top) })
+// The key map's jobs for the tool in hand, and the keys drampt already uses (a key changed in a
+// panel can't take one of those).
+const LH_SHORT = { 'size-down': 'Smaller', 'size-up': 'Bigger', 'smooth-down': 'Smoothing −', 'smooth-up': 'Smoothing +', pressure: 'Pressure on/off', 'draw-kind': 'Ink ⇄ Forms' }
+function keyJobs() {
+  const k = extend.keys, jobs = {}, mine = []
+  let title, more
+  if (is3d) {
+    const j = studio.keyJobs(); Object.assign(jobs, j.jobs); title = j.title
+    const short = { ...LH_SHORT, ...(j.short || {}) }
+    for (const a of Object.keys(j.lh === false ? {} : short)) { if (a === 'draw-kind' && j.blender) continue; const c = k.binding(a); if (!c.includes('+')) { jobs[c] = short[a]; if (k.changed.includes(a)) mine.push(c) } }
+    more = [[`${k.label('sym-x')} ${k.label('sym-y')} ${k.label('sym-z')}`, 'Symmetry X Y Z (Draw, Sculpt, Relief; a piece\'s mirror)'], ['Alt Q', 'Panels (hold: this map)'], ['Shift C', 'Cleanse'], ['Space', 'Pan (hold)'], ['F', 'Frame'], ['Tab', 'Edit shape']]
+  } else {
+    const t = TOOL_LIST.find(x => x.id === state.tool)
+    title = `2D · ${t.name}`
+    for (const x of TOOL_LIST) jobs[`Key${x.key.toUpperCase()}`] = x.name
+    Object.assign(jobs, { KeyQ: 'Brush wheel (hold)', KeyT: 'Free Transform', KeyX: 'Black ⇄ white', KeyD: 'Black', KeyZ: 'Zoom (hold Z)', KeyE: 'Eraser' })
+    for (const a of Object.keys(LH_SHORT)) { if (a === 'draw-kind') continue; const c = k.binding(a); if (!c.includes('+')) { jobs[c] = LH_SHORT[a]; if (k.changed.includes(a)) mine.push(c) } }
+    more = [['⇧1…0', 'Opacity 10…100 %'], [k.label('sym-x'), 'Symmetry on/off'], [k.label('sym-y'), 'Next symmetry'], ['Alt Q', 'Panels (hold: this map)'],
+      ['[ ]', 'Size'], ['Shift T', 'The Turn'], ['Shift C', 'Cleanse'], ['Space', 'Pan (hold)'], ['Alt + right-drag', 'Arrows: → width, ↑ Smoothing, ↗ opacity']]
+  }
+  return { title, jobs, more, mine }
+}
+const KEYS_TAKEN = {
+  KeyQ: 'the brush wheel (Q)', KeyW: '3D Move (W)', KeyE: 'the Eraser (3D: Rotate)', KeyR: '3D Scale (R)', KeyT: 'Free Transform (T)', KeyA: 'Direct Selection (A)',
+  KeyS: 'the Scope (S)', KeyD: 'black (3D: Draw)', KeyF: '3D Frame (F)', KeyZ: 'Zoom (Z)', KeyX: 'black and white (X)', KeyV: 'Move (3D: Select)', KeyB: 'the Brush (B)',
+  KeyN: 'Touchpad mode (N)', KeyI: 'the Eyedropper (I)', KeyH: 'the Hand (3D: Hide)', KeyP: 'the Pen (P)', KeyO: '3D Orbit (O)', Backquote: '3D Walk (`)',
+  Space: 'Pan (Space)', Tab: 'Edit mode and Focus (Tab)', Enter: 'Finish (Enter)', Escape: 'Esc', Delete: 'Delete', Backspace: 'Delete', BracketLeft: 'size ([)', BracketRight: 'size (])',
+  Digit0: '3D: look through the camera (0)', ArrowLeft: 'nudge', ArrowRight: 'nudge', ArrowUp: 'nudge', ArrowDown: 'nudge',
+  'Shift+KeyA': '3D Add (Shift+A)', 'Shift+KeyT': 'The Turn (Shift+T)', 'Shift+KeyC': 'Cleanse (Shift+C)', 'Shift+KeyX': 'clear the scope (Shift+X)', 'Shift+Tab': '3D Focus (Shift+Tab)',
+  'Shift+BracketLeft': 'an effect\'s amount', 'Shift+BracketRight': 'an effect\'s amount', 'Alt+KeyQ': 'the panels (Alt+Q)', 'Alt+KeyH': '3D: show everything (Alt+H)',
+  'Alt+KeyF': 'a browser menu (Alt+F)', 'Alt+KeyE': 'a browser menu (Alt+E)', 'Alt+KeyD': 'the address bar (Alt+D)',
+}
+extend = createExtend({ resolve: panelTarget, build: panelSpec, say, safeTop: () => (layout?.lite ? 8 : $('stageWrap').getBoundingClientRect().top),
+  keyJobs, keyTaken: combo => KEYS_TAKEN[combo] || (/^(Shift\+)?F\d+$/.test(combo) ? 'a browser key' : null) })
 
 // ---- start ------------------------------------------------------------------------------------------
 function start() {

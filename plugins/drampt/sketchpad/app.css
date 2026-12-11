@@ -573,3 +573,25 @@ body.touch .xswitch[aria-checked="true"] span { left: 18px; }
 #penArrows .pl.lit { background: var(--accent); }
 #penArrows .psample { position: absolute; left: 20px; top: 34px; width: 150px; height: 56px; object-fit: contain; background: rgba(255, 255, 255, .94);
   border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+.xkeys kbd[data-action] { cursor: pointer; }
+.xkeys kbd[data-action]:hover { border-color: var(--accent); }
+.xkeys kbd.listening { color: #fff; background: var(--accent); border-color: var(--accent); min-width: 26px; }
+.xkeys kbd.refused { animation: xrefuse .35s; }
+@keyframes xrefuse { 0%, 100% { transform: none; } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+/* the key map (hold Alt+Q over the canvas) */
+#keyMap { position: fixed; z-index: 57; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 14px 18px 16px; border-radius: 12px;
+  background: rgba(28, 28, 28, .96); border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(0,0,0,.6); max-width: calc(100vw - 24px); }
+#keyMap .kmhead { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; margin-bottom: 12px; }
+#keyMap .kmhead b { font-size: 14px; }
+#keyMap .kmhead span { color: var(--dim); font-size: 11px; }
+#keyMap .kmrow { display: flex; gap: 6px; margin-bottom: 6px; }
+#keyMap .kmcap { width: 76px; height: 58px; padding: 5px 6px; border-radius: 7px; background: #383838; border: 1px solid #4a4a4a; border-bottom-width: 3px; display: flex; flex-direction: column; gap: 3px; }
+#keyMap .kmcap b { font-size: 13px; }
+#keyMap .kmcap span { font-size: 10px; line-height: 1.2; color: #cfcfcf; }
+#keyMap .kmcap.idle { opacity: .35; }
+#keyMap .kmcap.mine { border-color: var(--accent); }
+#keyMap .kmmore { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; color: #cfcfcf; font-size: 11px; max-width: 560px; }
+#keyMap .kmmore kbd { font: 10px/1 var(--font); padding: 3px 5px 2px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--well); color: var(--text); }
+#keyMap .kmfoot { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--dim); font-size: 11px; }
+body.phone #keyMap .kmcap { width: 48px; height: 50px; }
+#keyMap .kmmore .mine kbd { border-color: var(--accent); }

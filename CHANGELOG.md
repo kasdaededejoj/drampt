@@ -5,6 +5,12 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 ## 2026-12-11
 
 ### Added
+- [Claude] drampt 1.1.11, batch 7 of 9: **changing keys, the key map, Reset keys**.
+  - **Change a key:** in a panel, click a row's key cap, then press the new key. drampt keeps it in this browser.
+  - A key drampt already uses is refused, and the status line names its job ("Q is already the brush wheel"). So is another left-hand key ("3 is already Less Smoothing"). Esc keeps the old one. Shift + 1…0 (opacity) stays as in Photoshop.
+  - **The key map:** hold Alt+Q over the empty canvas to see the left side of the keyboard, each key showing its job for the tool in hand (2D, 3D, Edit mode's tabs). Let go and it closes; a quick tap still opens the tool's panel. Keys you changed are outlined.
+  - **Key map** and **Reset keys** are also at the end of the Brush and Draw panels, and in the ⋯ menu.
+  - `extend.js` now 110 checks: listening, refusals naming the job, a new key working, still there after a reload, the map while held, Reset keys. Lite 30, tablet and phone 56, shape 35 still pass.
 - [Claude] drampt 1.1.11, batch 6 of 9: **pen arrows**. Adam: "when I press Alt + right-click, arrows should appear; hover to the right adjusts width; hover up is smoothing".
   - **Alt + right-click** (or Alt + the Wacom side button while hovering) shows arrows round the pen tip at once, each named with its value.
   - **→ ←** width: the brush's size (the Fineliner's nib, Topstitch's weight), the 3D line or tube, the Sculpt or Relief brush.

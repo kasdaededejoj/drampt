@@ -126,9 +126,11 @@ export function arrowsNews(tool, say) {
   say('New: → ← width, ↑ ↓ ' + (tool === 'edit' ? 'Strength or Depth' : 'Smoothing') + (tool === '2d' ? ', ↗ ↙ opacity.' : '.') + ' (Width used to be up and down.)')
 }
 
-export function createExtend({ resolve, build, say = () => {}, keyLabel = null, keyMap = null, onOpen = () => {}, safeTop = () => GAP }) {
+export function createExtend({ resolve, build, say = () => {}, keyLabel = null, keyMap = null, onOpen = () => {}, safeTop = () => GAP,
+  keyJobs = null, keyTaken = () => null }) {
   const keys = createKeys()
   keyLabel ??= keys.label
+  keyMap ??= keyJobs ? on => (on ? showMap(false) : hideMap()) : null
   const panels = new Map()          // key -> { key, el, body, pinned, anchor, spec, sig, ctl, preview }
   let saved = load()                // pinned panels: key -> { x, y }
   let pointer = { x: innerWidth / 2, y: innerHeight / 2, el: null }
@@ -286,11 +288,72 @@ export function createExtend({ resolve, build, say = () => {}, keyLabel = null, 
     for (const [key, at] of Object.entries(saved)) if (!panels.has(key)) open(key, null, { pinned: true, at, via: 'pin' })
   }
 
+  // A row's keys as key caps; a click on one, then a key, changes it (Shift + 1…0 stays).
   function keysHtml(row) {
-    const caps = (row.keys || []).map(id => keyLabel(id)).filter(Boolean)
-    if (row.keyText) caps.push(row.keyText)
-    return caps.length ? `<span class="xkeys">${caps.map(k => `<kbd>${esc(k)}</kbd>`).join('')}</span>` : ''
+    const caps = (row.keys || []).map(id => [id, keyLabel(id)]).filter(([, l]) => l)
+      .map(([id, l]) => `<kbd data-action="${id}" title="${esc(KEY_NAMES[id] || '')}: click, then press a new key">${esc(l)}</kbd>`)
+    if (row.keyText) caps.push(`<kbd>${esc(row.keyText)}</kbd>`)
+    return caps.length ? `<span class="xkeys">${caps.join('')}</span>` : ''
   }
+  let rebind = null
+  function startRebind(action, chip) {
+    if (action === 'opacity') { say('Shift + 1…0 stays as it is, as in Photoshop.'); return }
+    stopRebind(false)
+    rebind = { action, chip }
+    chip.classList.add('listening'); chip.textContent = '…'
+    say(`Press the new key for "${KEY_NAMES[action]}". Esc keeps ${keys.label(action)}.`)
+  }
+  function stopRebind(redraw = true) {
+    if (!rebind) return
+    rebind = null
+    if (redraw) for (const p of panels.values()) { p.sig = ''; render(p) }
+  }
+  function rebindKey(ev) {
+    if (/^(Alt|Shift|Control|Meta|OS)/.test(ev.key)) return            // (a modifier alone: wait for the key)
+    ev.preventDefault(); ev.stopImmediatePropagation()
+    if (ev.key === 'Escape') { say('Kept as it was.'); stopRebind(); return }
+    const combo = comboOf(ev)
+    if (!combo) { say('Ctrl and Cmd keys stay the browser\'s. Pick another, or Esc.'); return }
+    if (combo === keys.binding(rebind.action)) { stopRebind(); return }
+    const other = Object.keys(KEY_DEFAULTS).find(a => a !== rebind.action && keys.binding(a) === combo)
+    const taken = other ? KEY_NAMES[other] : /^Shift\+Digit\d$/.test(combo) ? 'Opacity (Shift + 1…0)' : keyTaken(combo)
+    if (taken) {
+      say(`${comboLabel(combo)} is already ${taken}. Pick another, or Esc.`)
+      rebind.chip.classList.remove('refused'); void rebind.chip.offsetWidth; rebind.chip.classList.add('refused')
+      return
+    }
+    const action = rebind.action
+    keys.set(action, combo)
+    say(`${KEY_NAMES[action]}: ${comboLabel(combo)}. Kept in this browser; Reset keys (in the key map) puts them all back.`)
+    stopRebind()
+  }
+
+  // ---- the key map: hold Alt+Q over the empty canvas (or Key map in a panel, which stays until
+  // Esc or a click): the left of the keyboard, each key's job for the tool in hand.
+  const MAP_ROWS = [['Backquote', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'], ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT'],
+    ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG'], ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB']]
+  let mapEl = null, mapSticky = false
+  function showMap(sticky) {
+    hideMap()
+    const spec = keyJobs()
+    mapSticky = sticky
+    mapEl = document.createElement('div'); mapEl.id = 'keyMap'; mapEl.setAttribute('role', 'dialog'); mapEl.setAttribute('aria-label', 'Key map')
+    mapEl.innerHTML = `<div class="kmhead"><b>${esc(spec.title)}</b><span>${sticky ? 'Esc or a click outside closes it' : 'Let go of Alt+Q to close it'}</span></div>` +
+      MAP_ROWS.map((row, i) => `<div class="kmrow" style="margin-left:${i * 22}px">${row.map(code => {
+        const job = spec.jobs[code]
+        return `<div class="kmcap${job ? '' : ' idle'}${spec.mine?.includes(code) ? ' mine' : ''}" data-code="${code}"><b>${esc(comboLabel(code))}</b><span>${esc(job || '')}</span></div>`
+      }).join('')}</div>`).join('') +
+      `<div class="kmmore">${[...(spec.mine || []).filter(c => !MAP_ROWS.flat().includes(c) && spec.jobs[c]).map(c => [comboLabel(c), spec.jobs[c], 'mine']), ...(spec.more || [])]
+        .map(([k, t, m]) => `<span${m ? ' class="mine"' : ''}><kbd>${esc(k)}</kbd> ${esc(t)}</span>`).join('')}</div>` +
+      (sticky ? `<div class="kmfoot"><span>Change a key: click its key cap in a panel (Alt+Q), then press the new key.</span><button type="button" class="text" id="keysReset"${keys.changed.length ? '' : ' disabled'}>Reset keys</button></div>` : '')
+    document.body.appendChild(mapEl)
+    mapEl.querySelector('#keysReset')?.addEventListener('click', () => {
+      keys.reset(); say('Keys put back as they came.')
+      for (const p of panels.values()) { p.sig = ''; render(p) }
+      showMap(true)
+    })
+  }
+  function hideMap() { mapEl?.remove(); mapEl = null }
   function rowFor(p, row) {
     const el = document.createElement('div')
     el.className = `xrow x-${row.type}`
@@ -374,6 +437,7 @@ export function createExtend({ resolve, build, say = () => {}, keyLabel = null, 
       }
     }
     update(row)
+    for (const k of el.querySelectorAll('kbd[data-action]')) k.addEventListener('click', ev => { ev.stopPropagation(); startRebind(k.dataset.action, k) })
     return { el, update }
   }
 
@@ -394,6 +458,8 @@ export function createExtend({ resolve, build, say = () => {}, keyLabel = null, 
   addEventListener('pointerdown', ev => {
     pointer = { x: ev.clientX, y: ev.clientY }
     if (!ev.target.closest?.('.xpanel')) { const p = unpinned(); if (p) close(p.key) }
+    if (mapEl && mapSticky && !ev.target.closest?.('#keyMap')) hideMap()
+    if (rebind && !ev.target.closest?.('kbd[data-action]')) { say('Kept as it was.'); stopRebind() }
     pressStart(ev)
   }, true)
 
@@ -403,6 +469,8 @@ export function createExtend({ resolve, build, say = () => {}, keyLabel = null, 
   }
   const isAltQ = ev => ev.code === 'KeyQ' && ev.altKey && !ev.ctrlKey && !ev.metaKey
   addEventListener('keydown', ev => {
+    if (rebind) { rebindKey(ev); return }
+    if (mapEl && mapSticky && ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); hideMap(); return }
     if (isAltQ(ev)) {
       if (typingText()) return
       ev.preventDefault(); ev.stopImmediatePropagation()
@@ -476,7 +544,7 @@ export function createExtend({ resolve, build, say = () => {}, keyLabel = null, 
   }
 
   return {
-    keys, readout,
+    keys, readout, showKeyMap: sticky => showMap(sticky), hideKeyMap: hideMap, get keyMapShown() { return !!mapEl },
     open: (key, anchor, opts) => open(key, anchor, opts),
     // A canvas asks for the panel at a point (3D: a right-click on a piece, a long-press).
     openAt(x, y, via = 'right') { const t = targetAt(x, y, via); if (t && !t.inPanel) return openTarget(t, via); return null },
