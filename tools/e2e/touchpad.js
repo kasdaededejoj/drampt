@@ -1,5 +1,5 @@
 // 0.12.0 Touchpad mode: Ctrl/Cmd+B (or N); the current brush draws with no button held; Enter or
-// a click freezes and resumes; one stroke per run; the settle start and the trimmed dash; pans
+// a click switches drawing and erasing; ↶ ↷ buttons; one stroke per run; the settle start and the trimmed dash; pans
 // split strokes; Steady; erasing; typing; Lite stepping back. Pressure feel and remembered
 // brushes are here too (they're about the pen and the hand as well).
 // Usage: node tools/e2e/touchpad.js <out folder>   (drampt server running on 47717)
@@ -41,13 +41,21 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
   await shot('touchpad-2-frozen')
   await p.keyboard.press('Enter'); await glide(wave(400, 600))
   check('Enter again resumes, into a new stroke', (await count()) === n + 1)
-  const [cx, cy] = await toPage(720, 650); await p.mouse.click(cx, cy)
-  check('a click freezes too', (await p.textContent('#opt-ink')).includes('frozen'))
-  await p.mouse.click(cx, cy); await p.keyboard.press('Escape')
+  await p.keyboard.press('Enter')                                  // (frozen: move to empty space without drawing)
+  const [cx, cy] = await toPage(1000, 1400); await p.mouse.move(cx, cy, { steps: 4 }); await p.mouse.click(cx, cy)
+  check('a click switches to erasing (tiki-taka)', (await p.evaluate(() => drampt.state.touchpad.erase)) === true && (await p.textContent('#opt-ink')).includes('erasing'))
+  await p.mouse.click(cx, cy)
+  check('…and a click again back to drawing', (await p.evaluate(() => drampt.state.touchpad.erase)) === false && (await p.textContent('#opt-ink')).includes('drawing'))
+  await p.keyboard.press('Escape')
   check('Esc freezes (and stays in the mode)', (await p.textContent('#opt-ink')).includes('frozen') && await p.evaluate(() => drampt.state.tool) === 'hover')
   n = await count()
   await p.keyboard.press('Control+z'); await sleep(100)
   check('one undo takes back one run', (await count()) === n - 1)
+  await p.click('#opt-tp-redo'); await sleep(100)
+  check('the ↷ Redo button in the bar puts it back', (await count()) === n)
+  await p.click('#opt-tp-undo'); await sleep(100)
+  check('the ↶ Undo button in the bar takes it back', (await count()) === n - 1)
+  await p.click('#opt-tp-redo'); await sleep(100)
   await p.keyboard.press('Enter')
 
   // ---- the settle start, the dash out, pans

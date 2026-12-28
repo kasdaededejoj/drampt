@@ -730,7 +730,8 @@ tools.brush = (() => {
 })()
 
 // Touchpad mode (Ctrl/Cmd+B, or N): the current brush draws whenever the cursor is on the
-// canvas, no button held. Enter or a click freezes and resumes the ink; Esc freezes; holding D
+// canvas, no button held. A click switches between drawing and erasing (back and forth, 1.1.11);
+// Enter freezes and resumes the ink; Esc freezes; holding D
 // lifts it while held. A run of ink is one stroke: it ends at a freeze, when the pointer leaves
 // the canvas, when the view pans or zooms, or after 5,000 points. Coming back onto the canvas,
 // the ink starts once the cursor settles (a pause, or a drawing pace for a moment), so a quick
@@ -845,9 +846,16 @@ tools.hover = (() => {
     start() { frozen = false; lifted = false; armed = tp().start === 'instant'; slowSince = null; last = null; viewKey = keyOfView(); show() },
     toggle() { frozen ? resume() : freeze() },
     freeze, resume,
+    // A click (a press of the touchpad) swaps drawing and erasing, and back again. Frozen, it
+    // resumes in the other one.
     down(e) {
       if (e.shift && lastEnd) { straight(e); show(); return }
-      frozen ? resume() : freeze()
+      end()
+      tp().erase = !tp().erase
+      if (frozen) resume()
+      renderOptions(); refreshRing(); saveBrushes()
+      say(tp().erase ? 'Touchpad mode: erasing. Click again to draw.' : 'Touchpad mode: drawing. Click again to erase.')
+      show()
     },
     move, drag: move,
     lift() { if (lifted) return; end(); lifted = true; show() },
@@ -988,7 +996,7 @@ tools.eraser = (() => {
       }
       touched.clear()
       points = null; target = null
-      commit()
+      if (snapshot() !== current) commit(); else refresh()     // (rubbing over nothing leaves no empty undo step)
       if (skippedPicture) say('Area erasing skips pictures. Switch the eraser to Object to remove one.')
     },
   }
@@ -1455,7 +1463,7 @@ const TOOL_LIST = [
   { id: 'direct', key: 'a', name: 'Direct Selection', hint: 'Drag points or curve handles; a brush stroke shows its core points. Alt-drag a handle for a corner. Delete removes the point (or the path). T: Free Transform.' },
   { id: 'pen', key: 'p', name: 'Pen', hint: 'Click for corners, drag for curves (Alt for a one-sided handle). Click the first point to close; Backspace takes back a point; Enter or Esc to finish.' },
   { id: 'brush', key: 'b', name: 'Brush', hint: 'Shift-click: a straight line from the last stroke. Shift-drag: straight. Alt + right-drag: arrows, → ← size, ↑ ↓ Smoothing, ↗ ↙ opacity (one at a time). 1/2 and [ ] also size, 3/4 Smoothing.' },
-  { id: 'hover', key: 'n', name: 'Touchpad mode', hint: 'Ctrl/Cmd+B or N: your brush draws whenever the cursor is on the canvas, no button held. Enter or a click freezes and resumes; Esc freezes. E erases, B draws. Hold D to lift, Space to pan, Z to zoom. Shift-click: a straight line from where the ink stopped.' },
+  { id: 'hover', key: 'n', name: 'Touchpad mode', hint: 'Ctrl/Cmd+B or N: your brush draws whenever the cursor is on the canvas, no button held. A click switches to erasing and back. Enter freezes and resumes; Esc freezes. E erases, B draws. Hold D to lift, Space to pan, Z to zoom. Shift-click: a straight line from where the ink stopped.' },
   { id: 'eraser', key: 'e', name: 'Eraser', hint: 'Area cuts strokes and shapes; Path erases only the line you start on; Object removes whatever you touch. Shift: straight. Alt + right-drag: size.' },
   { id: 'eyedropper', key: 'i', name: 'Eyedropper', hint: 'Click a line, shape or picture to take its colour.' },
   { id: 'hand', key: 'h', name: 'Hand', hint: 'Drag to pan. Hold Space with any tool to pan.' },
@@ -1486,7 +1494,7 @@ function toggleTouchpad() {
   if (is3d) return
   if (state.tool === 'hover') { setTool(state.touchpad.erase ? 'eraser' : 'brush'); say('Touchpad mode off.'); return }
   setTool('hover')
-  say(`Touchpad mode: your ${state.touchpad.erase ? 'eraser erases' : 'brush draws'} wherever the cursor is on the canvas. Enter freezes and resumes; Ctrl/Cmd+B or N turns it off.`)
+  say(`Touchpad mode: your ${state.touchpad.erase ? 'eraser erases' : 'brush draws'} wherever the cursor is on the canvas. A click switches to erasing and back; Enter freezes; Ctrl/Cmd+B or N turns it off.`)
 }
 
 // ---- pointer input -----------------------------------------------------------------
@@ -2709,6 +2717,8 @@ function renderOptionsBar() {
     const seg = add(`<span class="seg" role="group" aria-label="Touchpad mode draws or erases"><button id="opt-tp-draw" aria-pressed="${!tp.erase}" title="Draw (B)">Draw</button><button id="opt-tp-erase" aria-pressed="${tp.erase}" title="Erase (E)">Erase</button></span>`)
     seg.querySelector('#opt-tp-draw').addEventListener('click', () => { tools.hover.split(); tp.erase = false; renderOptions(); refreshRing(); saveBrushes() })
     seg.querySelector('#opt-tp-erase').addEventListener('click', () => { tools.hover.split(); tp.erase = true; renderOptions(); refreshRing(); saveBrushes() })
+    add('<button id="opt-tp-undo" class="text" title="Undo (Ctrl/Cmd+Z)">↶ Undo</button>').addEventListener('click', () => { tools.hover.split(); undo() })
+    add('<button id="opt-tp-redo" class="text" title="Redo (Ctrl/Cmd+Shift+Z)">↷ Redo</button>').addEventListener('click', () => { tools.hover.split(); redo() })
     slider('Steady', 'opt-steady', tp.steady, 0, 40, 'px', v => { tp.steady = v })
     select('Ink starts', 'opt-tp-start', tp.start, [['settle', 'When the cursor settles'], ['instant', 'Instantly']], v => { tp.start = v; saveBrushes() })
     toggle('opt-tp-trim', 'Trim', tp.trim, 'Drop the fast dash at the end of a stroke that runs off the canvas', () => { tp.trim = !tp.trim })
@@ -3749,7 +3759,8 @@ function eraserPanel() { return { title: 'Eraser', rows: [...eraserRows(), keysR
 function touchpadPanel() {
   const tp = state.touchpad, keep = () => { saveBrushes(); renderOptions(); refreshRing() }
   const rows = [
-    { type: 'info', text: 'Your brush draws wherever the cursor goes, no button held. Enter or a click freezes and resumes; Esc freezes; hold D to lift.', keyText: 'N' },
+    { type: 'info', text: 'Your brush draws wherever the cursor goes, no button held. A click switches to erasing and back; Enter freezes and resumes; Esc freezes; hold D to lift.', keyText: 'N' },
+    { type: 'actions', actions: [{ label: '↶ Undo', help: 'Takes back the last run of ink (Ctrl/Cmd+Z).', run: () => { tools.hover.split(); undo() } }, { label: '↷ Redo', help: 'Puts it back (Ctrl/Cmd+Shift+Z).', run: () => { tools.hover.split(); redo() } }] },
     { type: 'seg', label: 'Touchpad mode', help: 'Draw or erase as the cursor moves (B, E).', options: [{ value: 'draw', label: 'Draws' }, { value: 'erase', label: 'Erases' }],
       value: () => (tp.erase ? 'erase' : 'draw'), set: v => { tools.hover.split(); tp.erase = v === 'erase'; keep() } },
     { type: 'range', label: 'Steady', min: 0, max: 40, unit: ' px', help: 'Holds the ink back until the cursor settles: steadier lines from a touchpad.', value: () => tp.steady, set: v => { tp.steady = v }, commit: keep },

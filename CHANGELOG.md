@@ -2,6 +2,16 @@
 
 Every change to the plan or the product, newest first, under **Improved**, **Added** and **Removed** (an empty heading is left out). Rule for all of Adam's projects (completeness `START_HERE.md`).
 
+## 2026-12-28
+
+### Improved
+- [Claude] **Touchpad mode: a click switches between drawing and erasing.** Adam: "instead of disabling it, when you press it, it turns into eraser; when you press it again, it reverts back to drawing. Tiki-taka." A click (a press of the touchpad) used to freeze the ink; now it swaps Draw and Erase, and a click while frozen resumes in the other one. Enter still freezes and resumes, Esc still freezes.
+- [Claude] **Rubbing the eraser over nothing no longer leaves an empty undo step**, so Ctrl/Cmd+Z always takes back something you can see.
+
+### Added
+- [Claude] **↶ Undo and ↷ Redo buttons in Touchpad mode's bar** (and its Alt+Q panel). Adam: "can you also include a Ctrl+Z button, so it's easier".
+- `touchpad.js` now 28 checks (the click swaps to erasing and back; the bar's Undo and Redo). Brushes 37, cleanse 14, 2D polish 50, 2D symmetry 20, history 23, effects 45, Lite 30, tablet and phone 56, panels 133 still pass.
+
 ## 2026-12-11
 
 ### Improved
