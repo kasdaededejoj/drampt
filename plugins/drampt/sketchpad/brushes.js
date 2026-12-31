@@ -362,3 +362,89 @@ export function strokeFromSpine(spine, color) {
   return buildStroke(spine.preset, pts, settings,
     { color, isPen: spine.isPen, last: true, pressureOn: spine.pressureOn, seed: spine.seed, given: true, fit: !!spine.fit, scale: spine.k })
 }
+
+// ---- Paint Bucket: which pixels a click fills, and the outline round them ------------------
+// `data` is ImageData.data (w × h). As in Photoshop: a pixel is taken when every channel is
+// within `tolerance` (0–255) of the pixel clicked; contiguous takes only the ones joined to
+// it. Colours are weighed by their alpha, so see-through pixels differ from painted ones.
+export function floodMask(data, w, h, x, y, tolerance, contiguous) {
+  const at = i => { const a = data[i + 3] / 255; return [data[i] * a, data[i + 1] * a, data[i + 2] * a, data[i + 3]] }
+  const [r, g, b, a] = at((y * w + x) * 4)
+  const match = p => {
+    const i = p * 4, al = data[i + 3] / 255
+    return Math.abs(data[i + 3] - a) <= tolerance && Math.abs(data[i] * al - r) <= tolerance &&
+      Math.abs(data[i + 1] * al - g) <= tolerance && Math.abs(data[i + 2] * al - b) <= tolerance
+  }
+  const mask = new Uint8Array(w * h)
+  if (!contiguous) { for (let p = 0; p < w * h; p++) if (match(p)) mask[p] = 1; return mask }
+  const stack = [y * w + x]
+  while (stack.length) {                    // whole runs of a row at a time
+    let p = stack.pop()
+    if (mask[p] || !match(p)) continue
+    const row = p - p % w, end = row + w - 1
+    while (p > row && !mask[p - 1] && match(p - 1)) p--
+    let up = false, down = false
+    for (; p <= end && !mask[p] && match(p); p++) {
+      mask[p] = 1
+      if (p >= w) { const q = p - w, ok = !mask[q] && match(q); if (ok && !up) stack.push(q); up = ok }
+      if (p < w * (h - 1)) { const q = p + w, ok = !mask[q] && match(q); if (ok && !down) stack.push(q); down = ok }
+    }
+  }
+  return mask
+}
+
+// One pixel wider all round, so the fill tucks under the soft edge of a line (no pale halo).
+export function growMask(mask, w, h) {
+  const out = mask.slice()
+  for (let y = 0, p = 0; y < h; y++) for (let x = 0; x < w; x++, p++) {
+    if (!mask[p]) continue
+    if (x) out[p - 1] = 1
+    if (x < w - 1) out[p + 1] = 1
+    if (y) out[p - w] = 1
+    if (y < h - 1) out[p + w] = 1
+  }
+  return out
+}
+
+// The mask's outline as loops of corner points, outer edges one way round and holes the other,
+// so a nonzero fill leaves the holes open. `eps` (px) straightens the pixel staircase.
+export function traceMask(mask, w, h, eps = 1) {
+  const W = w + 1, next = new Map()         // corner → corners its edges lead to
+  const edge = (a, b) => { const l = next.get(a); if (l) l.push(b); else next.set(a, [b]) }
+  for (let y = 0, p = 0; y < h; y++) for (let x = 0; x < w; x++, p++) {
+    if (!mask[p]) continue
+    const c = y * W + x
+    if (!y || !mask[p - w]) edge(c, c + 1)
+    if (x === w - 1 || !mask[p + 1]) edge(c + 1, c + 1 + W)
+    if (y === h - 1 || !mask[p + w]) edge(c + 1 + W, c + W)
+    if (!x || !mask[p - 1]) edge(c + W, c)
+  }
+  const loops = []
+  for (const start of next.keys()) {
+    while (next.get(start)?.length) {
+      const pts = []
+      let c = start
+      do { pts.push([c % W, Math.floor(c / W)]); const to = next.get(c).pop(); c = to } while (c !== start && next.get(c)?.length)
+      const loop = simplifyLoop(pts, eps)
+      if (loop.length > 2) loops.push(loop)
+    }
+  }
+  return loops
+}
+function simplifyLoop(pts, eps) {
+  if (pts.length < 4) return pts
+  let far = 1, d = 0                       // split the loop at its two most distant points
+  for (let i = 1; i < pts.length; i++) { const k = Math.hypot(pts[i][0] - pts[0][0], pts[i][1] - pts[0][1]); if (k > d) { d = k; far = i } }
+  return [...simplifyRun(pts.slice(0, far + 1), eps).slice(0, -1), ...simplifyRun([...pts.slice(far), pts[0]], eps).slice(0, -1)]
+}
+function simplifyRun(pts, eps) {           // Ramer–Douglas–Peucker
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1
+  const stack = [[0, pts.length - 1]]
+  while (stack.length) {
+    const [a, b] = stack.pop(), [ax, ay] = pts[a], dx = pts[b][0] - ax, dy = pts[b][1] - ay, len = Math.hypot(dx, dy) || 1
+    let at = 0, worst = eps
+    for (let i = a + 1; i < b; i++) { const k = Math.abs((pts[i][0] - ax) * dy - (pts[i][1] - ay) * dx) / len; if (k > worst) { worst = k; at = i } }
+    if (at) { keep[at] = 1; stack.push([a, at], [at, b]) }
+  }
+  return pts.filter((_, i) => keep[i])
+}

@@ -4,6 +4,14 @@ Every change to the plan or the product, newest first, under **Improved**, **Add
 
 ## 2026-12-31
 
+### Added
+- [Claude] **Paint Bucket (G), as in Photoshop.** Adam: "add the exact paint bucket tool from psd, and shortcut it to G."
+  - Click to fill the area of like colour: **Tolerance** (0–255, starts at 32), **Contiguous** (on), **All Layers** (off), **Opacity** (number keys too) and **Mode**; **Alt-click** picks a colour. It's in the tool strip, the Alt+Q panel and the key map.
+  - The fill is a vector shape, so it stays sharp in SVG and PDF. On empty space it sits behind your line art; click a filled area again to recolour it.
+  - Not copied from Photoshop: Pattern fill, and the Anti-alias switch (vector edges are always smooth). G in 3D is still Ink ⇄ Forms.
+  - New `tools/e2e/bucket.js` (16 checks).
+  - Fixed: since the 2D feel change, Touchpad mode could briefly show a dot when the cursor touched down (the brush wheel test caught it). A single sample is now never drawn.
+
 ### Improved
 - [Claude] **2D draws like Photoshop.** Adam: "drawing feels like I'm squeezing cheese paste via a toothbrush… preserve Photoshop drawing."
   - A mouse or touchpad now draws an even line at your Size. Before, the width followed your speed (slow was fat). Pen pressure still shapes the line. This covers the Round, Pencil, Marker and Eraser.

@@ -97,6 +97,10 @@ node tools/e2e/extend.js /path/to/out
 ```
 
 ```bash
+node tools/e2e/bucket.js /path/to/out
+```
+
+```bash
 node tools/e2e/lite.js /path/to/out
 ```
 

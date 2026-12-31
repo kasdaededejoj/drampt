@@ -9,7 +9,7 @@
 // Runs entirely in the page. The only thing it talks to is the drampt server
 // (POST /send) when you press Send, or, in the test page, Claude.
 
-import { PRESETS, NIBS, FILLED_KINDS, presetSize, buildStroke, outlinePath, offsetPath, stitchAlong, fullPressure,
+import { PRESETS, NIBS, FILLED_KINDS, presetSize, buildStroke, outlinePath, offsetPath, stitchAlong, fullPressure, floodMask, growMask, traceMask,
   spineOf, spinePath, spineFromPath, transformSpine, strokeFromSpine, baseOf, FEELS, feelPressure, steady, joinLines } from './brushes.js'
 import * as fx from './fx.js'
 import { setupFxPanel } from './fxpanel.js'
@@ -47,6 +47,7 @@ const state = {
   fingers: 'auto',         // (touch) 'auto': once a pencil is used fingers navigate; 'draw'; 'navigate'          // a stylus has been used here: Pressure feel shows in the options
   presets: JSON.parse(JSON.stringify(PRESETS)),   // each preset keeps its own settings
   eraser: { size: 30, mode: 'area', pressure: true },
+  bucket: { tolerance: 32, contiguous: true, allLayers: false, opacity: 100, mode: 'normal' },   // (Photoshop's defaults)
   stitchPath: { distance: 6, side: 1 },
   pen: { width: 2, fill: false },
   symmetry: false,
@@ -69,7 +70,7 @@ function saveBrushesNow() {
   const mine = Object.fromEntries(Object.entries(PRESETS).filter(([, v]) => v.mine))
   try {
     localStorage.setItem(BRUSH_KEY, JSON.stringify({ v: 2, presets: state.presets, mine, brush: state.brush,
-      eraser: state.eraser, pen: state.pen, touchpad: state.touchpad, sym: state.sym, penSeen: state.penSeen, fingers: state.fingers, color: state.color, recent: state.recent }))
+      eraser: state.eraser, bucket: state.bucket, pen: state.pen, touchpad: state.touchpad, sym: state.sym, penSeen: state.penSeen, fingers: state.fingers, color: state.color, recent: state.recent }))
   } catch (_) { /* full or blocked: fine */ }
 }
 const saveBrushes = () => { clearTimeout(brushTimer); brushTimer = setTimeout(saveBrushesNow, 300) }
@@ -91,7 +92,7 @@ function loadBrushes() {
     else if (!state.presets[name]) state.presets[name] = deep(PRESETS[name])
   }
   if (saved.brush && PRESETS[saved.brush.preset]) Object.assign(state.brush, saved.brush)
-  for (const k of ['eraser', 'pen', 'touchpad', 'sym']) if (saved[k]) Object.assign(state[k], saved[k])
+  for (const k of ['eraser', 'bucket', 'pen', 'touchpad', 'sym']) if (saved[k]) Object.assign(state[k], saved[k])
   if (!['centre', 'follow', 'around', 'angled'].includes(state.sym.mode)) state.sym.mode = 'centre'
   if (typeof saved.color === 'string') state.color = saved.color
   state.penSeen = !!saved.penSeen
@@ -629,13 +630,15 @@ function eraserOptions(last) {
 }
 
 // One stroke being drawn with a brush preset, by the Brush tool or Touchpad mode.
-function strokeSession(layer, presetName, isPen, pressureOn = state.brush.pressure) {
+// `least`: how many samples before ink shows (Touchpad mode: 2, so a cursor that only touches down leaves no dot).
+function strokeSession(layer, presetName, isPen, pressureOn = state.brush.pressure, least = 1) {
   const pts = [], settings = state.presets[presetName]
   const seed = Math.round(Math.random() * 1000)
   let live = null, liveTwins = []
   const dropLive = () => { live?.remove(); for (const t of liveTwins) t.remove(); live = null; liveTwins = [] }
   function render(last) {
     dropLive()
+    if (pts.length < least) return
     const context = { color: state.color, isPen, last, pressureOn, seed }
     const drawn = steady(pts, settings.smoothing, view.zoom)
     const body = buildStroke(presetName, drawn, settings, context)
@@ -767,8 +770,7 @@ tools.hover = (() => {
     if (!session) return
     if (trim) session.drop(dashLength())
     const at = session.end
-    if (session.count < 2) session.cancel()      // (one sample: the cursor only touched down, no stray dot)
-    else if (session.finish()) { lastEnd = at; commit() }
+    if (session.finish()) { lastEnd = at; commit() }      // (a single sample never shows: see `least`)
     session = null; trail = []
     show()
   }
@@ -812,7 +814,7 @@ tools.hover = (() => {
     if (!session) {
       const layer = editableLayer()
       if (!layer) { freeze(); return }
-      session = strokeSession(layer, state.brush.preset, e.isPen, tp().pressure)
+      session = strokeSession(layer, state.brush.preset, e.isPen, tp().pressure, 2)
       lazy = e.point
       show()
     }
@@ -1351,6 +1353,69 @@ tools.move = (() => {
   }
 })()
 
+// ---- Paint Bucket (G), as in Photoshop: a click floods the area of like colour. Tolerance,
+// Contiguous, All Layers, Opacity and Mode work as there; Alt-click picks a colour. The fill is
+// a vector shape on the active layer: behind the line art on empty space (so lines stay crisp
+// on top), or just above what you click on (to recolour it).
+const BUCKET_MODES = [['normal', 'Normal'], ['multiply', 'Multiply'], ['screen', 'Screen'], ['overlay', 'Overlay'], ['darken', 'Darken'], ['lighten', 'Lighten']]
+function bucketPixels(area, scale, layers, white) {
+  const c = document.createElement('canvas')
+  c.width = Math.max(1, Math.round(area.width * scale)); c.height = Math.max(1, Math.round(area.height * scale))
+  const g = c.getContext('2d', { willReadFrequently: true })
+  if (white) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height) }
+  for (const layer of layers) {
+    if (!layer.children.length) continue
+    const group = new paper.Group({ children: layer.children.map(i => i.clone({ insert: false })), insert: false })
+    const raster = group.rasterize({ resolution: 72 * scale, insert: false }), b = raster.bounds
+    g.globalAlpha = white ? layer.opacity * (groupOf(layer)?.opacity ?? 1) : 1
+    g.drawImage(raster.canvas, (b.x - area.x) * scale, (b.y - area.y) * scale, b.width * scale, b.height * scale)
+    group.remove()
+  }
+  return g.getImageData(0, 0, c.width, c.height)
+}
+function bucketFill(point) {
+  const layer = editableLayer(); if (!layer) return
+  const o = state.bucket
+  let area = doc.mode === 'sheet' ? new paper.Rectangle(0, 0, SHEET.w, SHEET.h) : view.bounds.clone()
+  if (doc.mode !== 'sheet') for (const l of leafLayers()) if (shown(l) && l.children.length) area = area.unite(l.bounds)
+  if (!area.contains(point)) { say('Click on the sheet to fill.'); return }
+  const scale = Math.min(2, Math.sqrt(8e6 / (area.width * area.height)))
+  const img = bucketPixels(area, scale, o.allLayers ? leafLayers().filter(shown) : [layer], o.allLayers)
+  const { width: w, height: h } = img
+  const x = Math.min(w - 1, Math.floor((point.x - area.x) * scale)), y = Math.min(h - 1, Math.floor((point.y - area.y) * scale))
+  let mask = floodMask(img.data, w, h, x, y, o.tolerance, o.contiguous)
+  for (let i = 0; i < Math.max(1, Math.round(scale)); i++) mask = growMask(mask, w, h)
+  const loops = traceMask(mask, w, h, 0.9)
+  if (!loops.length) return
+  const path = new paper.CompoundPath({ insert: false, children: loops.map(l => new paper.Path({ insert: false, closed: true,
+    segments: l.map(([px, py]) => [Math.round((area.x + px / scale) * 100) / 100, Math.round((area.y + py / scale) * 100) / 100]) })) })
+  path.fillColor = state.color
+  path.opacity = o.opacity / 100
+  path.blendMode = o.mode
+  path.data = { kind: 'fill', uid: nextUid(), axis: currentAxis() }
+  const hit = layer.hitTest(point, { fill: true, stroke: true, tolerance: 0 })
+  let under = hit?.item
+  while (under && under.parent !== layer) under = under.parent
+  if (under) {
+    path.insertAbove(under)
+    // Filling a fill again replaces it, rather than stacking one on the other.
+    const a = under.bounds, b = path.bounds
+    if (under.data.kind === 'fill' && o.opacity === 100 && o.mode === 'normal' &&
+      Math.abs(a.x - b.x) < 3 && Math.abs(a.y - b.y) < 3 && Math.abs(a.width - b.width) < 5 && Math.abs(a.height - b.height) < 5) under.remove()
+  } else layer.insertChild(0, path)
+  commit()
+}
+tools.bucket = {
+  cursor: `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M9 3l10 10-7 7a2 2 0 0 1-3 0l-6-6a2 2 0 0 1 0-3z" fill="#fff" stroke="#000" stroke-width="1.5" stroke-linejoin="round"/><path d="M4 12h14" stroke="#000" stroke-width="1.5"/><path d="M20 15s2.5 3 2.5 4.6a2.5 2.5 0 0 1-5 0C17.500 18 20 15 20 15z" fill="#000" stroke="#fff"/></svg>')}") 20 21, crosshair`,
+  down(e) {
+    if (e.alt) { this.at = null; tools.eyedropper.down(e); return }       // Alt-click picks a colour, as in Photoshop
+    this.at = e.point
+  },
+  // Filled on release, so a second finger (a pinch or pan) can still call it off.
+  up() { if (this.at) bucketFill(this.at); this.at = null },
+  cancel() { this.at = null },
+}
+
 tools.eyedropper = {
   cursor: 'copy',
   down(e) {
@@ -1473,6 +1538,7 @@ const TOOL_LIST = [
   { id: 'brush', key: 'b', name: 'Brush', hint: 'Shift-click: a straight line from the last stroke. Shift-drag: straight. Alt + right-drag: arrows, → ← size, ↑ ↓ Smoothing, ↗ ↙ opacity (one at a time). 1/2 and [ ] also size, 3/4 Smoothing.' },
   { id: 'hover', key: 'n', name: 'Touchpad mode', hint: 'Ctrl/Cmd+B or N: your brush draws whenever the cursor is on the canvas, no button held. A click switches to erasing and back. Enter freezes and resumes; Esc freezes. E erases, B draws. Hold D to lift, Space to pan, Z to zoom. Shift-click: a straight line from where the ink stopped.' },
   { id: 'eraser', key: 'e', name: 'Eraser', hint: 'Area cuts strokes and shapes; Path erases only the line you start on; Object removes whatever you touch. Shift: straight. Alt + right-drag: size.' },
+  { id: 'bucket', key: 'g', name: 'Paint Bucket', hint: 'Click to fill the area of like colour with your colour. Alt-click picks a colour. Tolerance widens what counts as like; Contiguous fills only the joined area; All Layers reads every visible layer.' },
   { id: 'eyedropper', key: 'i', name: 'Eyedropper', hint: 'Click a line, shape or picture to take its colour.' },
   { id: 'hand', key: 'h', name: 'Hand', hint: 'Drag to pan. Hold Space with any tool to pan.' },
   { id: 'scope', key: 's', name: 'Scope', hint: 'Drag to frame an area: Copy, Copy SVG and Send take only what is inside. Drag inside to move it. X or Delete clears it; Shift+X clears it from any tool.' },
@@ -2000,6 +2066,9 @@ function leftHandKey({ action, value }) {
     return true
   }
   const erasing = erasingNow()
+  if (state.tool === 'bucket' && action === 'opacity') {          // (number keys set the fill's opacity, as in Photoshop)
+    state.bucket.opacity = value; saveBrushes(); renderOptions(); extend.readout(`Opacity ${value} %`); return true
+  }
   if (!['brush', 'hover', 'eraser'].includes(state.tool)) { extend.readout('1–5 and Shift+1…0 are for the Brush and Eraser'); return true }
   const ps = erasing ? state.eraser : state.presets[state.brush.preset], base = erasing ? 'eraser' : baseOf(state.brush.preset)
   let text
@@ -2585,6 +2654,7 @@ const ICONS = {
   brush: '<path d="M20 3c-4 2-8.5 6.5-10.5 10l1.5 1.5C14.5 12.5 19 8 21 4z" fill="currentColor"/><path d="M8.5 14c-2 0-3.5 1.5-3.5 3.5 0 1.2-.6 2-2 2.5 3 1 6.5.2 7-2.5.3-1.6-.2-2.7-1.5-3.5z" fill="currentColor"/>',
   hover: '<path d="M20 3c-4 2-8.5 6.5-10.5 10l1.5 1.5C14.5 12.5 19 8 21 4z" fill="currentColor"/><path d="M3 20c2-1 3.5-1 5-2.5M3 16.5c1.4-.6 2.4-.7 3.4-1.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="2 2"/>',
   eraser: '<path d="M3 15l9-9 7 7-6 6H8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M7.5 10.5l7 7" stroke="currentColor" stroke-width="1.6"/><path d="M13 19h8" stroke="currentColor" stroke-width="1.6"/>',
+  bucket: '<path d="M9 3l10 10-7 7a2 2 0 0 1-3 0l-6-6a2 2 0 0 1 0-3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 12h14" stroke="currentColor" stroke-width="1.6"/><path d="M20 15s2.2 2.700 2.200 4.200a2.200 2.200 0 0 1-4.400 0c0-1.500 2.200-4.200 2.200-4.200z" fill="currentColor"/>',
   eyedropper: '<path d="M14.5 5.5l4 4M16.5 3.5a2.1 2.1 0 013 3l-2 2-3-3z" fill="currentColor" stroke="currentColor" stroke-width="1.2"/><path d="M13.5 6.5l-8 8-1 4 4-1 8-8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
   hand: '<path d="M8 12V5.5a1.5 1.5 0 013 0V11m0-6.5a1.5 1.5 0 013 0V11m0-5a1.5 1.5 0 013 0v7c0 4-2.5 7-6.5 7S5 17.5 4 15l-1-3a1.5 1.5 0 012.6-1.4L8 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
   scope: '<path d="M7 3v4H3M17 3v4h4M7 21v-4H3M17 21v-4h4" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="9" y="9" width="6" height="6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2 1.5"/>',
@@ -2607,7 +2677,7 @@ function renderTools() {
   const strip = $('tools')
   strip.innerHTML = ''
   TOOL_LIST.forEach((t, i) => {
-    if (i === 2 || i === 6) strip.insertAdjacentHTML('beforeend', '<span class="divider"></span>')
+    if (i === 2 || i === 7) strip.insertAdjacentHTML('beforeend', '<span class="divider"></span>')
     const b = document.createElement('button')
     b.id = `tool-${t.id}`
     b.innerHTML = icon(t.id)
@@ -2861,6 +2931,14 @@ function renderOptionsBar() {
       }
       if (S.mode === 'angled') slider('Angle', 'opt-sym-angle', S.angle, -90, 90, '°', v => { S.angle = v; refreshSymGuide(); saveBrushes() })
     }
+  }
+  if (t.id === 'bucket') {
+    const b = state.bucket, keep = () => saveBrushes()
+    select('Mode', 'opt-bk-mode', b.mode, BUCKET_MODES, v => { b.mode = v; keep() })
+    slider('Opacity', 'opt-bk-opacity', b.opacity, 1, 100, '%', v => { b.opacity = v; keep() })
+    slider('Tolerance', 'opt-bk-tolerance', b.tolerance, 0, 255, '', v => { b.tolerance = v; keep() })
+    toggle('opt-bk-contiguous', 'Contiguous', b.contiguous, 'Fill only the area joined to where you click', () => { b.contiguous = !b.contiguous; keep() })
+    toggle('opt-bk-all', 'All Layers', b.allLayers, 'Find the edges in every visible layer, not just the active one', () => { b.allLayers = !b.allLayers; keep() })
   }
   if (t.id === 'scope') {
     add(`<span class="readout">${doc.scope ? `${doc.scope.w} × ${doc.scope.h} px` : 'No scope set'}</span>`)
@@ -3743,12 +3821,24 @@ function toolPanel(t) {
 // Symmetry, Copy and Export, Cleanse. Each does what its menu or bar does, with a plain line each.
 const PANELS_2D = {
   'tool:eraser': () => eraserPanel(),
+  'tool:bucket': () => bucketPanel(),
   'tool:hover': () => touchpadPanel(),
   'tool:pen': () => penPanel(),
   'tool:move': () => arrangePanel('move'),
   'tool:direct': () => arrangePanel('direct'),
   'tool:scope': () => scopePanel(),
   symmetry: () => symmetryPanel(),
+}
+function bucketPanel() {
+  const b = state.bucket, keep = () => { saveBrushes(); renderOptions() }
+  return { title: 'Paint Bucket', rows: [
+    { type: 'info', text: 'Click to fill the area of like colour with your colour. Alt-click picks a colour.', keyText: 'G' },
+    { type: 'range', label: 'Tolerance', min: 0, max: 255, help: 'How different a colour can be and still be filled. 32 is Photoshop\'s default.', value: () => b.tolerance, set: v => { b.tolerance = v }, commit: keep },
+    { type: 'range', label: 'Opacity', min: 1, max: 100, unit: ' %', keys: ['opacity'], help: 'How see-through the fill is.', value: () => b.opacity, set: v => { b.opacity = v }, commit: keep },
+    { type: 'toggle', label: 'Contiguous', help: 'Fill only the area joined to where you click; off fills that colour everywhere.', value: () => b.contiguous, set: v => { b.contiguous = v; keep() } },
+    { type: 'toggle', label: 'All Layers', help: 'Find the edges in every visible layer (line art on one layer, colour on another).', value: () => b.allLayers, set: v => { b.allLayers = v; keep() } },
+    { type: 'seg', label: 'Mode', help: 'How the fill blends with what is under it.', options: BUCKET_MODES.slice(0, 4).map(([value, label]) => ({ value, label })), value: () => b.mode, set: v => { b.mode = v; keep() } },
+  ] }
 }
 function eraserRows() {
   const e = state.eraser, keep = () => { saveBrushes(); renderOptions(); refreshRing() }

@@ -91,7 +91,7 @@ const check = (name, ok, detail = '') => { checks.push([ok, name, detail]); cons
   await p.click('#opt-stitch-along'); list = await items()
   check('Stitch along path adds a topstitch beside the pen path', list.length === n + 1 && list.at(-1).kind === 'stitch')
   await p.screenshot({ path: out + '/shot-2-stitch-along.png' })
-  await p.fill('#note', 'All brush presets, double needle, stitch along path'); await p.click('#send'); await p.waitForTimeout(1500)
+  await p.fill('#note', 'All brush presets, double needle, stitch along path'); await p.click('#send'); await p.waitForFunction(() => /Sent|Not sent/.test(document.getElementById('status').textContent), null, { timeout: 15000 }).catch(() => {})
   const sent = await p.textContent('#status'); check('Send saves PNG + SVG', /Saved drampt-sketches\/sketch-.*\.png/.test(sent), sent)
 
   // 6. Path eraser: erase part of one of two crossing lines
