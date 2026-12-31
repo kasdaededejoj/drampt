@@ -34,7 +34,7 @@ export const KEY_DEFAULTS = {
 }
 export const KEY_NAMES = {
   'size-down': 'Smaller (thinner)', 'size-up': 'Bigger (thicker)', 'smooth-down': 'Less Smoothing (Strength, Depth)', 'smooth-up': 'More Smoothing (Strength, Depth)',
-  pressure: 'Pressure on or off', 'sym-x': 'Symmetry on or off (3D: X)', 'sym-y': 'Next symmetry (3D: Y)', 'sym-z': '3D symmetry Z', 'draw-kind': '3D Draw: Ink or Forms', opacity: 'Opacity 10…100 %',
+  pressure: 'Pressure on or off', 'sym-x': 'Symmetry on or off (3D: X)', 'sym-y': '2D: next symmetry', 'sym-z': '3D symmetry Z', 'draw-kind': '3D Draw: Ink or Forms', opacity: 'Opacity 10…100 %',
 }
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 export function comboOf(ev) {

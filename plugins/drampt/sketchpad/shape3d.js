@@ -517,11 +517,14 @@ export function flipsOf(sym) {
 }
 export const SYM_COLORS = { x: '#e5484d', y: '#3fb950', z: '#3b8cf6' }
 export const SYM_TITLES = { x: 'X: left and right', y: 'Y: top and bottom', z: 'Z: front and back' }
-// The X · Y · Z toggles, in each axis's colour (the colours of the move handles). `onChange` runs
+// 3D symmetry uses upright mirrors only: X (left and right) and Z (front and back). Y (top and
+// bottom) is offered just where a saved piece already has it, so it can be turned off.
+export const symAxes = sym => ['x', 'y', 'z'].filter(a => a !== 'y' || sym?.y)
+// The X · Z toggles, in each axis's colour (the colours of the move handles). `onChange` runs
 // after a toggle. Ids are `${prefix}-sym-x` and so on.
 export function symToggles(add, sym, prefix, onChange, label = 'Symmetry') {
-  const g = add(`<div class="seg symseg" role="group" aria-label="${label || 'Mirror'}" title="Mirror on X (left and right), Y (top and bottom) and Z (front and back)">${label ? `<span class="symlabel">${label}</span>` : ''}</div>`)
-  for (const a of ['x', 'y', 'z']) {
+  const g = add(`<div class="seg symseg" role="group" aria-label="${label || 'Mirror'}" title="Mirror on X (left and right) and Z (front and back)">${label ? `<span class="symlabel">${label}</span>` : ''}</div>`)
+  for (const a of symAxes(sym)) {
     const b = document.createElement('button')
     b.className = 'axisbtn'; b.dataset.a = a; b.id = `${prefix}-sym-${a}`; b.textContent = a.toUpperCase(); b.title = SYM_TITLES[a]
     b.setAttribute('aria-pressed', String(!!sym[a]))

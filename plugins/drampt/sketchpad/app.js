@@ -9,7 +9,7 @@
 // Runs entirely in the page. The only thing it talks to is the drampt server
 // (POST /send) when you press Send, or, in the test page, Claude.
 
-import { PRESETS, NIBS, FILLED_KINDS, presetSize, buildStroke, outlinePath, offsetPath, stitchAlong, speedPressure,
+import { PRESETS, NIBS, FILLED_KINDS, presetSize, buildStroke, outlinePath, offsetPath, stitchAlong, fullPressure,
   spineOf, spinePath, spineFromPath, transformSpine, strokeFromSpine, baseOf, FEELS, feelPressure, steady, joinLines } from './brushes.js'
 import * as fx from './fx.js'
 import { setupFxPanel } from './fxpanel.js'
@@ -41,7 +41,7 @@ const state = {
   color: '#000000',
   recent: [],
   brush: { preset: 'round', pressure: true },
-  touchpad: { steady: 12, pressure: false, start: 'settle', trim: true, erase: false },
+  touchpad: { steady: 0, pressure: false, start: 'settle', trim: true, erase: false },
   penSeen: false,
   straight: false,         // (touch) strokes keep straight, as Shift does
   fingers: 'auto',         // (touch) 'auto': once a pencil is used fingers navigate; 'draw'; 'navigate'          // a stylus has been used here: Pressure feel shows in the options
@@ -68,7 +68,7 @@ function saveBrushesNow() {
   clearTimeout(brushTimer); brushTimer = 0
   const mine = Object.fromEntries(Object.entries(PRESETS).filter(([, v]) => v.mine))
   try {
-    localStorage.setItem(BRUSH_KEY, JSON.stringify({ presets: state.presets, mine, brush: state.brush,
+    localStorage.setItem(BRUSH_KEY, JSON.stringify({ v: 2, presets: state.presets, mine, brush: state.brush,
       eraser: state.eraser, pen: state.pen, touchpad: state.touchpad, sym: state.sym, penSeen: state.penSeen, fingers: state.fingers, color: state.color, recent: state.recent }))
   } catch (_) { /* full or blocked: fine */ }
 }
@@ -78,6 +78,13 @@ function loadBrushes() {
   let saved = null
   try { saved = JSON.parse(localStorage.getItem(BRUSH_KEY) || 'null') } catch (_) { /* none */ }
   if (!saved) return
+  // Saved before the Photoshop feel (v2): a Smoothing or Steady left at its old default follows
+  // the new one; a value you set yourself stays.
+  if (!saved.v) {
+    const old = { round: 50, fineliner: 60, pencil: 40, marker: 50, glowpen: 60, neon: 70, shadowmarker: 50, grainpencil: 40, spray: 55, echobrush: 50 }
+    for (const [id, was] of Object.entries(old)) if (saved.presets?.[id]?.smoothing === was) saved.presets[id].smoothing = SHIPPED[id].smoothing
+    if (saved.touchpad?.steady === 12) saved.touchpad.steady = 0
+  }
   for (const [id, def] of Object.entries(saved.mine || {})) PRESETS[id] = def
   for (const name of Object.keys(PRESETS)) {
     if (saved.presets?.[name]) state.presets[name] = { ...deep(PRESETS[name]), ...saved.presets[name] }
@@ -760,7 +767,8 @@ tools.hover = (() => {
     if (!session) return
     if (trim) session.drop(dashLength())
     const at = session.end
-    if (session.finish()) { lastEnd = at; commit() }
+    if (session.count < 2) session.cancel()      // (one sample: the cursor only touched down, no stray dot)
+    else if (session.finish()) { lastEnd = at; commit() }
     session = null; trail = []
     show()
   }
@@ -871,7 +879,7 @@ tools.eraser = (() => {
   let points = null, preview = null, layer = null, isPen = false, target = null
   let pending = null, lock = null, lastEnd = null
   function shapeFor(last) {
-    const pts = state.eraser.pressure && !isPen ? speedPressure(points)
+    const pts = !isPen ? fullPressure(points)
       : isPen ? points.map(p => ({ ...p, pressure: feelPressure(p.pressure, state.eraser) })) : points
     return outlinePath(pts, eraserOptions(last))
   }
@@ -2728,14 +2736,14 @@ function renderOptionsBar() {
     slider('Size', 'opt-size', state.eraser.size, 1, 300, 'px', v => { state.eraser.size = v })
     select('Mode', 'opt-mode', state.eraser.mode, [['area', 'Area'], ['path', 'Path'], ['object', 'Object']],
       v => { state.eraser.mode = v })
-    toggle('opt-pressure', 'Pressure', state.eraser.pressure, 'Size follows stylus pressure, or mouse speed', () => { state.eraser.pressure = !state.eraser.pressure })
+    toggle('opt-pressure', 'Pressure', state.eraser.pressure, 'Size follows stylus pressure (a mouse or touchpad draws at the Size)', () => { state.eraser.pressure = !state.eraser.pressure })
     if (state.eraser.pressure) feelControls(state.eraser)
   }
   if (t.id === 'brush' || (t.id === 'hover' && !tp.erase)) {
     const holder = state.brush
     // Pressure: the Brush's own, or (Touchpad mode) an even line unless you turn it on
     const pr = t.id === 'hover' ? tp : state.brush
-    const pressureToggle = () => toggle('opt-pressure', 'Pressure', pr.pressure, 'Width follows stylus pressure, or mouse speed', () => { pr.pressure = !pr.pressure })
+    const pressureToggle = () => toggle('opt-pressure', 'Pressure', pr.pressure, 'Width follows stylus pressure (a mouse or touchpad draws at the Size)', () => { pr.pressure = !pr.pressure })
     const opts = f => Object.entries(PRESETS).filter(([, v]) => f(v)).map(([k, v]) => `<option value="${k}">${escapeHtml(v.name)}</option>`).join('')
     const mine = opts(v => v.mine)
     const menu = add(`<label for="opt-preset"><span class="plabel">Brush</span> <select id="opt-preset">
@@ -3752,7 +3760,7 @@ function eraserRows() {
       value: () => e.mode, set: v => { e.mode = v; keep() } },
     { type: 'range', label: 'Size', min: 1, max: 300, unit: ' px', keys: ['size-down', 'size-up'], help: 'How wide it rubs. Alt + right-drag → ← too.',
       value: () => e.size, set: v => { e.size = v; refreshRing() }, commit: keep },
-    { type: 'toggle', label: 'Pressure', keys: ['pressure'], help: 'Size follows how hard the pen presses (with a mouse, how fast you move).', value: () => e.pressure, set: v => { e.pressure = v; keep() } },
+    { type: 'toggle', label: 'Pressure', keys: ['pressure'], help: 'Size follows how hard the pen presses. A mouse or touchpad draws at the Size.', value: () => e.pressure, set: v => { e.pressure = v; keep() } },
   ]
 }
 function eraserPanel() { return { title: 'Eraser', rows: [...eraserRows(), keysRow()] } }
@@ -3938,7 +3946,7 @@ function brushPanel() {
   if ('smoothing' in ps) range('Smoothing', 'smoothing', 0, 100, ' %', 'Evens out the wobble of your hand. 0 keeps every wiggle.', ['smooth-down', 'smooth-up'])
   const pr = state.tool === 'hover' ? state.touchpad : state.brush
   if (['round', 'marker'].includes(base)) {
-    rows.push({ type: 'toggle', label: 'Pressure', keys: ['pressure'], help: 'Width follows how hard the pen presses (with a mouse, how fast you move).', value: () => pr.pressure, set: v => { pr.pressure = v; keep() } })
+    rows.push({ type: 'toggle', label: 'Pressure', keys: ['pressure'], help: 'Width follows how hard the pen presses. A mouse or touchpad draws at the Size.', value: () => pr.pressure, set: v => { pr.pressure = v; keep() } })
   }
   if (['round', 'marker', 'pencil'].includes(base)) {
     rows.push({ type: 'seg', label: 'Pressure feel', help: 'Soft: a full line from a light touch. Firm: press harder for width.',
@@ -3965,7 +3973,7 @@ function keyJobs() {
     const j = studio.keyJobs(); Object.assign(jobs, j.jobs); title = j.title
     const short = { ...LH_SHORT, ...(j.short || {}) }
     for (const a of Object.keys(j.lh === false ? {} : short)) { if (a === 'draw-kind' && j.blender) continue; const c = k.binding(a); if (!c.includes('+')) { jobs[c] = short[a]; if (k.changed.includes(a)) mine.push(c) } }
-    more = [[`${k.label('sym-x')} ${k.label('sym-y')} ${k.label('sym-z')}`, 'Symmetry X Y Z (Draw, Sculpt, Relief; a piece\'s mirror)'], ['Alt Q', 'Panels (hold: this map)'], ['Shift C', 'Cleanse'], ['Space', 'Pan (hold)'], ['F', 'Frame'], ['Tab', 'Edit shape']]
+    more = [[`${k.label('sym-x')} ${k.label('sym-z')}`, 'Symmetry X Z (Draw, Sculpt, Relief; a piece\'s mirror)'], ['Alt Q', 'Panels (hold: this map)'], ['Shift C', 'Cleanse'], ['Space', 'Pan (hold)'], ['F', 'Frame'], ['Tab', 'Edit shape']]
   } else {
     const t = TOOL_LIST.find(x => x.id === state.tool)
     title = `2D · ${t.name}`

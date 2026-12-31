@@ -32,7 +32,7 @@
 // plus the plane (`drawn`), so Edit → Curves reshapes them and the chip switches the form.
 
 import * as THREE from 'three'
-import { simplify, flipsOf, symToggles, SYM_TITLES } from './shape3d.js'
+import { simplify, flipsOf, symToggles, symAxes, SYM_TITLES } from './shape3d.js'
 
 export const DRAW_DEFAULTS = { kind: 'ink', form: 'inflate', section: 'round', size: 1.2, thickness: 0.6, smoothing: 50, pressure: true, sym: { x: true, y: false, z: false }, peek: true,
   ink: 1, inkSym: { x: false, y: false, z: false }, snap: true }
@@ -243,8 +243,8 @@ export function createDrawTool(api) {
   const opt = { ...DRAW_DEFAULTS }
   try { Object.assign(opt, JSON.parse(localStorage.getItem(KEY) || '{}')) } catch (_) { /* first visit */ }
   if (typeof opt.symmetry === 'boolean') { opt.sym = { x: opt.symmetry, y: false, z: false }; delete opt.symmetry }   // (saved before 1.1.6)
-  opt.sym = { x: !!opt.sym?.x, y: !!opt.sym?.y, z: !!opt.sym?.z }
-  opt.inkSym = { x: !!opt.inkSym?.x, y: !!opt.inkSym?.y, z: !!opt.inkSym?.z }
+  opt.sym = { x: !!opt.sym?.x, y: false, z: !!opt.sym?.z }
+  opt.inkSym = { x: !!opt.inkSym?.x, y: false, z: !!opt.inkSym?.z }
   if (opt.kind !== 'forms') opt.kind = 'ink'
   const ink = () => opt.kind === 'ink'
   let eraseOn = false, rub = null, inkCount = 0     // Ink: erasing (E), the rub in progress, lines drawn this visit
@@ -1059,8 +1059,8 @@ export function createDrawTool(api) {
     if (ink()) rows.push({ type: 'toggle', label: 'Join lines', help: 'A stroke that starts or ends on a line joins it, at its depth. A ring shows where.', value: () => opt.snap, set: v => { opt.snap = v; changed() } })
     else rows.push({ type: 'toggle', label: 'Show depth', help: 'After a form is made, the view turns a little and back, so you see it is 3D.', value: () => opt.peek, set: v => { opt.peek = v; changed() } })
     const sym = () => ink() ? opt.inkSym : opt.sym
-    rows.push({ type: 'actions', label: 'Symmetry', keys: ['sym-x', 'sym-y', 'sym-z'], help: 'Draw one side and get its mirror image as you draw.',
-      actions: ['x', 'y', 'z'].map(a => ({ label: a.toUpperCase(), cls: `xaxis ${a}`, pressed: !!sym()[a], help: `Symmetry ${SYM_TITLES[a]}.`, run: () => { sym()[a] = !sym()[a]; changed() } })) })
+    rows.push({ type: 'actions', label: 'Symmetry', keys: ['sym-x', 'sym-z'], help: 'Draw one side and get its mirror image as you draw.',
+      actions: symAxes(sym()).map(a => ({ label: a.toUpperCase(), cls: `xaxis ${a}`, pressed: !!sym()[a], help: `Symmetry ${SYM_TITLES[a]}.`, run: () => { sym()[a] = !sym()[a]; changed() } })) })
     if (ink()) rows.push({ type: 'toggle', label: 'Erase', keyText: 'E', help: 'Rub over lines to remove them. D draws again.', value: () => eraseOn, set: v => setErase(v) })
     return rows
   }
@@ -1078,6 +1078,7 @@ export function createDrawTool(api) {
     if (action === 'pressure') { opt.pressure = !opt.pressure; return changed(`Pressure ${opt.pressure ? 'on' : 'off'}`) }
     if (action.startsWith('sym-')) {
       const a = action.slice(4), sym = ink() ? opt.inkSym : opt.sym
+      if (a === 'y') return 'No Y symmetry in 3D: Alt+1 is X, Alt+3 is Z'
       sym[a] = !sym[a]
       return changed(`Symmetry ${a.toUpperCase()} ${sym[a] ? 'on' : 'off'}`)
     }

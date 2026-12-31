@@ -3,8 +3,8 @@
 // A point is { x, y, pressure, altitude, azimuth } in sheet coordinates.
 // `altitude` is the pen's angle above the surface (π/2 = upright, the mouse's
 // value); `azimuth` is the direction it leans, or null when it doesn't lean.
-// With a mouse there is no pressure or tilt, so speed stands in for pressure
-// (speedPressure below: slow is heavy, fast is light) and sliders stand in for tilt.
+// A mouse or touchpad has no pressure or tilt, so it draws an even line at the Size, as in
+// Photoshop, and sliders stand in for tilt.
 
 import { getStroke } from './vendor/perfect-freehand-1.2.2.mjs'
 
@@ -19,22 +19,22 @@ const nibPx = mm => (NIBS.find(([n]) => n === mm) || NIBS[2])[1]
 // colour for the line itself (the Neon tube's white; its glow takes your colour).
 const fxOf = (type, o) => ({ type, on: true, ...o })
 export const PRESETS = {
-  round: { name: 'Round', kind: 'brush', size: 8, opacity: 100, smoothing: 50 },
-  fineliner: { name: 'Fineliner', kind: 'fineliner', nib: 0.3, smoothing: 60 },
-  pencil: { name: 'Sketch Pencil', kind: 'pencil', size: 3, opacity: 85, smoothing: 40, shade: 0 },
-  marker: { name: 'Chisel Marker', kind: 'marker', size: 14, opacity: 60, smoothing: 50, angle: 45 },
+  round: { name: 'Round', kind: 'brush', size: 8, opacity: 100, smoothing: 10 },
+  fineliner: { name: 'Fineliner', kind: 'fineliner', nib: 0.3, smoothing: 10 },
+  pencil: { name: 'Sketch Pencil', kind: 'pencil', size: 3, opacity: 85, smoothing: 10, shade: 0 },
+  marker: { name: 'Chisel Marker', kind: 'marker', size: 14, opacity: 60, smoothing: 10, angle: 45 },
   stitch: { name: 'Topstitch', kind: 'stitch', type: 'single', stitch: 6, gap: 3, needle: 6, weight: 1.2 },
-  glowpen: { name: 'Glow pen', kind: 'fineliner', builder: 'fineliner', nib: 0.5, smoothing: 60, effectBrush: true,
+  glowpen: { name: 'Glow pen', kind: 'fineliner', builder: 'fineliner', nib: 0.5, smoothing: 10, effectBrush: true,
     fx: [fxOf('glow', { color: null, opacity: 90, size: 12, strength: 2 })] },
-  neon: { name: 'Neon tube', kind: 'brush', builder: 'round', size: 4, opacity: 100, smoothing: 70, core: '#ffffff', effectBrush: true,
+  neon: { name: 'Neon tube', kind: 'brush', builder: 'round', size: 4, opacity: 100, smoothing: 10, core: '#ffffff', effectBrush: true,
     fx: [fxOf('glow', { color: null, opacity: 100, size: 6, strength: 3 }), fxOf('glow', { color: null, opacity: 80, size: 30, strength: 2 })] },
-  shadowmarker: { name: 'Shadow marker', kind: 'marker', builder: 'marker', size: 18, opacity: 100, smoothing: 50, angle: 45, blend: 'normal', effectBrush: true,
+  shadowmarker: { name: 'Shadow marker', kind: 'marker', builder: 'marker', size: 18, opacity: 100, smoothing: 10, angle: 45, blend: 'normal', effectBrush: true,
     fx: [fxOf('shadow', { color: '#000000', opacity: 40, angle: 120, distance: 7, softness: 8 })] },
-  grainpencil: { name: 'Grain pencil', kind: 'pencil', builder: 'pencil', size: 7, opacity: 90, smoothing: 40, shade: 35, effectBrush: true,
+  grainpencil: { name: 'Grain pencil', kind: 'pencil', builder: 'pencil', size: 7, opacity: 90, smoothing: 10, shade: 35, effectBrush: true,
     fx: [fxOf('grain', { amount: 70, size: 1.2, tone: 'mixed', light: 75, spread: 0 })] },
-  spray: { name: 'Spray', kind: 'brush', builder: 'round', size: 26, opacity: 30, smoothing: 55, effectBrush: true,
+  spray: { name: 'Spray', kind: 'brush', builder: 'round', size: 26, opacity: 30, smoothing: 10, effectBrush: true,
     fx: [fxOf('grain', { amount: 40, size: 1.3, tone: 'ink', light: 0, spread: 22 })] },
-  echobrush: { name: 'Echo brush', kind: 'brush', builder: 'round', size: 10, opacity: 100, smoothing: 50, effectBrush: true,
+  echobrush: { name: 'Echo brush', kind: 'brush', builder: 'round', size: 10, opacity: 100, smoothing: 10, effectBrush: true,
     fx: [fxOf('echo', { count: 4, spacing: 16, dir: 'behind', angle: 0, fade: 80, scale: 100, turn: 0, hue: 0 })] },
 }
 // The builder a preset draws with (an effect brush's base brush).
@@ -59,9 +59,9 @@ export function presetSize(name, s) {
   return name === 'pencil' ? s.size * (1 + 2 * s.shade / 100) : s.size
 }
 
-// perfect-freehand's streamline makes the ink trail behind the pen; most of the smoothing is now
-// done by steady() before the stroke is built, so this stays light.
-const streamline = smoothing => 0.15 + (smoothing / 100) * 0.2
+// perfect-freehand's streamline makes the ink trail behind the pen; most of the smoothing is
+// done by steady() before the stroke is built, so this stays light, and is nothing at 0 %.
+const streamline = smoothing => (smoothing / 100) * 0.35
 
 // Size is the widest a stroke gets: full pressure (or a slow mouse) draws exactly the Size, as
 // in Photoshop; lighter pressure draws thinner. (perfect-freehand's width at full pressure is
@@ -88,17 +88,9 @@ export function steady(pts, smoothing, zoom = 1) {
   })
 }
 
-// Mouse and touchpad: pressure from speed, the distance between samples (smoothed),
-// whatever the brush size: about 3 px a sample is a slow, heavy line; 40 px light.
-export function speedPressure(pts) {
-  let pr = 0.75
-  return pts.map((p, i) => {
-    const d = i ? Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) : 0
-    const target = 1 - Math.min(1, Math.max(0, d - 3) / 37) * 0.75
-    pr = i ? pr + (target - pr) * 0.35 : target
-    return { ...p, pressure: pr }
-  })
-}
+// Mouse and touchpad: full pressure all along, so the line is exactly the Size however fast
+// the hand moves.
+export const fullPressure = pts => pts.map(p => ({ ...p, pressure: 1 }))
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 
 // A perfect-freehand outline as a detached Paper path.
@@ -123,7 +115,7 @@ export function outlinePath(points, options) {
 //   scale: multiplies the preset's width (Stroke Width in Direct Selection)
 
 function round(pts, s, c) {
-  const input = c.pressureOn && !c.isPen && !c.given ? speedPressure(pts) : pts
+  const input = !c.isPen && !c.given ? fullPressure(pts) : pts
   const thinning = c.pressureOn ? 0.6 : 0
   const item = outlinePath(input, { size: fitted(s.size * (c.scale ?? 1), thinning, c), thinning, smoothing: 0.5,
     streamline: streamline(s.smoothing), simulatePressure: false, last: c.last })
@@ -170,7 +162,7 @@ function pencil(pts, s, c) {
   const size = s.size * (c.scale ?? 1) * (1 + 2 * t), opacity = (s.opacity / 100) * (1 - 0.5 * t)
   const opts = extra => ({ thinning: 0.7, smoothing: 0.5, streamline: streamline(s.smoothing),
     simulatePressure: false, last: c.last, ...extra, size: fitted(extra.size, 0.7, c) })
-  if (!c.isPen && !c.given) pts = speedPressure(pts)
+  if (!c.isPen && !c.given) pts = fullPressure(pts)
   const main = outlinePath(pts, opts({ size }))
   if (!main) return null
   main.opacity = opacity * 0.75
@@ -189,10 +181,9 @@ function pencil(pts, s, c) {
 // is a quad, all wound the same way, so the shape fills solid with no holes.
 function marker(pts, s, c) {
   const sm = pts            // (smoothed by steady() as it is drawn)
-  const speeds = speedPressure(sm)
   const nib = sm.map((p, i) => {
     let pr = 1
-    if (c.pressureOn) pr = c.isPen || c.given ? p.pressure : speeds[i].pressure
+    if (c.pressureOn && (c.isPen || c.given)) pr = p.pressure
     const w = s.size * (c.scale ?? 1) * (0.6 + 0.4 * pr)
     const tilted = c.isPen && p.azimuth != null && p.altitude < Math.PI / 2 - 0.02
     const theta = tilted ? p.azimuth + Math.PI / 2 : (s.angle * Math.PI) / 180
@@ -301,11 +292,9 @@ export function joinLines(lines, dist) {
 
 const r2 = v => Math.round(v * 100) / 100
 
-// The pressure each input point was drawn with (mice: from speed, as the presets do).
+// The pressure each input point was drawn with (mice: full, as the presets draw them).
 function drawnPressures(name, pts, c) {
-  name = baseOf(name)
-  const fromSpeed = !c.isPen && (name === 'pencil' || (c.pressureOn && (name === 'round' || name === 'marker')))
-  return fromSpeed ? speedPressure(pts).map(p => p.pressure) : pts.map(p => c.isPen ? p.pressure : 0.5)
+  return pts.map(p => c.isPen ? p.pressure : 1)
 }
 
 export function spineOf(name, pts, settings, c) {

@@ -2,6 +2,20 @@
 
 Every change to the plan or the product, newest first, under **Improved**, **Added** and **Removed** (an empty heading is left out). Rule for all of Adam's projects (completeness `START_HERE.md`).
 
+## 2026-12-31
+
+### Improved
+- [Claude] **2D draws like Photoshop.** Adam: "drawing feels like I'm squeezing cheese paste via a toothbrush… preserve Photoshop drawing."
+  - A mouse or touchpad now draws an even line at your Size. Before, the width followed your speed (slow was fat). Pen pressure still shapes the line. This covers the Round, Pencil, Marker and Eraser.
+  - Smoothing starts at 10 % on every brush (was 40–70 %), with a lighter trail behind the pen.
+  - Touchpad mode's Steady starts at 0 (was 12 px).
+  - A Smoothing or Steady you never changed moves to the new default; values you set yourself stay. Old drawings keep their shape.
+  - With no Steady string, Touchpad mode no longer leaves a stray dot when the cursor only touches down and leaves.
+- [Claude] `brushes.js`: the check that expected speed-weighted pencil now expects an even line; new checks for the defaults, the even mouse line and the saved-settings move.
+
+### Removed
+- [Claude] **3D's top-to-bottom (Y) symmetry.** Adam: "remove horizontal symmetry. I only want vertical symmetry drawing for xyz." Draw, Edit mode, the piece's Mirror and the keys now offer X (left and right) and Z (front and back), the two upright mirrors. Alt+2 does nothing in 3D. A piece saved with a Y mirror keeps it, with a Y button so you can turn it off. 2D symmetry is unchanged.
+
 ## 2026-12-28
 
 ### Improved

@@ -68,7 +68,7 @@ const check = (name, ok, detail = '') => { checks.push([ok, name, detail]); cons
       const ys = main.getIntersections(line).map(c => c.point.y); if (ys.length >= 2) { sum += Math.max(...ys) - Math.min(...ys); k++ } } return k ? sum / k : 0 })
   await mouseStroke([[650, 1000], [1050, 1000]], 120); const slow = await thickness()
   await mouseStroke([[650, 1060], [1050, 1060]], 4); const fast = await thickness()
-  check('pencil with a mouse: slow strokes are heavier than fast ones', slow > fast * 1.1, `thickness slow ${slow.toFixed(2)} vs fast ${fast.toFixed(2)}`)
+  check('pencil with a mouse: the same weight slow or fast (no speed-as-pressure)', slow > 0 && Math.abs(slow - fast) < slow * 0.1, `thickness slow ${slow.toFixed(2)} vs fast ${fast.toFixed(2)}`)
 
   // 3. Symmetry with the marker gives a linked pair
   await preset('marker'); await p.click('#opt-symmetry')
@@ -194,6 +194,27 @@ const check = (name, ok, detail = '') => { checks.push([ok, name, detail]); cons
   await p.evaluate(() => { const el = document.getElementById('stage'), r = el.getBoundingClientRect(); el.dispatchEvent(new PointerEvent('pointermove', { pointerId: 64, pointerType: 'pen', altKey: true, buttons: 0, clientX: r.left + 640, clientY: r.top + 500, bubbles: true })) })
   check('Alt + the pen\'s side button while hovering sizes the brush (→ bigger, 1.1.11 arrows)', hovering[0] > 30 && hovering[1], `20 → ${hovering[0]}`)
   check('…and letting go of the side button ends it', !(await p.evaluate(() => !!document.getElementById('penArrows'))))
+
+  // ---- Photoshop feel: a mouse draws an even line at the Size whatever the speed, Smoothing 10 %
+  await p.waitForTimeout(500); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(700)   // (let the pending save land first)
+  const d0 = await p.evaluate(() => ({ sm: Object.values(drampt.state.presets).filter(s => 'smoothing' in s).map(s => s.smoothing), steady: drampt.state.touchpad.steady }))
+  check('Photoshop defaults: Smoothing 10 % on every brush, no Steady string', d0.sm.every(v => v === 10) && d0.steady === 0, JSON.stringify(d0))
+  await p.evaluate(() => { drampt.setTool('brush'); drampt.state.brush.preset = 'round'; drampt.state.brush.pressure = true; drampt.state.presets.round.size = 20 })
+  const widths = await p.evaluate(() => {
+    const el = document.getElementById('stage'), r = el.getBoundingClientRect(), v = drampt.project.view
+    const f = (t, x, y) => { const q = v.projectToView(new paper.Point(x, y)); el.dispatchEvent(new PointerEvent(t, { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: t === 'pointermove' ? -1 : 0, buttons: t === 'pointerup' ? 0 : 1, clientX: r.left + q.x, clientY: r.top + q.y, bubbles: true })) }
+    let x = 200; f('pointerdown', x, 600)
+    for (let i = 0; i < 40; i++) f('pointermove', x += 4, 600)      // slow
+    for (let i = 0; i < 10; i++) f('pointermove', x += 40, 600)     // fast
+    f('pointerup', x, 600)
+    const it = drampt.project.layers.filter(l => l.data.content).flatMap(l => l.children).at(-1)
+    return [280, 700].map(at => { const ys = it.getIntersections(new paper.Path.Line({ from: [at, 0], to: [at, 3000], insert: false })).map(h => h.point.y); return Math.max(...ys) - Math.min(...ys) })
+  })
+  check('a mouse draws an even line at the Size, slow or fast', widths.every(w => Math.abs(w - 20) < 1), widths.map(w => w.toFixed(1)).join(' / '))
+  await p.waitForTimeout(500); await p.evaluate(() => localStorage.setItem('drampt.brushes.v1', JSON.stringify({ presets: { round: { size: 8, opacity: 100, smoothing: 50 }, pencil: { size: 3, opacity: 85, smoothing: 72, shade: 0 } }, touchpad: { steady: 12 } })))
+  await p.reload(); await p.waitForTimeout(700)
+  const m = await p.evaluate(() => [drampt.state.presets.round.smoothing, drampt.state.presets.pencil.smoothing, drampt.state.touchpad.steady])
+  check('saved brushes left at the old defaults move to the new ones; your own values stay', m[0] === 10 && m[1] === 72 && m[2] === 0, JSON.stringify(m))
 
   check('no page errors', errors.length === 0, errors.join(' | '))
   await b.close()

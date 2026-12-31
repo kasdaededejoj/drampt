@@ -858,6 +858,7 @@ export function createEditMode(api) {
     if (!ed.active) return false
     const done = text => { api.refresh(); return text }
     if (action.startsWith('sym-') && ['points', 'sculpt', 'relief'].includes(ed.tab)) {
+      if (action === 'sym-y') return 'No Y symmetry in 3D: Alt+1 is X, Alt+3 is Z'
       const a = action.slice(4); ed.sym[a] = !ed.sym[a]
       return done(`Symmetry ${a.toUpperCase()} ${ed.sym[a] ? 'on' : 'off'}`)
     }

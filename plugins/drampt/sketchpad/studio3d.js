@@ -20,7 +20,7 @@ import { USDZExporter } from 'three/addons/exporters/USDZExporter.js'
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'
 import { STLLoader } from 'three/addons/loaders/STLLoader.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { subdivide, applyDeformers, sculptGeometry, unpackOffsets, loftGeometry, mergeByPosition, flipsOf, symToggles, SYM_COLORS, SYM_TITLES } from './shape3d.js'
+import { subdivide, applyDeformers, sculptGeometry, unpackOffsets, loftGeometry, mergeByPosition, flipsOf, symToggles, symAxes, SYM_COLORS, SYM_TITLES } from './shape3d.js'
 import { createEditMode, tabsFor } from './editmode3d.js'
 import { createReliefManager, METALS, keepOnly, referencedKeys, persist, restorePersisted, objZip } from './relief3d.js'
 import { SETS, MOODS, setDefaults, buildSet } from './sets3d.js'
@@ -1988,7 +1988,9 @@ export function mount(ctx) {
     if (action.startsWith('sym-') && selected.length === 1) {
       const d = descs.find(x => x.id === selected[0])
       if (!d || ['light', 'camera', 'folder'].includes(d.type)) return false
-      const a = action.slice(4); toggleMirror(d, a)
+      const a = action.slice(4)
+      if (a === 'y' && !d.mirror?.y) return 'No Y mirror in 3D: Alt+1 is X, Alt+3 is Z'
+      toggleMirror(d, a)
       return `Mirror ${a.toUpperCase()} ${(d.mirror && d.mirror[a]) ? 'on' : 'off'}`
     }
     return false
@@ -2270,8 +2272,8 @@ export function mount(ctx) {
         actions: FORM_LIST.map(([m, l]) => ({ label: l, help: FORM_SAY[m], run: () => draw.linesToForm(selected.filter(id => isLine(descs.find(x => x.id === id) || {})), m) })) })
     }
     const mir = () => (d.mirror === true ? { x: true } : d.mirror || {})
-    rows.push({ type: 'actions', label: 'Mirror', keys: ['sym-x', 'sym-y', 'sym-z'], help: 'A live mirror image across that plane: shape one side, see both.',
-      actions: ['x', 'y', 'z'].map(a => ({ label: a.toUpperCase(), cls: `xaxis ${a}`, pressed: !!mir()[a], help: `Mirror ${SYM_TITLES[a]}.`, run: () => toggleMirror(d, a) })) })
+    rows.push({ type: 'actions', label: 'Mirror', keys: ['sym-x', 'sym-z'], help: 'A live mirror image across that plane: shape one side, see both.',
+      actions: symAxes(mir()).map(a => ({ label: a.toUpperCase(), cls: `xaxis ${a}`, pressed: !!mir()[a], help: `Mirror ${SYM_TITLES[a]}.`, run: () => toggleMirror(d, a) })) })
     if (d.type !== 'ink') {
       rows.push({ type: 'actions', label: 'Edit shape', help: 'Opens Edit mode on that tab. Esc or ✓ Done comes back.',
         actions: tabsFor(d.type).map(t => ({ label: EDIT_NAMES[t], id: `xedit-${t}`, help: `${EDIT_NAMES[t]}: ${EDIT_SAY[t]}`, run: () => edit.enter(d.id, t) })) })
