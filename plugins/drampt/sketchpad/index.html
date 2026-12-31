@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>drampt</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-mode="plugin">
+<div id="app">
+  <header id="topbar">
+    <span class="mark">DRAMPT</span>
+    <div class="seg" role="group" aria-label="Studio">
+      <button id="mode2d" title="2D drawing (Ctrl/Cmd+Alt+3 toggles)" aria-pressed="true">2D</button>
+      <button id="mode3d" title="3D studio (Ctrl/Cmd+Alt+3 toggles)" aria-pressed="false">3D</button>
+    </div>
+    <button id="newSheet" class="text" title="Start a new sheet (undoable)">New</button>
+    <button id="cleanseBtn" class="text" title="Cleanse: wipe everything drawn, keeping the layers (in 3D: the pieces). Ctrl/Cmd+E; undoable">Cleanse</button>
+    <div class="seg" role="group" aria-label="Canvas" id="canvasMode">
+      <button id="modeSheet" title="A fixed 1200 × 1600 px page">Sheet</button>
+      <button id="modeInfinite" title="Draw anywhere, without edges">Infinite</button>
+    </div>
+    <button id="copyPng" class="text" title="Copy as PNG: the scope, else the sheet or drawing (Ctrl/Cmd+C)">Copy PNG</button>
+    <button id="copySvg" class="text" title="Copy as SVG: the scope, else the sheet or drawing (Ctrl/Cmd+Shift+C)">Copy SVG</button>
+    <button id="exportBtn" class="text" title="Save as a file: PNG, SVG, PDF, JPEG; in 3D also GLB, OBJ, STL, USDZ" aria-haspopup="menu">Export ▾</button>
+    <button id="layoutBtn" class="text" title="Switch to the Lite layout: the drawing fills the window">Lite</button>
+    <span class="grow"></span>
+    <input id="note" maxlength="300" placeholder="One-line note (optional)" autocomplete="off" aria-label="Note">
+    <button id="send" class="primary" title="Save PNG + SVG to the project and send to Claude">Send</button>
+  </header>
+  <div id="options" role="toolbar" aria-label="Tool options"></div>
+  <nav id="tools" role="toolbar" aria-label="Tools"></nav>
+  <main id="stageWrap">
+    <canvas id="stage" resize></canvas>
+    <canvas id="stage3d" hidden></canvas>
+    <div id="frame3d" hidden></div>
+  </main>
+  <aside id="panels">
+    <section class="panel" aria-label="Color">
+      <h2>Color</h2>
+      <div id="colorPanel"></div>
+    </section>
+    <section class="panel grow" id="panel3d" aria-label="Outliner and properties" hidden>
+      <h2>Outliner</h2>
+      <ul id="outliner"></ul>
+      <div id="outlinerButtons"></div>
+      <h2>Properties</h2>
+      <div id="properties"></div>
+    </section>
+    <section class="panel grow" id="panelLayers" aria-label="Layers">
+      <h2>Layers</h2>
+      <div id="layerOpacity"></div>
+      <ul id="layerList"></ul>
+      <div id="layerButtons"></div>
+    </section>
+    <section class="panel" id="panelFx" aria-label="Effects">
+      <h2>Effects</h2>
+      <div id="fxPanel"></div>
+    </section>
+  </aside>
+  <footer id="statusbar">
+    <span id="zoomLabel">100%</span>
+    <span id="sizeLabel"></span>
+    <span id="cursorLabel"></span>
+    <span class="grow"></span>
+    <span id="status" role="status"></span>
+    <button id="togglePanels" class="text" title="Show or hide the panels">Panels</button>
+  </footer>
+</div>
+<script type="importmap">
+{ "imports": {
+    "three": "./vendor/three-0.186.1/three.module.js",
+    "three/addons/": "./vendor/three-0.186.1/addons/"
+} }
+</script>
+<script src="vendor/paper-core-0.12.18.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

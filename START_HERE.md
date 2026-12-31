@@ -38,6 +38,7 @@ The full and winning copy is completeness `PREFERENCES.md`; if this list ever di
 ## 4. This project
 
 - **Status (2026-12-02):** one commit (the README) plus these start-up files. Adam is setting it up; there is no plan yet.
+- **Update (2026-12-02) [Claude, drampt build session]:** drampt is built through 0.10.0 on branch `claude/determined-planck-u94w9l` (pull request #1). Read `README.md` for what it does, then `docs/ROADMAP.md` for the plans in order (`docs/PLAN-*.md`, one per version) and `CLAUDE.md` for how to work on it (tests, checks, screenshots for Adam).
 - **Read, in order:** this file → `README.md` → `CHANGELOG.md`. When a plan exists, it goes in `docs/PLAN.md`.
 - **Related skills in the master** (completeness `SKILLS.md`): 3D (Three.js + React Three Fiber; Adam's own drawings first) and Drawing (vectors, not ASCII; when teaching, show the wrong way and the right way).
 

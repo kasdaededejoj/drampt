@@ -1,0 +1,6 @@
+.claude-plugin/types/
+plugins/*/.claude-plugin/types/
+drampt-sketches/
+.DS_Store
+__pycache__/
+*.pyc
